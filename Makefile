@@ -1,4 +1,6 @@
-.PHONY: help api web install test lint fmt build
+.PHONY: help api web install test lint fmt build up down logs ps
+
+COMPOSE = docker compose -f infra/compose.yaml $(if $(wildcard .env),--env-file .env,)
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
@@ -27,3 +29,15 @@ fmt: ## Format backend and frontend code
 build: ## Build the Docker images locally
 	docker build -t lumen-stream-backend backend
 	docker build -t lumen-stream-frontend frontend
+
+up: ## Start the full stack in Docker (web on :3000, API on :8080)
+	$(COMPOSE) up -d --build --wait
+
+down: ## Stop the stack (data volumes are kept)
+	$(COMPOSE) down
+
+logs: ## Follow logs of all services
+	$(COMPOSE) logs -f
+
+ps: ## Show service status
+	$(COMPOSE) ps

@@ -19,7 +19,7 @@ flowchart LR
     client[Web client<br/>React + hls.js] --> api[API server<br/>Go]
     streamer[Streamer<br/>OBS] -->|RTMP| media[Media server<br/>mediamtx + FFmpeg]
     api --> db[(PostgreSQL)]
-    media --> storage[(MinIO / S3)]
+    media --> storage[(SeaweedFS / S3)]
     api --> queue[[Event queue<br/>Redis Streams]]
     media --> queue
     queue --> rec[Recommendation service<br/>Python]
@@ -36,7 +36,7 @@ Services exchange events through a shared queue, so the recommendation and moder
 | Frontend | TypeScript, React (Vite), hls.js, pnpm |
 | Backend | Go (standard library HTTP router), pgx + sqlc and goose migrations (planned) |
 | Media | mediamtx (RTMP → HLS), FFmpeg |
-| Data | PostgreSQL, Redis (cache and streams), MinIO (S3-compatible storage) |
+| Data | PostgreSQL, Redis (cache and streams), SeaweedFS (S3-compatible storage) |
 | ML services | Python, FastAPI, PyTorch / Transformers, implicit or LightFM |
 | Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
 | Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
@@ -74,7 +74,24 @@ The API server reads its settings from environment variables:
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 
-Docker Compose for the full stack (PostgreSQL, Redis, MinIO, media server) will be added in `infra/`.
+### Full stack in Docker
+
+```bash
+cp .env.example .env   # optional: change ports or credentials
+make up                # builds and starts everything, waits until healthy
+make ps                # service status
+make down              # stop (data volumes are kept)
+```
+
+| Service | Local address | Notes |
+| --- | --- | --- |
+| Web client | http://localhost:3000 | nginx, proxies `/api` to the API server |
+| API server | http://localhost:8080 | `GET /healthz`, `GET /api/v1/version` |
+| PostgreSQL | localhost:5432 | user, password and database from `.env` |
+| Redis | localhost:6379 | append-only persistence |
+| S3 (SeaweedFS) | http://localhost:8333 | bucket `media`, keys from `.env` |
+
+All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only. The media server will be added to the stack later.
 
 ## License
 

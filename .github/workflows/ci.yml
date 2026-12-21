@@ -63,9 +63,44 @@ jobs:
       - name: Build
         run: pnpm build
 
+  stack:
+    name: Docker Compose stack
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the stack
+        run: docker compose -f infra/compose.yaml up -d --build --wait --wait-timeout 300
+      - name: API answers through the web proxy
+        run: curl -fsS http://127.0.0.1:3000/api/v1/version | grep -q '"name":"lumen-stream"'
+      - name: PostgreSQL accepts queries
+        run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
+      - name: Redis answers
+        run: test "$(docker compose -f infra/compose.yaml exec -T redis redis-cli ping)" = PONG
+      - name: S3 bucket is available
+        env:
+          AWS_ACCESS_KEY_ID: lumen
+          AWS_SECRET_ACCESS_KEY: lumen-dev-secret
+          AWS_DEFAULT_REGION: us-east-1
+        run: |
+          for i in $(seq 1 30); do
+            if docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
+                amazon/aws-cli --endpoint-url http://127.0.0.1:8333 s3 ls s3://media; then
+              exit 0
+            fi
+            sleep 2
+          done
+          exit 1
+      - name: Service logs
+        if: failure()
+        run: docker compose -f infra/compose.yaml logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f infra/compose.yaml down -v
+
   images:
     name: Docker images
-    needs: [backend, frontend]
+    needs: [backend, frontend, stack]
     runs-on: ubuntu-latest
     permissions:
       contents: read
