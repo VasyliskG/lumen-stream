@@ -23,7 +23,7 @@ func getJSON(t *testing.T, url string) (int, map[string]string) {
 	if err != nil {
 		t.Fatalf("GET %s: %v", url, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var body map[string]string
 	if resp.Header.Get("Content-Type") == "application/json" {
@@ -72,7 +72,7 @@ func TestUnknownRouteAndWrongMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("POST /healthz: %v", err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /healthz: status = %d, want 405", resp.StatusCode)
 	}
