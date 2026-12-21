@@ -1,0 +1,57 @@
+package config
+
+import (
+	"testing"
+	"time"
+)
+
+func TestLoadDefaults(t *testing.T) {
+	t.Setenv("API_ADDR", "")
+	t.Setenv("APP_ENV", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Addr != ":8080" {
+		t.Errorf("Addr = %q, want %q", cfg.Addr, ":8080")
+	}
+	if cfg.Env != "development" {
+		t.Errorf("Env = %q, want %q", cfg.Env, "development")
+	}
+	if cfg.ShutdownTimeout != 10*time.Second {
+		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.ShutdownTimeout)
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	t.Setenv("API_ADDR", ":9090")
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("API_SHUTDOWN_TIMEOUT_SECONDS", "3")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.Addr != ":9090" || cfg.Env != "production" || cfg.ShutdownTimeout != 3*time.Second {
+		t.Errorf("Load() = %+v, want overrides applied", cfg)
+	}
+}
+
+func TestLoadRejectsInvalidValues(t *testing.T) {
+	tests := map[string]map[string]string{
+		"unknown env":       {"APP_ENV": "staging"},
+		"negative timeout":  {"API_SHUTDOWN_TIMEOUT_SECONDS": "-1"},
+		"non-numeric value": {"API_SHUTDOWN_TIMEOUT_SECONDS": "soon"},
+	}
+	for name, env := range tests {
+		t.Run(name, func(t *testing.T) {
+			for k, v := range env {
+				t.Setenv(k, v)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("Load() error = nil, want an error")
+			}
+		})
+	}
+}
