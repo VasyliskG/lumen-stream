@@ -1,0 +1,60 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Go
+/backend/bin/
+*.exe
+*.test
+*.out
+coverage.*
+go.work
+go.work.sum
+tmp/
+
+# Node / TypeScript
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+playwright-report/
+test-results/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+mlruns/
+
+# ML artifacts and datasets (too large for Git)
+*.pt
+*.pth
+*.onnx
+*.safetensors
+/ml/**/models/
+/ml/**/data/
+
+# Media and local service data
+*.mp4
+*.mkv
+*.mov
+*.m3u8
+/infra/data/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
