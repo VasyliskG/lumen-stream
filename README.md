@@ -54,7 +54,7 @@ docs/              diagrams and technical notes
 
 ## Getting started
 
-Requirements: Linux, Git, Go 1.24+, Node.js 22+ with pnpm (`corepack enable`), Docker.
+Requirements: Linux, Git, Go 1.27+, Node.js 22+ with pnpm (`corepack enable`), Docker.
 
 ```bash
 git clone https://github.com/VasyliskG/lumen-stream.git
