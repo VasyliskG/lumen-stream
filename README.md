@@ -34,7 +34,7 @@ Services exchange events through a shared queue, so the recommendation and moder
 | Layer | Technologies |
 | --- | --- |
 | Frontend | TypeScript, React (Vite), hls.js, pnpm |
-| Backend | Go, chi or Echo, pgx + sqlc, goose migrations |
+| Backend | Go (standard library HTTP router), pgx + sqlc and goose migrations (planned) |
 | Media | mediamtx (RTMP → HLS), FFmpeg |
 | Data | PostgreSQL, Redis (cache and streams), MinIO (S3-compatible storage) |
 | ML services | Python, FastAPI, PyTorch / Transformers, implicit or LightFM |
@@ -54,15 +54,27 @@ docs/              diagrams and technical notes
 
 ## Getting started
 
-Requirements: Linux, Docker with the Compose plugin, Git.
+Requirements: Linux, Git, Go 1.24+, Node.js 22+ with pnpm (`corepack enable`), Docker.
 
 ```bash
-git clone <repository-url> lumen-stream
+git clone https://github.com/VasyliskG/lumen-stream.git
 cd lumen-stream
-# docker compose up -d   (available once infra/ is in place)
+make install   # frontend dependencies
+make api       # API server on http://localhost:8080
+make web       # web client on http://localhost:5173, /api is proxied to the API server
 ```
 
-Detailed setup, configuration and administration instructions will be added as the services are implemented.
+Run `make help` for all targets, `make test` and `make lint` before pushing.
+
+The API server reads its settings from environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `API_ADDR` | `:8080` | listen address |
+| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
+| `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
+
+Docker Compose for the full stack (PostgreSQL, Redis, MinIO, media server) will be added in `infra/`.
 
 ## License
 
