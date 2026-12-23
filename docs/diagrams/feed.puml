@@ -1,0 +1,21 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+actor Viewer as v
+participant "api" as api
+database "PostgreSQL" as db
+participant "worker" as w
+
+== Scheduled recalculation ==
+w -> db : watch progress and likes
+w -> w : item-based similarity\n+ category and tags
+w -> db : video_similarities, recommendations
+
+== Feed request ==
+v -> api : GET /feed
+api -> db : saved recommendations,\npublished videos only
+alt new user or guest
+  api -> db : popular videos,\nfavourite categories first
+end
+api --> v : videos with the source of each one
+@enduml

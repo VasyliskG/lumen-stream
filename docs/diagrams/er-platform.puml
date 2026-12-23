@@ -1,0 +1,242 @@
+@startuml
+hide circle
+hide methods
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+entity roles {
+  * code : text <<PK>>
+  --
+}
+entity users {
+  * id : uuid <<PK>>
+  --
+  * email : text
+  * password_hash : text
+  * display_name : text
+  * is_blocked : boolean
+  * created_at : timestamptz
+}
+entity user_roles {
+  * user_id : uuid <<PK, FK>>
+  * role_code : text <<PK, FK>>
+  --
+}
+entity sessions {
+  * token_hash : bytea <<PK>>
+  --
+  * user_id : uuid <<FK>>
+  * expires_at : timestamptz
+  * created_at : timestamptz
+}
+entity channels {
+  * id : uuid <<PK>>
+  --
+  * owner_id : uuid <<FK, UQ>>
+  * handle : text <<UQ>>
+  * title : text
+  * description : text
+  * created_at : timestamptz
+}
+entity subscriptions {
+  * user_id : uuid <<PK, FK>>
+  * channel_id : uuid <<PK, FK>>
+  --
+  * created_at : timestamptz
+}
+entity categories {
+  * id : smallint <<PK>>
+  --
+  * slug : text <<UQ>>
+  * name : text
+}
+entity user_categories {
+  * user_id : uuid <<PK, FK>>
+  * category_id : smallint <<PK, FK>>
+  --
+}
+entity tags {
+  * id : bigint <<PK>>
+  --
+  * name : text <<UQ>>
+}
+entity videos {
+  * id : uuid <<PK>>
+  --
+  * channel_id : uuid <<FK>>
+  * category_id : smallint <<FK>>
+  * title : text
+  * description : text
+  * content_version : integer
+  * status : text
+    source_key : text
+    thumbnail_key : text
+    duration_ms : integer
+  * view_count : bigint
+  * like_count : bigint
+    search : tsvector
+  * created_at : timestamptz
+    published_at : timestamptz
+}
+entity video_tags {
+  * video_id : uuid <<PK, FK>>
+  * tag_id : bigint <<PK, FK>>
+  --
+}
+entity video_renditions {
+  * video_id : uuid <<PK, FK>>
+  * height : smallint <<PK>>
+  --
+  * bitrate_kbps : integer
+  * playlist_key : text
+}
+entity transcode_jobs {
+  * id : uuid <<PK>>
+  --
+  * video_id : uuid <<FK, UQ>>
+  * status : text
+  * attempts : smallint
+    last_error : text
+  * updated_at : timestamptz
+}
+entity watch_events {
+  * id : bigint <<PK>>
+  --
+  * user_id : uuid <<FK>>
+  * video_id : uuid <<FK>>
+  * view_id : uuid
+  * kind : text
+  * position_ms : integer
+  * created_at : timestamptz
+}
+entity watch_progress {
+  * user_id : uuid <<PK, FK>>
+  * video_id : uuid <<PK, FK>>
+  --
+  * position_ms : integer
+  * is_finished : boolean
+  * watched_at : timestamptz
+}
+entity likes {
+  * user_id : uuid <<PK, FK>>
+  * video_id : uuid <<PK, FK>>
+  --
+  * created_at : timestamptz
+}
+entity comments {
+  * id : uuid <<PK>>
+  --
+  * video_id : uuid <<FK>>
+  * author_id : uuid <<FK>>
+  * body : text
+  * content_version : integer
+  * status : text
+  * created_at : timestamptz
+  * updated_at : timestamptz
+}
+entity playlists {
+  * id : uuid <<PK>>
+  --
+  * owner_id : uuid <<FK>>
+  * title : text
+  * is_public : boolean
+  * created_at : timestamptz
+}
+entity playlist_items {
+  * playlist_id : uuid <<PK, FK>>
+  * video_id : uuid <<PK, FK>>
+  --
+  * position : integer
+}
+entity notifications {
+  * id : uuid <<PK>>
+  --
+  * user_id : uuid <<FK>>
+  * kind : text
+  * payload : jsonb
+  * dedup_key : text <<UQ>>
+    read_at : timestamptz
+  * created_at : timestamptz
+}
+entity content_checks {
+  * id : uuid <<PK>>
+  --
+    video_id : uuid <<FK>>
+    comment_id : uuid <<FK>>
+  * content_version : integer
+    external_id : uuid <<UQ>>
+  * status : text
+    reason : text
+  * created_at : timestamptz
+    decided_at : timestamptz
+}
+entity video_similarities {
+  * video_id : uuid <<PK, FK>>
+  * similar_id : uuid <<PK, FK>>
+  --
+  * score : real
+}
+entity recommendations {
+  * user_id : uuid <<PK, FK>>
+  * video_id : uuid <<PK, FK>>
+  --
+  * score : real
+  * source : text
+  * computed_at : timestamptz
+}
+entity audit_log {
+  * id : bigint <<PK>>
+  --
+    actor_id : uuid <<FK>>
+  * action : text
+  * target_type : text
+  * target_id : text
+  * details : jsonb
+  * created_at : timestamptz
+}
+entity outbox_events {
+  * id : bigint <<PK>>
+  --
+  * topic : text
+  * payload : jsonb
+  * created_at : timestamptz
+    published_at : timestamptz
+}
+
+users ||--o{ user_roles
+roles ||--o{ user_roles
+users ||--o{ sessions
+users ||--o| channels
+users ||--o{ subscriptions
+channels ||--o{ subscriptions
+users ||--o{ user_categories
+categories ||--o{ user_categories
+channels ||--o{ videos
+categories ||--o{ videos
+videos ||--o{ video_tags
+tags ||--o{ video_tags
+videos ||--o{ video_renditions
+videos ||--o| transcode_jobs
+users ||--o{ watch_events
+videos ||--o{ watch_events
+users ||--o{ watch_progress
+videos ||--o{ watch_progress
+users ||--o{ likes
+videos ||--o{ likes
+videos ||--o{ comments
+users ||--o{ comments
+users ||--o{ playlists
+playlists ||--o{ playlist_items
+videos ||--o{ playlist_items
+users ||--o{ notifications
+videos |o--o{ content_checks
+comments |o--o{ content_checks
+videos ||--o{ video_similarities
+videos ||--o{ video_similarities
+users ||--o{ recommendations
+videos ||--o{ recommendations
+users |o--o{ audit_log
+@enduml

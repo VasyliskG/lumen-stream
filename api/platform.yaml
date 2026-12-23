@@ -1,0 +1,2716 @@
+openapi: 3.1.0
+info:
+  title: lumen-stream platform API
+  version: 0.1.0
+  description: API of the video platform used by the web client.
+  license:
+    name: AGPL-3.0
+    identifier: AGPL-3.0-only
+  contact:
+    name: lumen-stream
+    url: https://github.com/VasyliskG/lumen-stream
+servers:
+- url: /api/v1
+tags:
+- name: auth
+  description: Accounts and sessions
+- name: channels
+  description: Channels and subscriptions
+- name: catalog
+  description: Categories, search and playback
+- name: studio
+  description: Author tools
+- name: engagement
+  description: Likes, comments and history
+- name: playlists
+  description: Playlists
+- name: recommendations
+  description: Personal feed and similar videos
+- name: notifications
+  description: Notifications
+- name: moderation
+  description: Moderator queue
+- name: admin
+  description: Administration
+security:
+- session: []
+paths:
+  /auth/register:
+    post:
+      operationId: register
+      tags:
+      - auth
+      summary: Create an account and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/login:
+    post:
+      operationId: login
+      tags:
+      - auth
+      summary: Sign in
+      description: Sets the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/logout:
+    post:
+      operationId: logout
+      tags:
+      - auth
+      summary: Sign out
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me:
+    get:
+      operationId: getMe
+      tags:
+      - auth
+      summary: Current user
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/categories:
+    put:
+      operationId: setMyCategories
+      tags:
+      - auth
+      summary: Choose favourite categories for the first feed
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                categoryIds:
+                  type: array
+                  items:
+                    type: integer
+                  maxItems: 10
+                  uniqueItems: true
+              required:
+              - categoryIds
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /channels:
+    post:
+      operationId: createChannel
+      tags:
+      - channels
+      summary: Create own channel
+      description: Grants the `author` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /channels/{channelId}:
+    get:
+      operationId: getChannel
+      tags:
+      - channels
+      summary: Channel page
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateChannel
+      tags:
+      - channels
+      summary: Update own channel
+      description: Requires the `author` role.
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /channels/{channelId}/videos:
+    get:
+      operationId: listChannelVideos
+      tags:
+      - channels
+      summary: Published videos of a channel
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCardPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /channels/{channelId}/subscription:
+    put:
+      operationId: subscribe
+      tags:
+      - channels
+      summary: Subscribe
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: unsubscribe
+      tags:
+      - channels
+      summary: Unsubscribe
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /subscriptions:
+    get:
+      operationId: listSubscriptions
+      tags:
+      - channels
+      summary: Channels the user follows
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelRefPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /categories:
+    get:
+      operationId: listCategories
+      tags:
+      - catalog
+      summary: All categories
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Category'
+  /videos:
+    get:
+      operationId: searchVideos
+      tags:
+      - catalog
+      summary: Search and filter published videos
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: q
+        in: query
+        description: Full-text query
+        schema:
+          type: string
+          maxLength: 200
+      - name: categoryId
+        in: query
+        description: Category
+        schema:
+          type: integer
+      - name: tag
+        in: query
+        description: Tag name
+        schema:
+          type: string
+      - name: sort
+        in: query
+        description: Order
+        schema:
+          type: string
+          enum:
+          - relevance
+          - newest
+          - popular
+          default: newest
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCardPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /videos/{videoId}:
+    get:
+      operationId: getVideo
+      tags:
+      - catalog
+      summary: Video page
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/playback:
+    get:
+      operationId: getPlayback
+      tags:
+      - catalog
+      summary: Get the HLS manifest address
+      description: Published videos are open to everyone; the owner and moderators can also play unpublished ones.
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playback'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/hls/{playlist}:
+    get:
+      operationId: getHlsPlaylist
+      tags:
+      - catalog
+      summary: HLS playlist with signed segment URLs
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: playlist
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^(master|[0-9]+)\.m3u8$
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Playlist
+          content:
+            application/vnd.apple.mpegurl:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /studio/videos:
+    post:
+      operationId: createVideo
+      tags:
+      - studio
+      summary: Create a video before uploading the file
+      description: Requires the `author` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVideo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    get:
+      operationId: listMyVideos
+      tags:
+      - studio
+      summary: Own videos in any status
+      description: Requires the `author` role.
+      parameters:
+      - name: status
+        in: query
+        description: Status
+        schema:
+          $ref: '#/components/schemas/VideoStatus'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVideoPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /studio/videos/{videoId}:
+    get:
+      operationId: getMyVideo
+      tags:
+      - studio
+      summary: Own video with its status
+      description: Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVideo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateVideo
+      tags:
+      - studio
+      summary: Edit title, description, category and tags
+      description: Changing the title or description starts a new content check. Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVideo'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteVideo
+      tags:
+      - studio
+      summary: Delete a video and its files
+      description: Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /studio/videos/{videoId}/upload:
+    post:
+      operationId: startUpload
+      tags:
+      - studio
+      summary: Get a signed upload URL
+      description: Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadTarget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /studio/videos/{videoId}/upload/complete:
+    post:
+      operationId: completeUpload
+      tags:
+      - studio
+      summary: Confirm the upload and queue processing
+      description: Repeated calls are safe. Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioVideo'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /videos/{videoId}/like:
+    put:
+      operationId: likeVideo
+      tags:
+      - engagement
+      summary: Like
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: unlikeVideo
+      tags:
+      - engagement
+      summary: Remove a like
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/watch-events:
+    post:
+      operationId: addWatchEvent
+      tags:
+      - engagement
+      summary: Record a watch event
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WatchEventInput'
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /history:
+    get:
+      operationId: listHistory
+      tags:
+      - engagement
+      summary: Watch history
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryItemPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /history/{videoId}:
+    delete:
+      operationId: deleteHistoryItem
+      tags:
+      - engagement
+      summary: Remove a video from the history
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/comments:
+    get:
+      operationId: listComments
+      tags:
+      - engagement
+      summary: Published comments
+      description: Authors also see their own unpublished comments.
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: addComment
+      tags:
+      - engagement
+      summary: Add a comment
+      description: The comment becomes visible to others after the content check.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '202':
+          description: Accepted for checking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /videos/{videoId}/comments/stream:
+    get:
+      operationId: streamComments
+      tags:
+      - engagement
+      summary: New comments of a video
+      description: Server-Sent Events. Each `data` field holds one published `Comment` as JSON.
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /comments/{commentId}:
+    put:
+      operationId: updateComment
+      tags:
+      - engagement
+      summary: Edit own comment and check it again
+      parameters:
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommentInput'
+      responses:
+        '202':
+          description: Accepted for checking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteComment
+      tags:
+      - engagement
+      summary: Delete own comment
+      parameters:
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /playlists:
+    get:
+      operationId: listMyPlaylists
+      tags:
+      - playlists
+      summary: Own playlists
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Playlist'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createPlaylist
+      tags:
+      - playlists
+      summary: Create a playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /playlists/{playlistId}:
+    get:
+      operationId: getPlaylist
+      tags:
+      - playlists
+      summary: Playlist with videos
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistDetails'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updatePlaylist
+      tags:
+      - playlists
+      summary: Rename or change visibility
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deletePlaylist
+      tags:
+      - playlists
+      summary: Delete a playlist
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /playlists/{playlistId}/videos:
+    put:
+      operationId: setPlaylistVideos
+      tags:
+      - playlists
+      summary: Replace the ordered list of videos
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                videoIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                  maxItems: 500
+                  uniqueItems: true
+              required:
+              - videoIds
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /feed:
+    get:
+      operationId: getFeed
+      tags:
+      - recommendations
+      summary: Personal feed
+      description: Guests and new users get popular videos, preferring their favourite categories.
+      security:
+      - {}
+      - session: []
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FeedItemPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /videos/{videoId}/similar:
+    get:
+      operationId: listSimilarVideos
+      tags:
+      - recommendations
+      summary: Similar videos
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VideoCard'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /notifications:
+    get:
+      operationId: listNotifications
+      tags:
+      - notifications
+      summary: Notifications, newest first
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /notifications/read:
+    post:
+      operationId: markNotificationsRead
+      tags:
+      - notifications
+      summary: Mark all as read
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /notifications/stream:
+    get:
+      operationId: streamNotifications
+      tags:
+      - notifications
+      summary: Live notifications
+      description: 'Server-Sent Events: `notification` with a `Notification`, and `video_status` with a `StudioVideo`
+        whose processing status has changed.'
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /moderation/queue:
+    get:
+      operationId: listQueue
+      tags:
+      - moderation
+      summary: Content waiting for a moderator
+      description: Requires the `moderator` role.
+      parameters:
+      - name: category
+        in: query
+        description: Violation category
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueItemPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /moderation/queue/{checkId}/decision:
+    post:
+      operationId: decide
+      tags:
+      - moderation
+      summary: Publish or reject content
+      description: The decision and its reason go to the audit log, the author is notified. Requires the `moderator`
+        role.
+      parameters:
+      - name: checkId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionInput'
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/users:
+    get:
+      operationId: listUsers
+      tags:
+      - admin
+      summary: Find users
+      description: Requires the `admin` role.
+      parameters:
+      - name: q
+        in: query
+        description: Email or name
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/users/{userId}:
+    patch:
+      operationId: updateUser
+      tags:
+      - admin
+      summary: Change roles or block a user
+      description: Blocking ends all sessions of the user. Requires the `admin` role.
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminUserUpdate'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/categories:
+    post:
+      operationId: createCategory
+      tags:
+      - admin
+      summary: Add a category
+      description: Requires the `admin` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug:
+                  type: string
+                  pattern: ^[a-z0-9-]{2,40}$
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+              required:
+              - slug
+              - name
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/audit-log:
+    get:
+      operationId: listAuditLog
+      tags:
+      - admin
+      summary: Audit log, newest first
+      description: Requires the `admin` role.
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEntryPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /moderation/thresholds:
+    get:
+      operationId: listThresholds
+      tags:
+      - moderation
+      summary: Thresholds by category
+      description: Requires the `moderator` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    put:
+      operationId: setThresholds
+      tags:
+      - moderation
+      summary: Replace thresholds
+      description: '`reviewAt` must not exceed `rejectAt`. New values apply to the next check. Requires the `moderator`
+        role.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/Threshold'
+              maxItems: 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /moderation/rules:
+    get:
+      operationId: listRules
+      tags:
+      - moderation
+      summary: Rules
+      description: Requires the `moderator` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Rule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createRule
+      tags:
+      - moderation
+      summary: Add a rule
+      description: Requires the `moderator` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /moderation/rules/{ruleId}:
+    put:
+      operationId: updateRule
+      tags:
+      - moderation
+      summary: Change a rule
+      description: Requires the `moderator` role.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    delete:
+      operationId: deleteRule
+      tags:
+      - moderation
+      summary: Delete a rule
+      description: Requires the `moderator` role.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients:
+    get:
+      operationId: listModerationClients
+      tags:
+      - admin
+      summary: Clients of the moderation service
+      description: Requires the `admin` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Client'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createModerationClient
+      tags:
+      - admin
+      summary: Register a client
+      description: Requires the `admin` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}:
+    put:
+      operationId: updateModerationClient
+      tags:
+      - admin
+      summary: Change limits or disable a client
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}/keys:
+    get:
+      operationId: listModerationKeys
+      tags:
+      - admin
+      summary: API keys of a client
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createModerationKey
+      tags:
+      - admin
+      summary: Issue an API key
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scopes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Scope'
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - scopes
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewApiKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}/keys/{keyId}:
+    delete:
+      operationId: revokeModerationKey
+      tags:
+      - admin
+      summary: Revoke an API key
+      description: Requires the `admin` role.
+      parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Value of `nextCursor` from the previous page
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Not allowed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Conflicts with the current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    BadGateway:
+      description: Moderation service is unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: Validation messages by field name
+      required:
+      - error
+    Role:
+      type: string
+      enum:
+      - viewer
+      - author
+      - moderator
+      - admin
+    VideoStatus:
+      type: string
+      enum:
+      - awaiting_upload
+      - uploaded
+      - processing
+      - failed
+      - moderation
+      - review
+      - published
+      - rejected
+    CommentStatus:
+      type: string
+      enum:
+      - moderation
+      - review
+      - published
+      - rejected
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+        channelId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+      required:
+      - id
+      - email
+      - displayName
+      - roles
+      - channelId
+    Registration:
+      type: object
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          format: email
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+        displayName:
+          type: string
+          minLength: 2
+          maxLength: 50
+      required:
+      - email
+      - password
+      - displayName
+    Credentials:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+      required:
+      - email
+      - password
+    ChannelInput:
+      type: object
+      properties:
+        handle:
+          type: string
+          pattern: ^[a-z0-9_-]{3,30}$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 5000
+      required:
+      - handle
+      - title
+      - description
+    Channel:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        handle:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        subscriberCount:
+          type: integer
+        isSubscribed:
+          type: boolean
+      required:
+      - id
+      - handle
+      - title
+      - description
+      - subscriberCount
+      - isSubscribed
+    ChannelRef:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        handle:
+          type: string
+        title:
+          type: string
+      required:
+      - id
+      - handle
+      - title
+    Category:
+      type: object
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        name:
+          type: string
+      required:
+      - id
+      - slug
+      - name
+    VideoCard:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        channel:
+          $ref: '#/components/schemas/ChannelRef'
+        thumbnailUrl:
+          type:
+          - string
+          - 'null'
+        durationMs:
+          type: integer
+        viewCount:
+          type: integer
+        publishedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - title
+      - channel
+      - thumbnailUrl
+      - durationMs
+      - viewCount
+      - publishedAt
+    Video:
+      allOf:
+      - $ref: '#/components/schemas/VideoCard'
+      - type: object
+        properties:
+          description:
+            type: string
+          category:
+            $ref: '#/components/schemas/Category'
+          tags:
+            type: array
+            items:
+              type: string
+          likeCount:
+            type: integer
+          isLiked:
+            type: boolean
+          resumeAtMs:
+            type:
+            - integer
+            - 'null'
+        required:
+        - description
+        - category
+        - tags
+        - likeCount
+        - isLiked
+        - resumeAtMs
+    VideoInput:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 5000
+        categoryId:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 40
+          maxItems: 15
+      required:
+      - title
+      - description
+      - categoryId
+      - tags
+    StudioVideo:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        categoryId:
+          type: integer
+        tags:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: '#/components/schemas/VideoStatus'
+        reason:
+          type:
+          - string
+          - 'null'
+          description: Why processing failed or the video was rejected
+        thumbnailUrl:
+          type:
+          - string
+          - 'null'
+        durationMs:
+          type:
+          - integer
+          - 'null'
+        viewCount:
+          type: integer
+        likeCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        publishedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - id
+      - title
+      - description
+      - categoryId
+      - tags
+      - status
+      - reason
+      - thumbnailUrl
+      - durationMs
+      - viewCount
+      - likeCount
+      - createdAt
+      - publishedAt
+    UploadRequest:
+      type: object
+      properties:
+        contentType:
+          type: string
+          enum:
+          - video/mp4
+          - video/quicktime
+          - video/webm
+          - video/x-matroska
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 524288000
+      required:
+      - contentType
+      - sizeBytes
+    UploadTarget:
+      type: object
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Signed S3 URL for a single PUT request
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - url
+      - expiresAt
+    Playback:
+      type: object
+      properties:
+        manifestUrl:
+          type: string
+          description: HLS master playlist; its segments use short-lived signed URLs
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - manifestUrl
+      - expiresAt
+    WatchEventInput:
+      type: object
+      properties:
+        viewId:
+          type: string
+          format: uuid
+          description: Generated by the player for one viewing; repeated events are ignored
+        kind:
+          type: string
+          enum:
+          - start
+          - progress
+          - finish
+        positionMs:
+          type: integer
+          minimum: 0
+      required:
+      - viewId
+      - kind
+      - positionMs
+    HistoryItem:
+      type: object
+      properties:
+        video:
+          $ref: '#/components/schemas/VideoCard'
+        positionMs:
+          type: integer
+        isFinished:
+          type: boolean
+        watchedAt:
+          type: string
+          format: date-time
+      required:
+      - video
+      - positionMs
+      - isFinished
+      - watchedAt
+    FeedItem:
+      type: object
+      properties:
+        video:
+          $ref: '#/components/schemas/VideoCard'
+        source:
+          type: string
+          enum:
+          - item_based
+          - content
+          - popular
+      required:
+      - video
+      - source
+    CommentInput:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+      required:
+      - body
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        author:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+          required:
+          - id
+          - displayName
+        body:
+          type: string
+        status:
+          $ref: '#/components/schemas/CommentStatus'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - author
+      - body
+      - status
+      - createdAt
+      - updatedAt
+    PlaylistInput:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        isPublic:
+          type: boolean
+      required:
+      - title
+      - isPublic
+    Playlist:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        ownerId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        isPublic:
+          type: boolean
+        itemCount:
+          type: integer
+      required:
+      - id
+      - ownerId
+      - title
+      - isPublic
+      - itemCount
+    PlaylistDetails:
+      allOf:
+      - $ref: '#/components/schemas/Playlist'
+      - type: object
+        properties:
+          videos:
+            type: array
+            items:
+              $ref: '#/components/schemas/VideoCard'
+        required:
+        - videos
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - video_published
+          - video_rejected
+          - video_failed
+          - comment_rejected
+          - new_video
+          - new_comment
+        payload:
+          type: object
+          additionalProperties: true
+        readAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - kind
+      - payload
+      - readAt
+      - createdAt
+    Finding:
+      type: object
+      properties:
+        label:
+          type: string
+        analyzer:
+          type: string
+        category:
+          type: string
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        explanation:
+          type: string
+      required:
+      - label
+      - analyzer
+      - category
+      - confidence
+      - explanation
+    QueueItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        contentType:
+          type: string
+          enum:
+          - video
+          - comment
+        contentId:
+          type: string
+          format: uuid
+        author:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            displayName:
+              type: string
+          required:
+          - id
+          - displayName
+        text:
+          type: string
+        frameUrls:
+          type: array
+          items:
+            type: string
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - contentType
+      - contentId
+      - author
+      - text
+      - frameUrls
+      - findings
+      - createdAt
+    DecisionInput:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - allow
+          - reject
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - outcome
+      - reason
+    AdminUser:
+      allOf:
+      - $ref: '#/components/schemas/User'
+      - type: object
+        properties:
+          isBlocked:
+            type: boolean
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - isBlocked
+        - createdAt
+    AdminUserUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Role'
+          minItems: 1
+          uniqueItems: true
+        isBlocked:
+          type: boolean
+    AuditEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+        actorId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        action:
+          type: string
+        targetType:
+          type: string
+        targetId:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - actorId
+      - action
+      - targetType
+      - targetId
+      - details
+      - createdAt
+    Scope:
+      type: string
+      enum:
+      - check
+      - review
+      - configure
+      - admin
+    Threshold:
+      type: object
+      properties:
+        category:
+          type: string
+        reviewAt:
+          type: number
+          minimum: 0
+          maximum: 1
+        rejectAt:
+          type: number
+          minimum: 0
+          maximum: 1
+      required:
+      - category
+      - reviewAt
+      - rejectAt
+    RuleInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - stop_word
+          - max_links
+          - max_length
+        value:
+          type: string
+          minLength: 1
+          maxLength: 200
+        action:
+          type: string
+          enum:
+          - review
+          - reject
+        isEnabled:
+          type: boolean
+      required:
+      - kind
+      - value
+      - action
+      - isEnabled
+    Rule:
+      allOf:
+      - $ref: '#/components/schemas/RuleInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ClientInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        requestsPerMinute:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        isActive:
+          type: boolean
+      required:
+      - name
+      - requestsPerMinute
+      - isActive
+    Client:
+      allOf:
+      - $ref: '#/components/schemas/ClientInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - id
+      - prefix
+      - scopes
+      - createdAt
+      - revokedAt
+    NewApiKey:
+      allOf:
+      - $ref: '#/components/schemas/ApiKey'
+      - type: object
+        properties:
+          key:
+            type: string
+            description: Full key, shown only once
+        required:
+        - key
+    VideoCardPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/VideoCard'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    StudioVideoPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StudioVideo'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    HistoryItemPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    FeedItemPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FeedItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    CommentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    NotificationPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    QueueItemPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueueItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    AdminUserPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    AuditEntryPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    ChannelRefPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelRef'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor

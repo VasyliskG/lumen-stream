@@ -1,0 +1,25 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+actor Viewer as v
+participant "api" as api
+database "PostgreSQL" as db
+queue "Redis Streams" as q
+participant "worker" as w
+participant "Moderation\nservice" as m
+
+v -> api : add or edit comment
+api -> db : comment: moderation,\nnew content version + outbox event
+api --> v : 202, visible only to the author
+db -> q : outbox relay
+q -> w : check job
+w -> m : text (idempotency key: comment + version)
+alt service is unavailable
+  m --> w : error or timeout
+  w -> q : retry later, comment stays hidden
+else answered
+  m --> w : verdict, categories, confidence
+  w -> db : published, review or rejected
+  note right of w : result of an older\nversion is ignored
+end
+@enduml

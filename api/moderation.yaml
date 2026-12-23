@@ -1,0 +1,930 @@
+openapi: 3.1.0
+info:
+  title: lumen-stream moderation API
+  version: 0.1.0
+  description: Content moderation service for any application. Every client has its own thresholds, rules, limits
+    and data.
+  license:
+    name: AGPL-3.0
+    identifier: AGPL-3.0-only
+  contact:
+    name: lumen-stream
+    url: https://github.com/VasyliskG/lumen-stream
+servers:
+- url: /v1
+tags:
+- name: checks
+  description: Content checks and decisions
+- name: settings
+  description: Policy of the calling client
+- name: clients
+  description: Clients and API keys
+security:
+- apiKey: []
+paths:
+  /checks:
+    post:
+      operationId: createCheck
+      tags:
+      - checks
+      summary: Check content
+      description: All items are analysed together and get one verdict. The answer is synchronous; on `review` read
+        the check later to get the moderator decision. Requires the `check` scope.
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInput'
+      responses:
+        '201':
+          description: Checked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Check'
+        '200':
+          description: Result of an earlier request with the same key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Check'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    get:
+      operationId: listChecks
+      tags:
+      - checks
+      summary: Own checks
+      description: Requires the `review` scope.
+      parameters:
+      - name: state
+        in: query
+        description: '`awaiting_decision` is the moderator queue, oldest first'
+        schema:
+          type: string
+          enum:
+          - awaiting_decision
+          - all
+          default: all
+      - name: category
+        in: query
+        description: Only checks with a finding of this category
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckDetailsPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /checks/{checkId}:
+    get:
+      operationId: getCheck
+      tags:
+      - checks
+      summary: Result of a check
+      description: Requires the `check` scope.
+      parameters:
+      - name: checkId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Check'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /checks/{checkId}/decision:
+    put:
+      operationId: setDecision
+      tags:
+      - checks
+      summary: Store a moderator decision
+      description: Allowed only for checks with the `review` verdict; repeating the same decision is safe. Requires
+        the `review` scope.
+      parameters:
+      - name: checkId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Check'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /thresholds:
+    get:
+      operationId: listThresholds
+      tags:
+      - settings
+      summary: Thresholds by category
+      description: Requires the `configure` scope.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    put:
+      operationId: setThresholds
+      tags:
+      - settings
+      summary: Replace thresholds
+      description: '`reviewAt` must not exceed `rejectAt`. Requires the `configure` scope.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/Threshold'
+              maxItems: 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /rules:
+    get:
+      operationId: listRules
+      tags:
+      - settings
+      summary: Rules
+      description: Requires the `configure` scope.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Rule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createRule
+      tags:
+      - settings
+      summary: Add a rule
+      description: Requires the `configure` scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /rules/{ruleId}:
+    put:
+      operationId: updateRule
+      tags:
+      - settings
+      summary: Change a rule
+      description: Requires the `configure` scope.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: deleteRule
+      tags:
+      - settings
+      summary: Delete a rule
+      description: Requires the `configure` scope.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /clients:
+    get:
+      operationId: listClients
+      tags:
+      - clients
+      summary: Clients
+      description: Requires the `admin` scope.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Client'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createClient
+      tags:
+      - clients
+      summary: Register a client
+      description: Requires the `admin` scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /clients/{clientId}:
+    put:
+      operationId: updateClient
+      tags:
+      - clients
+      summary: Change limits or disable a client
+      description: Requires the `admin` scope.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /clients/{clientId}/keys:
+    get:
+      operationId: listKeys
+      tags:
+      - clients
+      summary: API keys of a client
+      description: Requires the `admin` scope.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createKey
+      tags:
+      - clients
+      summary: Issue an API key
+      description: Requires the `admin` scope.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scopes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Scope'
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - scopes
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewApiKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /clients/{clientId}/keys/{keyId}:
+    delete:
+      operationId: revokeKey
+      tags:
+      - clients
+      summary: Revoke an API key
+      description: Requires the `admin` scope.
+      parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: API key
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      description: Value of `nextCursor` from the previous page
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Repeating a request with the same key returns the first result
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 200
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Not allowed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Conflicts with the current state
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooLarge:
+      description: Request is too large
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+          description: Validation messages by field name
+      required:
+      - error
+    Verdict:
+      type: string
+      enum:
+      - allow
+      - review
+      - reject
+    TextItem:
+      type: object
+      properties:
+        kind:
+          const: text
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        label:
+          type: string
+          maxLength: 50
+          description: Name of the part, for example `title`
+      required:
+      - kind
+      - text
+    ImageItem:
+      type: object
+      properties:
+        kind:
+          const: image
+        data:
+          type: string
+          contentEncoding: base64
+          description: JPEG, PNG or WebP, up to 2 MB before encoding
+        label:
+          type: string
+          maxLength: 50
+      required:
+      - kind
+      - data
+    CheckInput:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/TextItem'
+            - $ref: '#/components/schemas/ImageItem'
+          minItems: 1
+          maxItems: 20
+        reference:
+          type: string
+          maxLength: 200
+          description: Client's own identifier of the content
+      required:
+      - items
+    Finding:
+      type: object
+      properties:
+        itemPosition:
+          type: integer
+        analyzer:
+          type: string
+        category:
+          type: string
+        confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        explanation:
+          type: string
+        ruleId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+      required:
+      - itemPosition
+      - analyzer
+      - category
+      - confidence
+      - explanation
+      - ruleId
+    Decision:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - allow
+          - reject
+        reason:
+          type: string
+        moderatorRef:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - outcome
+      - reason
+      - moderatorRef
+      - createdAt
+    Check:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        reference:
+          type:
+          - string
+          - 'null'
+        verdict:
+          $ref: '#/components/schemas/Verdict'
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+        decision:
+          anyOf:
+          - $ref: '#/components/schemas/Decision'
+          - type: 'null'
+          description: Moderator decision; it overrides the verdict
+        createdAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - reference
+      - verdict
+      - findings
+      - decision
+      - createdAt
+    CheckedItem:
+      type: object
+      properties:
+        position:
+          type: integer
+        label:
+          type: string
+        kind:
+          type: string
+          enum:
+          - text
+          - image
+        text:
+          type:
+          - string
+          - 'null'
+        imageUrl:
+          type:
+          - string
+          - 'null'
+      required:
+      - position
+      - label
+      - kind
+      - text
+      - imageUrl
+    CheckDetails:
+      allOf:
+      - $ref: '#/components/schemas/Check'
+      - type: object
+        properties:
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/CheckedItem'
+        required:
+        - items
+    DecisionInput:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - allow
+          - reject
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        moderatorRef:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Moderator identifier in the client's system
+      required:
+      - outcome
+      - reason
+      - moderatorRef
+    Scope:
+      type: string
+      enum:
+      - check
+      - review
+      - configure
+      - admin
+    Threshold:
+      type: object
+      properties:
+        category:
+          type: string
+        reviewAt:
+          type: number
+          minimum: 0
+          maximum: 1
+        rejectAt:
+          type: number
+          minimum: 0
+          maximum: 1
+      required:
+      - category
+      - reviewAt
+      - rejectAt
+    RuleInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - stop_word
+          - max_links
+          - max_length
+        value:
+          type: string
+          minLength: 1
+          maxLength: 200
+        action:
+          type: string
+          enum:
+          - review
+          - reject
+        isEnabled:
+          type: boolean
+      required:
+      - kind
+      - value
+      - action
+      - isEnabled
+    Rule:
+      allOf:
+      - $ref: '#/components/schemas/RuleInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ClientInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        requestsPerMinute:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        isActive:
+          type: boolean
+      required:
+      - name
+      - requestsPerMinute
+      - isActive
+    Client:
+      allOf:
+      - $ref: '#/components/schemas/ClientInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - id
+      - prefix
+      - scopes
+      - createdAt
+      - revokedAt
+    NewApiKey:
+      allOf:
+      - $ref: '#/components/schemas/ApiKey'
+      - type: object
+        properties:
+          key:
+            type: string
+            description: Full key, shown only once
+        required:
+        - key
+    CheckDetailsPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CheckDetails'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor

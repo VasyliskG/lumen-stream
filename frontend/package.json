@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "types": "openapi-typescript ../api/platform.yaml -o src/api/platform.ts && prettier --write src/api/platform.ts",
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run"
   },
@@ -30,6 +31,7 @@
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
     "jsdom": "^31.3.0",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.3",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
