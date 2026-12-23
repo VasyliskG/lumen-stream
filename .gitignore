@@ -57,3 +57,6 @@ mlruns/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Downloaded lint and security tools
+/.tools/

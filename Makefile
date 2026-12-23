@@ -1,4 +1,4 @@
-.PHONY: help api web install test lint fmt build up down logs ps
+.PHONY: help api web install hooks tools test lint audit fmt build up down logs ps
 
 COMPOSE = docker compose -f infra/compose.yaml $(if $(wildcard .env),--env-file .env,)
 
@@ -14,13 +14,23 @@ web: ## Run the frontend dev server (proxies /api to :8080)
 install: ## Install frontend dependencies
 	cd frontend && pnpm install
 
+hooks: ## Install the Git hooks (run after make install)
+	frontend/node_modules/.bin/lefthook install
+
+tools: ## Download pinned lint and security tools into .tools/
+	scripts/install-tools.sh
+
 test: ## Run backend and frontend tests
 	cd backend && go test -race ./...
 	cd frontend && pnpm test
 
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
-	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check
+	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check && pnpm knip
+
+audit: ## Look for secrets and vulnerable dependencies (needs make tools)
+	.tools/gitleaks git --redact --no-banner
+	.tools/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 
 fmt: ## Format backend and frontend code
 	cd backend && gofmt -w .

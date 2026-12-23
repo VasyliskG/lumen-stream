@@ -1,0 +1,48 @@
+# Git hooks. Install once per clone: make hooks
+# Skip them for a single commit with: LEFTHOOK=0 git commit ...
+lefthook: frontend/node_modules/.bin/lefthook
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: gofmt
+      root: backend
+      glob: "**/*.go"
+      run: test -z "$(gofmt -l {staged_files} | tee /dev/stderr)"
+    - name: go vet
+      root: backend
+      glob: "**/*.go"
+      run: go vet ./...
+    - name: golangci-lint
+      root: backend
+      glob: "**/*.go"
+      skip:
+        - run: "! command -v golangci-lint"
+      run: golangci-lint run
+    - name: prettier
+      root: frontend
+      glob: "**/*.{ts,tsx,js,json,css,html}"
+      run: pnpm exec prettier --check {staged_files}
+    - name: eslint
+      root: frontend
+      glob: "**/*.{ts,tsx}"
+      run: pnpm exec eslint --no-warn-ignored {staged_files}
+    - name: actionlint
+      glob: ".github/workflows/*.yml"
+      skip:
+        - run: test ! -x .tools/actionlint
+      run: .tools/actionlint {staged_files}
+    - name: hadolint
+      glob: "**/Dockerfile"
+      skip:
+        - run: test ! -x .tools/hadolint
+      run: .tools/hadolint {staged_files}
+    - name: gitleaks
+      skip:
+        - run: test ! -x .tools/gitleaks
+      run: .tools/gitleaks git --staged --redact --no-banner
+
+commit-msg:
+  jobs:
+    - name: subject format
+      run: scripts/check-commit-message.sh {1}
