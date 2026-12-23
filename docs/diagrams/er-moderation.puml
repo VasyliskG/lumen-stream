@@ -1,0 +1,91 @@
+@startuml
+hide circle
+hide methods
+skinparam monochrome true
+skinparam shadowing false
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+entity clients {
+  * id : uuid <<PK>>
+  --
+  * name : text <<UQ>>
+  * requests_per_minute : integer
+  * is_active : boolean
+  * created_at : timestamptz
+}
+entity api_keys {
+  * id : uuid <<PK>>
+  --
+  * client_id : uuid <<FK>>
+  * key_hash : bytea <<UQ>>
+  * prefix : text
+  * scopes : text[]
+    revoked_at : timestamptz
+  * created_at : timestamptz
+}
+entity thresholds {
+  * client_id : uuid <<PK, FK>>
+  * category : text <<PK>>
+  --
+  * review_at : real
+  * reject_at : real
+}
+entity rules {
+  * id : uuid <<PK>>
+  --
+  * client_id : uuid <<FK>>
+  * kind : text
+  * value : text
+  * action : text
+  * is_enabled : boolean
+  * created_at : timestamptz
+}
+entity checks {
+  * id : uuid <<PK>>
+  --
+  * client_id : uuid <<FK>>
+  * idempotency_key : text
+    reference : text
+  * verdict : text
+  * created_at : timestamptz
+}
+entity check_items {
+  * check_id : uuid <<PK, FK>>
+  * position : smallint <<PK>>
+  --
+  * label : text
+  * kind : text
+    body : text
+    image_key : text
+}
+entity findings {
+  * id : bigint <<PK>>
+  --
+  * check_id : uuid <<FK>>
+  * item_position : smallint <<FK>>
+  * analyzer : text
+  * category : text
+  * confidence : real
+  * explanation : text
+    rule_id : uuid <<FK>>
+}
+entity decisions {
+  * check_id : uuid <<PK, FK>>
+  --
+  * outcome : text
+  * reason : text
+  * moderator_ref : text
+  * created_at : timestamptz
+}
+
+clients ||--o{ api_keys
+clients ||--o{ thresholds
+clients ||--o{ rules
+clients ||--o{ checks
+checks ||--o{ check_items
+rules |o--o{ findings
+check_items ||--o{ findings
+checks ||--o| decisions
+@enduml
