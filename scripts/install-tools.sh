@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Downloads pinned lint and security tools into .tools/ (Linux x86_64).
+# Downloads pinned lint, security and code generation tools into .tools/ (Linux x86_64).
 # Every file is checked against a SHA-256 written here, so a replaced release fails.
 #
 #   scripts/install-tools.sh                 all tools
@@ -35,6 +35,9 @@ install_tool() {
     hadolint)
       fetch hadolint "$gh/hadolint/hadolint/releases/download/v2.17.0/hadolint-Linux-x86_64" \
         f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3 ;;
+    sqlc)
+      fetch sqlc "$gh/sqlc-dev/sqlc/releases/download/v1.32.0/sqlc_1.32.0_linux_amd64.tar.gz" \
+        5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91 ;;
     trivy)
       fetch trivy "$gh/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz" \
         c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 ;;
@@ -46,7 +49,7 @@ install_tool() {
 
 mkdir -p "$dest"
 if [[ $# -eq 0 ]]; then
-  set -- actionlint gitleaks hadolint trivy
+  set -- actionlint gitleaks hadolint sqlc trivy
 fi
 for tool in "$@"; do
   install_tool "$tool"

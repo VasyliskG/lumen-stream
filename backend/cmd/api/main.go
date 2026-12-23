@@ -1,4 +1,9 @@
 // Command api runs the lumen-stream HTTP API server.
+//
+// Without arguments it applies pending migrations and starts the server.
+//
+//	api healthcheck                probe the running server (container health check)
+//	api grant-role <email> <role>  give a role, for example to the first administrator
 package main
 
 import (
@@ -12,8 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
+	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
+	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 )
 
 // Set at build time with -ldflags "-X main.version=... -X main.commit=...".
@@ -23,42 +34,66 @@ var (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		cfg, err := config.Load()
-		if err == nil {
-			err = healthcheck(cfg.Addr)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "unhealthy:", err)
-			os.Exit(1)
-		}
-		return
-	}
-
-	if err := run(); err != nil {
-		slog.Error("api server stopped", "error", err)
+	if err := dispatch(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "api:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func dispatch(args []string) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	logger := newLogger(cfg.Env)
+	switch {
+	case len(args) == 0:
+		return serve(ctx, cfg)
+	case args[0] == "healthcheck" && len(args) == 1:
+		return healthcheck(cfg.Addr)
+	case args[0] == "grant-role" && len(args) == 3:
+		return grantRole(ctx, cfg, args[1], identity.Role(args[2]))
+	default:
+		return errors.New("usage: api [healthcheck | grant-role <email> <role>]")
+	}
+}
+
+func serve(ctx context.Context, cfg config.Config) error {
+	logger := newLogger(cfg)
 	slog.SetDefault(logger)
 
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := database.Migrate(ctx, pool, logger); err != nil {
+		return err
+	}
+
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("parse REDIS_URL: %w", err)
+	}
+	rdb := redis.NewClient(redisOptions)
+	defer func() { _ = rdb.Close() }()
+
 	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           httpapi.NewRouter(logger, httpapi.BuildInfo{Version: version, Commit: commit}),
+		Addr: cfg.Addr,
+		Handler: httpapi.NewRouter(httpapi.Deps{
+			Logger:         logger,
+			Info:           httpapi.BuildInfo{Version: version, Commit: commit},
+			Identity:       identity.NewService(pool),
+			Catalog:        catalog.NewService(pool),
+			Limiter:        ratelimit.New(rdb),
+			SecureCookies:  cfg.Production(),
+			TrustedProxies: cfg.TrustedProxies,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -68,21 +103,37 @@ func run() error {
 
 	select {
 	case err := <-errCh:
-		if !errors.Is(err, http.ErrServerClosed) {
-			return err
-		}
-		return nil
+		return err
 	case <-ctx.Done():
 	}
 
 	logger.Info("shutting down", "timeout", cfg.ShutdownTimeout)
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
 }
 
-func newLogger(env string) *slog.Logger {
-	if env == "production" {
+func grantRole(ctx context.Context, cfg config.Config, email string, role identity.Role) error {
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	user, err := identity.NewService(pool).GrantRole(ctx, email, role)
+	var validation *identity.ValidationError
+	if errors.As(err, &validation) {
+		return errors.New(validation.Fields["roles"])
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Println(user.Email, user.Roles)
+	return nil
+}
+
+func newLogger(cfg config.Config) *slog.Logger {
+	if cfg.Production() {
 		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	}
 	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))

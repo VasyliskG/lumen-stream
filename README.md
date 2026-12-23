@@ -43,7 +43,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 | Layer | Technologies |
 | --- | --- |
 | Frontend | TypeScript, React (Vite), hls.js, pnpm |
-| Backend | Go (standard library HTTP router), pgx, sqlc and goose migrations (planned) |
+| Backend | Go (standard library HTTP router), pgx, sqlc, goose migrations |
 | Moderation | Go, ONNX Runtime (planned) |
 | Media | FFmpeg, HLS |
 | Data | PostgreSQL, Redis (streams, rate limits), SeaweedFS (S3-compatible storage) |
@@ -70,13 +70,14 @@ git clone https://github.com/VasyliskG/lumen-stream.git
 cd lumen-stream
 make install   # frontend dependencies
 make hooks     # Git hooks: format, linters, commit message
-make api       # API server on http://localhost:8080
+make services  # PostgreSQL, Redis and S3 in Docker
+make api       # API server on http://localhost:8080, applies migrations at start
 make web       # web client on http://localhost:5173, /api is proxied to the API server
 ```
 
 Run `make help` for all targets, `make test` and `make lint` before pushing.
 
-`make tools` downloads actionlint, hadolint, Gitleaks and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits.
+`make tools` downloads actionlint, hadolint, Gitleaks, sqlc and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits.
 
 Commit subjects follow `DYP-<number>: <summary>`, where the number is the task in the tracker.
 
@@ -87,6 +88,22 @@ The API server reads its settings from environment variables:
 | `API_ADDR` | `:8080` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
+| `DATABASE_URL` | required | PostgreSQL connection string |
+| `REDIS_URL` | required | Redis connection string |
+| `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
+
+`make api` fills in the connection strings for the local Docker services.
+
+### Accounts
+
+Registration gives the `viewer` role. An administrator changes roles through the API; the first administrator is appointed from the command line:
+
+```bash
+make grant-role EMAIL=me@example.com ROLE=admin                                     # local server
+docker compose -f infra/compose.yaml exec api /api grant-role me@example.com admin   # Docker stack
+```
+
+Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` cookie, and the database keeps only their hashes. Cross-origin requests that change data are rejected, and sign-in attempts are limited per address.
 
 ### Full stack in Docker
 

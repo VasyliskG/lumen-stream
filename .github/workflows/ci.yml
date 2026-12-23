@@ -19,12 +19,30 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+      TEST_REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: backend/go.mod
-          cache: false
+          cache-dependency-path: backend/go.sum
+      - name: Generated queries match the SQL
+        run: ../scripts/install-tools.sh sqlc && ../.tools/sqlc diff
       - name: Lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
@@ -102,16 +120,27 @@ jobs:
         run: |
           body=$(curl -fsS http://127.0.0.1:3000/api/v1/version)
           grep -q '"name":"lumen-stream"' <<<"$body"
+      - name: Sign up and sign in through the web proxy
+        run: |
+          auth=http://127.0.0.1:3000/api/v1
+          curl -fsS -c jar -H 'Content-Type: application/json' "$auth/auth/register" \
+            -d '{"email":"ci@example.com","password":"long enough password","displayName":"CI"}'
+          curl -fsS -b jar "$auth/me"
+          docker compose -f infra/compose.yaml exec -T api /api grant-role ci@example.com admin
+          curl -fsS -b jar "$auth/admin/users"
       - name: PostgreSQL accepts queries
         run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
       - name: Migrations apply and roll back
         run: |
           psql() { docker compose -f infra/compose.yaml exec -T postgres psql -q -U lumen -v ON_ERROR_STOP=1 "$@"; }
           for module in backend moderation; do
-            file=$module/migrations/00001_init.sql
             psql -d lumen -c "create database check_$module"
-            sed '/+goose Down/,$d' "$file" | psql -d "check_$module"
-            sed '1,/+goose Down/d' "$file" | psql -d "check_$module"
+            for file in "$module"/migrations/*.sql; do
+              sed '/+goose Down/,$d' "$file" | psql -d "check_$module"
+            done
+            for file in $(printf '%s\n' "$module"/migrations/*.sql | sort -r); do
+              sed '1,/+goose Down/d' "$file" | psql -d "check_$module"
+            done
           done
       - name: Redis answers
         run: test "$(docker compose -f infra/compose.yaml exec -T redis redis-cli ping)" = PONG
