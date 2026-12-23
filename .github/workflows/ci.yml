@@ -52,6 +52,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
+      - name: API types match the contract
+        run: pnpm types && git diff --exit-code src/api
       - name: Format
         run: pnpm format:check
       - name: Lint
