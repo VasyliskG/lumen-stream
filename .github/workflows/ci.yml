@@ -63,6 +63,17 @@ jobs:
       - name: Build
         run: pnpm build
 
+  contracts:
+    name: API contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Lint
+        run: npx --yes @stoplight/spectral-cli@6 lint 'api/*.yaml' --fail-severity warn
+
   stack:
     name: Docker Compose stack
     needs: [backend, frontend]
@@ -75,6 +86,15 @@ jobs:
         run: curl -fsS http://127.0.0.1:3000/api/v1/version | grep -q '"name":"lumen-stream"'
       - name: PostgreSQL accepts queries
         run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
+      - name: Migrations apply and roll back
+        run: |
+          psql() { docker compose -f infra/compose.yaml exec -T postgres psql -q -U lumen -v ON_ERROR_STOP=1 "$@"; }
+          for module in backend moderation; do
+            file=$module/migrations/00001_init.sql
+            psql -d lumen -c "create database check_$module"
+            sed '/+goose Down/,$d' "$file" | psql -d "check_$module"
+            sed '1,/+goose Down/d' "$file" | psql -d "check_$module"
+          done
       - name: Redis answers
         run: test "$(docker compose -f infra/compose.yaml exec -T redis redis-cli ping)" = PONG
       - name: S3 bucket is available

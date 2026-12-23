@@ -6,48 +6,57 @@ A video streaming web platform with personalized recommendations and a universal
 
 ## Features (planned)
 
-- **Video on demand** — upload, transcoding to HLS, adaptive playback in the browser.
-- **Live streaming** — RTMP ingest (e.g. from OBS), HLS delivery, live chat.
-- **Personalized recommendations** — popularity baseline, collaborative filtering (ALS), content-based model and a hybrid that also takes moderation signals into account.
-- **Universal moderation** — one pipeline for every content type: pluggable analyzers (text, images, video frames, later audio) return a common result, a policy engine decides allow / hold for review / block, and unclear cases go to a human review queue.
-- **Roles** — viewer, creator, moderator, administrator.
+- **Video on demand**: upload, transcoding to HLS, adaptive playback in the browser.
+- **Personalized recommendations**: item-based collaborative filtering with content features, and popular videos for guests and new users.
+- **Universal moderation**: a separate service with its own REST API. It checks text and images, returns a verdict (`allow`, `review` or `reject`) with categories and confidence, and can serve any application through API keys.
+- **Human review**: unclear content waits for a moderator; every decision has a reason and goes to the audit log.
+- **Roles**: viewer, author, moderator, administrator.
+
+Live streaming with chat, complaints and appeals, and author statistics may follow after the core is complete.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    client[Web client<br/>React + hls.js] --> api[API server<br/>Go]
-    streamer[Streamer<br/>OBS] -->|RTMP| media[Media server<br/>mediamtx + FFmpeg]
-    api --> db[(PostgreSQL)]
-    media --> storage[(SeaweedFS / S3)]
-    api --> queue[[Event queue<br/>Redis Streams]]
-    media --> queue
-    queue --> rec[Recommendation service<br/>Python]
-    queue --> mod[Moderation service<br/>Python, plugins + policy engine]
-    client -->|HLS| storage
+    web[Web client<br/>React + hls.js] -->|REST, SSE| api[api<br/>Go]
+    web -->|signed URLs| s3[(S3 storage)]
+    api --> db[(PostgreSQL<br/>platform)]
+    api --> redis[[Redis]]
+    worker[worker<br/>Go + FFmpeg] --> db
+    worker --> redis
+    worker --> s3
+    api -->|queue, decisions| mod[Moderation service<br/>Go]
+    worker -->|checks| mod
+    third[Third-party client] -->|API key| mod
+    mod --> mdb[(PostgreSQL<br/>moderation)]
+    mod --> redis
+    mod --> s3
 ```
 
-Services exchange events through a shared queue, so the recommendation and moderation services stay independent of the API. Everything runs with Docker Compose.
+The platform is a modular monolith that runs as two processes, `api` and `worker`. Moderation is a separate service with its own database, because other applications use it too. Background jobs are written to an outbox table in the same transaction as the data and then delivered through Redis Streams.
+
+- API contracts: [platform](api/platform.yaml), [moderation](api/moderation.yaml)
+- Diagrams (PlantUML): [components](docs/diagrams/components.puml), [video publication](docs/diagrams/video-publication.puml), [platform database](docs/diagrams/er-platform.puml), [moderation database](docs/diagrams/er-moderation.puml)
 
 ## Tech stack
 
 | Layer | Technologies |
 | --- | --- |
 | Frontend | TypeScript, React (Vite), hls.js, pnpm |
-| Backend | Go (standard library HTTP router), pgx + sqlc and goose migrations (planned) |
-| Media | mediamtx (RTMP → HLS), FFmpeg |
-| Data | PostgreSQL, Redis (cache and streams), SeaweedFS (S3-compatible storage) |
-| ML services | Python, FastAPI, PyTorch / Transformers, implicit or LightFM |
+| Backend | Go (standard library HTTP router), pgx, sqlc and goose migrations (planned) |
+| Moderation | Go, ONNX Runtime (planned) |
+| Media | FFmpeg, HLS |
+| Data | PostgreSQL, Redis (streams, rate limits), SeaweedFS (S3-compatible storage) |
 | Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
 | Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
 
 ## Repository layout
 
 ```text
-backend/           Go API server
+api/               OpenAPI contracts
+backend/           platform: Go API server and database migrations
+moderation/        moderation service: database migrations, code to follow
 frontend/          TypeScript web client
-ml/recommender/    recommendation service
-ml/moderation/     moderation service and analyzer plugins
 infra/             Docker Compose, gateway and deployment configs
 docs/              diagrams and technical notes
 ```
@@ -91,12 +100,12 @@ make down              # stop (data volumes are kept)
 | Redis | localhost:6379 | append-only persistence |
 | S3 (SeaweedFS) | http://localhost:8333 | bucket `media`, keys from `.env` |
 
-All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only. The media server will be added to the stack later.
+All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
 
 ## License
 
 lumen-stream is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE).
 
-If you run a modified version of lumen-stream as a network service, the AGPL requires you to offer its users the corresponding source code (section 13). Third-party models and datasets used by the ML services keep their own licenses.
+If you run a modified version of lumen-stream as a network service, the AGPL requires you to offer its users the corresponding source code (section 13). Third-party models and datasets used by the moderation service keep their own licenses.
 
-Copyright © 2026 &lt;author name&gt;
+Copyright © 2026 VasyliskG

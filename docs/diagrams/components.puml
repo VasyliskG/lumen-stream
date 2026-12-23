@@ -1,0 +1,44 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam nodesep 45
+skinparam ranksep 45
+
+actor "Viewer, author,\nmoderator, admin" as user
+component "Third-party\nclient" as third
+
+node "Platform (Go, one codebase)" {
+  component "api\n--\nidentity, video, engagement,\nrecommendation, contentcheck,\nnotification, admin" as api
+  component "worker\n--\noutbox relay, transcoding,\ncontent checks, recommendations" as worker
+}
+component "Web client\nReact" as web
+
+node "Moderation service (Go)" {
+  component "REST API" as mapi
+  component "Analyzers\nrules, text, image" as analyzers
+  component "Policy\nthresholds → verdict" as policy
+}
+
+database "PostgreSQL\nplatform" as pdb
+database "PostgreSQL\nmoderation" as mdb
+queue "Redis\nstreams, limits" as redis
+storage "S3 storage" as s3
+
+user --> web
+web --> api : REST, SSE
+third --> mapi : API key
+api --> mapi : queue,\ndecisions
+worker --> mapi : checks
+mapi -right-> analyzers
+analyzers -right-> policy
+api --> pdb
+api --> redis
+worker --> pdb
+worker --> redis
+worker --> s3
+web --> s3 : signed URLs
+mapi --> mdb
+mapi --> redis
+mapi --> s3
+@enduml

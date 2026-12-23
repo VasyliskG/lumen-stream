@@ -1,0 +1,38 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+actor Author as a
+participant "api" as api
+database "PostgreSQL" as db
+queue "Redis Streams" as q
+participant "worker" as w
+participant "S3" as s3
+participant "Moderation\nservice" as m
+actor Moderator as mod
+
+a -> api : create video
+api -> db : video: awaiting_upload
+api --> a : signed upload URL
+a -> s3 : upload file
+a -> api : upload completed
+api -> db : uploaded + outbox event\n(one transaction)
+db -> q : outbox relay
+q -> w : transcode job
+w -> db : processing
+w -> s3 : HLS renditions, frames
+w -> db : moderation + outbox event
+q -> w : check job
+w -> m : title, description, frames\n(idempotency key: video + version)
+m --> w : verdict, categories, confidence
+alt allow
+  w -> db : published + notification
+else reject
+  w -> db : rejected, reason + notification
+else review
+  w -> db : review
+  mod -> api : decision and reason
+  api -> m : store decision
+  api -> db : published or rejected,\naudit log, notification
+end
+api --> a : notification over SSE
+@enduml
