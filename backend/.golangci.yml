@@ -4,8 +4,56 @@ linters:
   default: standard
   enable:
     - bodyclose
+    - depguard
     - errorlint
+    - gosec
     - misspell
+    - revive
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: log$
+              desc: use log/slog
+            - pkg: io/ioutil
+              desc: use io and os
+            - pkg: math/rand$
+              desc: use crypto/rand for secrets, math/rand/v2 for everything else
+        # Dependencies point inward: only cmd may assemble the HTTP layer.
+        layers:
+          files:
+            - "**/internal/**/*.go"
+            - "!**/internal/httpapi/**"
+          deny:
+            - pkg: github.com/VasyliskG/lumen-stream/backend/internal/httpapi
+              desc: modules must not depend on the HTTP layer
+            - pkg: github.com/VasyliskG/lumen-stream/backend/cmd
+              desc: modules must not depend on commands
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: indent-error-flow
+        - name: increment-decrement
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: unexported-return
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [gosec]
 
 formatters:
   enable:

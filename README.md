@@ -69,11 +69,16 @@ Requirements: Linux, Git, Go 1.27+, Node.js 22+ with pnpm (`corepack enable`), D
 git clone https://github.com/VasyliskG/lumen-stream.git
 cd lumen-stream
 make install   # frontend dependencies
+make hooks     # Git hooks: format, linters, commit message
 make api       # API server on http://localhost:8080
 make web       # web client on http://localhost:5173, /api is proxied to the API server
 ```
 
 Run `make help` for all targets, `make test` and `make lint` before pushing.
+
+`make tools` downloads actionlint, hadolint, Gitleaks and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits.
+
+Commit subjects follow `DYP-<number>: <summary>`, where the number is the task in the tracker.
 
 The API server reads its settings from environment variables:
 
