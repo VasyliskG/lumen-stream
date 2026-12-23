@@ -1,0 +1,53 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { vi } from 'vitest';
+import { newQueryClient } from '../api/queries.ts';
+import { createRoutes } from '../routes.tsx';
+
+type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+type Handler = Reply | ((body: unknown) => Reply);
+
+export const guest: Reply = { status: 401, body: { error: 'session is missing or expired' } };
+export const user = {
+  id: '7dae1142-bf28-4d4e-b25f-ac81d0ae8df5',
+  email: 'olena@example.com',
+  displayName: 'Олена',
+  roles: ['viewer'],
+  channelId: null,
+};
+
+/** Replaces the server. Keys look like "POST /auth/login". */
+export function mockServer(handlers: Record<string, Handler>) {
+  const calls: { key: string; body: unknown }[] = [];
+  const all: Record<string, Handler> = { 'GET /me': guest, ...handlers };
+  vi.stubGlobal('fetch', async (request: Request) => {
+    const key = `${request.method} ${new URL(request.url).pathname.replace('/api/v1', '')}`;
+    const text = await request.text();
+    const body: unknown = text ? JSON.parse(text) : undefined;
+    calls.push({ key, body });
+    const handler = all[key];
+    if (!handler) throw new Error(`Unexpected request: ${key}`);
+    const reply = typeof handler === 'function' ? handler(body) : handler;
+    return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
+      status: reply.status,
+      headers: { 'Content-Type': 'application/json', ...reply.headers },
+    });
+  });
+  return calls;
+}
+
+export function openPage(path: string) {
+  const queryClient = newQueryClient();
+  const router = createMemoryRouter(createRoutes(queryClient), { initialEntries: [path] });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  return {
+    actions: userEvent.setup(),
+    location: () => router.state.location.pathname + router.state.location.search,
+  };
+}

@@ -42,7 +42,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 
 | Layer | Technologies |
 | --- | --- |
-| Frontend | TypeScript, React (Vite), hls.js, pnpm |
+| Frontend | TypeScript, React (Vite), React Router, TanStack Query, openapi-fetch, pnpm; hls.js (planned) |
 | Backend | Go (standard library HTTP router), pgx, sqlc, goose migrations |
 | Moderation | Go, ONNX Runtime (planned) |
 | Media | FFmpeg, HLS |
