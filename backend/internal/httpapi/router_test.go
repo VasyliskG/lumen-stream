@@ -12,7 +12,7 @@ import (
 func newTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	srv := httptest.NewServer(NewRouter(logger, BuildInfo{Version: "1.2.3", Commit: "abc123"}))
+	srv := httptest.NewServer(NewRouter(Deps{Logger: logger, Info: BuildInfo{Version: "1.2.3", Commit: "abc123"}}))
 	t.Cleanup(srv.Close)
 	return srv
 }

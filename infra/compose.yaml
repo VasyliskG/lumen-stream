@@ -56,6 +56,9 @@ services:
     environment:
       API_ADDR: ":8080"
       APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/${POSTGRES_DB:-lumen}?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-1}
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,12 +1,31 @@
-.PHONY: help api web install hooks tools test lint audit fmt build up down logs ps
+.PHONY: help services api grant-role web install hooks tools sqlc test lint audit fmt build up down logs ps
+
+-include .env
+
+POSTGRES_USER ?= lumen
+POSTGRES_PASSWORD ?= lumen-dev-password
+POSTGRES_DB ?= lumen
+POSTGRES_PORT ?= 5432
+REDIS_PORT ?= 6379
+export DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
+export REDIS_URL ?= redis://localhost:$(REDIS_PORT)/0
+
+# Integration tests create and drop their own databases on the local server.
+TEST_ENV = $(shell $(COMPOSE) ps --status running -q postgres redis 2>/dev/null | grep -q . && echo TEST_DATABASE_URL='$(DATABASE_URL)' TEST_REDIS_URL='$(REDIS_URL)')
 
 COMPOSE = docker compose -f infra/compose.yaml $(if $(wildcard .env),--env-file .env,)
 
 help: ## Show available targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
 
-api: ## Run the Go API server on :8080
+services: ## Start only PostgreSQL, Redis and S3 in Docker
+	$(COMPOSE) up -d --wait postgres redis s3
+
+api: ## Run the Go API server on :8080 (needs make services)
 	cd backend && go run ./cmd/api
+
+grant-role: ## Give a role: make grant-role EMAIL=me@example.com ROLE=admin
+	cd backend && go run ./cmd/api grant-role "$(EMAIL)" "$(ROLE)"
 
 web: ## Run the frontend dev server (proxies /api to :8080)
 	cd frontend && pnpm dev
@@ -20,8 +39,11 @@ hooks: ## Install the Git hooks (run after make install)
 tools: ## Download pinned lint and security tools into .tools/
 	scripts/install-tools.sh
 
-test: ## Run backend and frontend tests
-	cd backend && go test -race ./...
+sqlc: ## Generate typed queries from SQL (needs make tools)
+	cd backend && ../.tools/sqlc generate
+
+test: ## Run all tests; with make services running, integration tests run too
+	cd backend && $(TEST_ENV) go test -race ./...
 	cd frontend && pnpm test
 
 lint: ## Run linters and type checks
