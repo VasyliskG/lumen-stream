@@ -36,7 +36,7 @@ flowchart LR
 The platform is a modular monolith that runs as two processes, `api` and `worker`. Moderation is a separate service with its own database, because other applications use it too. Background jobs are written to an outbox table in the same transaction as the data and then delivered through Redis Streams.
 
 - API contracts: [platform](api/platform.yaml), [moderation](api/moderation.yaml)
-- Diagrams (PlantUML): [components](docs/diagrams/components.puml), [video publication](docs/diagrams/video-publication.puml), [platform database](docs/diagrams/er-platform.puml), [moderation database](docs/diagrams/er-moderation.puml)
+- Diagrams (PlantUML): [components](docs/diagrams/components.puml), [video publication](docs/diagrams/video-publication.puml), [comment check](docs/diagrams/comment-check.puml), [feed](docs/diagrams/feed.puml), [platform database](docs/diagrams/er-platform.puml), [moderation database](docs/diagrams/er-moderation.puml)
 
 ## Tech stack
 
