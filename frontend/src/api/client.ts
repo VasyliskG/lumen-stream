@@ -1,0 +1,43 @@
+import createClient from 'openapi-fetch';
+import type { components, paths } from './platform.ts';
+
+export type Registration = components['schemas']['Registration'];
+export type Credentials = components['schemas']['Credentials'];
+type ErrorBody = components['schemas']['Error'];
+
+export const api = createClient<paths>({
+  baseUrl: `${window.location.origin}/api/v1`,
+  // Looked up on every call, so tests can replace it.
+  fetch: (request) => globalThis.fetch(request),
+});
+
+/** A response with an error status. `status` tells the reason. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly fields: Record<string, string>;
+  readonly retryAfterSeconds: number | null;
+
+  constructor(response: Response, body: ErrorBody | undefined) {
+    super(body?.error ?? `HTTP ${response.status}`);
+    this.name = 'ApiError';
+    this.status = response.status;
+    this.fields = body?.fields ?? {};
+    const retryAfter = Number(response.headers.get('Retry-After'));
+    this.retryAfterSeconds = retryAfter > 0 ? retryAfter : null;
+  }
+}
+
+type Result<T> = { data?: T; error?: unknown; response: Response };
+
+/** Returns the data or throws ApiError. */
+export async function unwrap<T>(request: Promise<Result<T>>): Promise<T> {
+  const { data, error, response } = await request;
+  if (!response.ok) {
+    throw new ApiError(response, isErrorBody(error) ? error : undefined);
+  }
+  return data as T;
+}
+
+function isErrorBody(value: unknown): value is ErrorBody {
+  return typeof value === 'object' && value !== null && 'error' in value;
+}
