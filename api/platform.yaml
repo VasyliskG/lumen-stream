@@ -839,6 +839,32 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /videos/{videoId}/comments/stream:
+    get:
+      operationId: streamComments
+      tags:
+      - engagement
+      summary: New comments of a video
+      description: Server-Sent Events. Each `data` field holds one published `Comment` as JSON.
+      security:
+      - {}
+      - session: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
   /comments/{commentId}:
     put:
       operationId: updateComment
@@ -1128,7 +1154,8 @@ paths:
       tags:
       - notifications
       summary: Live notifications
-      description: Server-Sent Events. Each `data` field holds one `Notification` as JSON.
+      description: 'Server-Sent Events: `notification` with a `Notification`, and `video_status` with a `StudioVideo`
+        whose processing status has changed.'
       responses:
         '200':
           description: Event stream
@@ -1146,6 +1173,11 @@ paths:
       summary: Content waiting for a moderator
       description: Requires the `moderator` role.
       parameters:
+      - name: category
+        in: query
+        description: Violation category
+        schema:
+          type: string
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -1326,6 +1358,372 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /moderation/thresholds:
+    get:
+      operationId: listThresholds
+      tags:
+      - moderation
+      summary: Thresholds by category
+      description: Requires the `moderator` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    put:
+      operationId: setThresholds
+      tags:
+      - moderation
+      summary: Replace thresholds
+      description: '`reviewAt` must not exceed `rejectAt`. New values apply to the next check. Requires the `moderator`
+        role.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/Threshold'
+              maxItems: 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Threshold'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /moderation/rules:
+    get:
+      operationId: listRules
+      tags:
+      - moderation
+      summary: Rules
+      description: Requires the `moderator` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Rule'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createRule
+      tags:
+      - moderation
+      summary: Add a rule
+      description: Requires the `moderator` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /moderation/rules/{ruleId}:
+    put:
+      operationId: updateRule
+      tags:
+      - moderation
+      summary: Change a rule
+      description: Requires the `moderator` role.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RuleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    delete:
+      operationId: deleteRule
+      tags:
+      - moderation
+      summary: Delete a rule
+      description: Requires the `moderator` role.
+      parameters:
+      - name: ruleId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients:
+    get:
+      operationId: listModerationClients
+      tags:
+      - admin
+      summary: Clients of the moderation service
+      description: Requires the `admin` role.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Client'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createModerationClient
+      tags:
+      - admin
+      summary: Register a client
+      description: Requires the `admin` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}:
+    put:
+      operationId: updateModerationClient
+      tags:
+      - admin
+      summary: Change limits or disable a client
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClientInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Client'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}/keys:
+    get:
+      operationId: listModerationKeys
+      tags:
+      - admin
+      summary: API keys of a client
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApiKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+    post:
+      operationId: createModerationKey
+      tags:
+      - admin
+      summary: Issue an API key
+      description: Requires the `admin` role.
+      parameters:
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scopes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/Scope'
+                  minItems: 1
+                  uniqueItems: true
+              required:
+              - scopes
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewApiKey'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+  /admin/moderation-clients/{clientId}/keys/{keyId}:
+    delete:
+      operationId: revokeModerationKey
+      tags:
+      - admin
+      summary: Revoke an API key
+      description: Requires the `admin` role.
+      parameters:
+      - name: keyId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: clientId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
 components:
   securitySchemes:
     session:
@@ -1709,7 +2107,7 @@ components:
         sizeBytes:
           type: integer
           minimum: 1
-          maximum: 2147483648
+          maximum: 524288000
       required:
       - contentType
       - sizeBytes
@@ -2046,6 +2444,136 @@ components:
       - targetId
       - details
       - createdAt
+    Scope:
+      type: string
+      enum:
+      - check
+      - review
+      - configure
+      - admin
+    Threshold:
+      type: object
+      properties:
+        category:
+          type: string
+        reviewAt:
+          type: number
+          minimum: 0
+          maximum: 1
+        rejectAt:
+          type: number
+          minimum: 0
+          maximum: 1
+      required:
+      - category
+      - reviewAt
+      - rejectAt
+    RuleInput:
+      type: object
+      properties:
+        kind:
+          type: string
+          enum:
+          - stop_word
+          - max_links
+          - max_length
+        value:
+          type: string
+          minLength: 1
+          maxLength: 200
+        action:
+          type: string
+          enum:
+          - review
+          - reject
+        isEnabled:
+          type: boolean
+      required:
+      - kind
+      - value
+      - action
+      - isEnabled
+    Rule:
+      allOf:
+      - $ref: '#/components/schemas/RuleInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ClientInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        requestsPerMinute:
+          type: integer
+          minimum: 1
+          maximum: 10000
+        isActive:
+          type: boolean
+      required:
+      - name
+      - requestsPerMinute
+      - isActive
+    Client:
+      allOf:
+      - $ref: '#/components/schemas/ClientInput'
+      - type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          createdAt:
+            type: string
+            format: date-time
+        required:
+        - id
+        - createdAt
+    ApiKey:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Scope'
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - id
+      - prefix
+      - scopes
+      - createdAt
+      - revokedAt
+    NewApiKey:
+      allOf:
+      - $ref: '#/components/schemas/ApiKey'
+      - type: object
+        properties:
+          key:
+            type: string
+            description: Full key, shown only once
+        required:
+        - key
     VideoCardPage:
       type: object
       properties:

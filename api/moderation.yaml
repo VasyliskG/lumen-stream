@@ -77,6 +77,11 @@ paths:
           - awaiting_decision
           - all
           default: all
+      - name: category
+        in: query
+        description: Only checks with a finding of this category
+        schema:
+          type: string
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -595,13 +600,6 @@ components:
       - allow
       - review
       - reject
-    Scope:
-      type: string
-      enum:
-      - check
-      - review
-      - configure
-      - admin
     TextItem:
       type: object
       properties:
@@ -786,6 +784,13 @@ components:
       - outcome
       - reason
       - moderatorRef
+    Scope:
+      type: string
+      enum:
+      - check
+      - review
+      - configure
+      - admin
     Threshold:
       type: object
       properties:
