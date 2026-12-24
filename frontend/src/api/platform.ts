@@ -381,7 +381,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Record a watch event */
+    /**
+     * Record a watch event
+     * @description A view counts after 10 seconds or at the end, once a day for a user and a video. A position after the end of the video is saved as the end.
+     */
     post: operations['addWatchEvent'];
     delete?: never;
     options?: never;
@@ -400,7 +403,8 @@ export interface paths {
     get: operations['listHistory'];
     put?: never;
     post?: never;
-    delete?: never;
+    /** Remove all videos from the history */
+    delete: operations['clearHistory'];
     options?: never;
     head?: never;
     patch?: never;
@@ -2005,6 +2009,7 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   listHistory: {
@@ -2030,6 +2035,25 @@ export interface operations {
         };
       };
       400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  clearHistory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: components['responses']['Unauthorized'];
     };
   };

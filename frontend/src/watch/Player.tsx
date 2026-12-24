@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { automatic, initialState, play, type Playback } from './playback.ts';
+import { useWatchEvents } from './useWatchEvents.ts';
 
 type PlayerProps = {
   videoId: string;
@@ -16,6 +17,9 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
   const [chosen, setChosen] = useState(automatic);
   const [attempt, setAttempt] = useState(0);
   const { qualities, current, failed } = state;
+
+  // Stands before playback, because leaving the page empties the element.
+  useWatchEvents(video, videoId);
 
   useEffect(() => {
     if (!video.current) return;

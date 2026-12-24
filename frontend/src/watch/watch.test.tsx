@@ -141,6 +141,115 @@ it('hides a missing video', async () => {
   expect(await screen.findByRole('heading', { name: 'Такої сторінки немає' })).toBeInTheDocument();
 });
 
+/** Moves the video like a browser does: jsdom has no playback. */
+function screenOf(element: HTMLVideoElement) {
+  const state = { readyState: 4, currentTime: 0, paused: true, ended: false };
+  for (const key of Object.keys(state) as (keyof typeof state)[]) {
+    Object.defineProperty(element, key, { get: () => state[key], set: () => undefined });
+  }
+  return (event: string, change: Partial<typeof state>) => {
+    Object.assign(state, change);
+    element.dispatchEvent(new Event(event));
+  };
+}
+
+async function openTracked(me?: object, reply = { status: 204 }) {
+  const calls = mockServer({
+    ...(me && { 'GET /me': { status: 200, body: me } }),
+    [`GET ${path}`]: { status: 200, body: video },
+    [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
+    'GET /channels/c1': { status: 200, body: { ...video.channel, subscriberCount: 0 } },
+    'GET /videos': { status: 200, body: { items: [], nextCursor: null } },
+    'GET /categories': { status: 200, body: [] },
+    [`POST ${path}/watch-events`]: reply,
+  });
+  const page = openPage(path);
+  await screen.findByRole('heading', { name: video.title });
+  if (me) await screen.findByRole('link', { name: 'Історія' });
+  else await screen.findByRole('link', { name: 'Увійти' });
+  const events = () =>
+    calls
+      .filter(({ key }) => key.startsWith('POST'))
+      .map(({ body }) => body as { viewId: string; kind: string; positionMs: number });
+  return { ...page, events, move: screenOf(screen.getByLabelText<HTMLVideoElement>(video.title)) };
+}
+
+const facts = (events: { kind: string; positionMs: number }[]) =>
+  events.map(({ kind, positionMs }) => `${kind} ${positionMs}`);
+
+it('reports the start, every ten seconds, pauses and the end of a view', async () => {
+  const { events, move } = await openTracked(user);
+  vi.useFakeTimers();
+  try {
+    move('playing', { currentTime: 5, paused: false });
+    move('timeupdate', { currentTime: 11 });
+    vi.advanceTimersByTime(6000);
+    move('playing', {}); // after a wait for the network
+    move('timeupdate', { currentTime: 15 });
+    vi.advanceTimersByTime(4000);
+    move('pause', { currentTime: 16.5, paused: true });
+    vi.advanceTimersByTime(60_000);
+    move('playing', { paused: false });
+    move('pause', { currentTime: 20, paused: true, ended: true });
+    move('ended', {});
+    move('playing', { currentTime: 0, paused: false, ended: false });
+  } finally {
+    vi.useRealTimers();
+  }
+  await waitFor(() =>
+    expect(facts(events())).toEqual([
+      'start 5000',
+      'progress 15000',
+      'progress 16500',
+      'finish 20000',
+      'start 0',
+    ]),
+  );
+  const ids = events().map(({ viewId }) => viewId);
+  expect(new Set(ids.slice(0, 4)).size).toBe(1);
+  expect(ids[4]).not.toBe(ids[0]);
+});
+
+it('reports the last position when the tab closes and when the user leaves the page', async () => {
+  const { events, move, actions } = await openTracked(user);
+  window.dispatchEvent(new Event('pagehide')); // nothing was watched yet
+  move('playing', { currentTime: 5, paused: false });
+  move('timeupdate', { currentTime: 7 });
+  window.dispatchEvent(new Event('pagehide'));
+  // The links are loading again: the element is empty, but the user was at the ninth second.
+  move('timeupdate', { currentTime: 9 });
+  window.dispatchEvent(new Event('pagehide'));
+  move('emptied', { currentTime: 0, readyState: 0 });
+  window.dispatchEvent(new Event('pagehide'));
+  move('playing', { currentTime: 9.5, readyState: 4 });
+  await actions.click(screen.getByRole('link', { name: 'lumen-stream, на головну' }));
+  await waitFor(() =>
+    expect(facts(events())).toEqual([
+      'start 5000',
+      'progress 7000',
+      'progress 9000',
+      'progress 9500',
+    ]),
+  );
+});
+
+it('sends nothing for a guest', async () => {
+  const { events, move } = await openTracked();
+  move('playing', { currentTime: 5, paused: false });
+  move('pause', { currentTime: 8, paused: true });
+  window.dispatchEvent(new Event('pagehide'));
+  expect(events()).toEqual([]);
+});
+
+it('goes on when an event cannot be sent', async () => {
+  const { events, move } = await openTracked(user, { status: 500 });
+  move('playing', { currentTime: 5, paused: false });
+  move('pause', { currentTime: 8, paused: true });
+  await waitFor(() => expect(events()).toHaveLength(2));
+  expect(screen.getByLabelText(video.title)).toBeInTheDocument();
+  expect(screen.queryByText(/Сервер тимчасово/)).not.toBeInTheDocument();
+});
+
 it.each([
   [0, '0 переглядів'],
   [1, '1 перегляд'],
