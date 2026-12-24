@@ -81,6 +81,15 @@ paths:
           - awaiting_decision
           - all
           default: all
+      - name: id
+        in: query
+        description: Only these checks, for example `?id=…&id=…`. Unknown ones are left out
+        schema:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 100
       - name: category
         in: query
         description: Only checks with a finding of this category

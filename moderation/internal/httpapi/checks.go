@@ -17,6 +17,10 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
 
+// maxListIDs is the size of the largest page, so one request can return all of
+// the asked checks.
+const maxListIDs = 100
+
 type findingBody struct {
 	ItemPosition int        `json:"itemPosition"`
 	Analyzer     string     `json:"analyzer"`
@@ -177,6 +181,18 @@ func (s *server) listChecks(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.fail(w, r, validation.Field("state", "must be awaiting_decision or all"))
 		return
+	}
+	if len(query["id"]) > maxListIDs {
+		s.fail(w, r, validation.Field("id", fmt.Sprintf("must be given at most %d times", maxListIDs)))
+		return
+	}
+	for _, raw := range query["id"] {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			s.fail(w, r, validation.Field("id", "must be a UUID"))
+			return
+		}
+		filter.IDs = append(filter.IDs, id)
 	}
 	if raw := query.Get("limit"); raw != "" {
 		limit, err := strconv.ParseInt(raw, 10, 32)
