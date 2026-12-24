@@ -171,6 +171,8 @@ entity content_checks {
     external_id : uuid <<UQ>>
   * status : text
     reason : text
+  * categories : text[]
+  * is_escalated : boolean
   * created_at : timestamptz
     decided_at : timestamptz
 }

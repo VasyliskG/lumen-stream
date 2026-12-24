@@ -84,6 +84,11 @@ func newFakeModeration(t *testing.T) *fakeModeration {
 		}
 		f.mu.Lock()
 		c := find(r)
+		if c == nil {
+			f.mu.Unlock()
+			writeError(w, http.StatusNotFound, "check not found")
+			return
+		}
 		if c.Decision == nil {
 			c.Decision = &in
 		}
@@ -443,6 +448,21 @@ func TestModerationServiceFailure(t *testing.T) {
 	}
 	moderator.want(http.StatusOK, "GET", "/moderation/stats", nil, nil)
 	app.moderation.set(func() { app.moderation.status = 0 })
+	moderator.decide(http.StatusNoContent, q, "allow", "")
+	app.wantState(t, q, "allowed published 1")
+}
+
+// The service may lose its data, for example after a restore from an old backup.
+func TestModerationDecisionForLostCheck(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	moderator, _ := app.moderator(t)
+	q := app.queuedVideo(t, owner)
+	app.moderation.set(func() { delete(app.moderation.checks, q.external) })
+
+	if got := moderator.queue("").Items; len(got) != 1 || len(got[0].Texts) == 0 {
+		t.Fatalf("queue = %+v, want the video with its texts", got)
+	}
 	moderator.decide(http.StatusNoContent, q, "allow", "")
 	app.wantState(t, q, "allowed published 1")
 }

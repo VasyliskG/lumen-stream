@@ -201,7 +201,7 @@ Then the worker sends the title, description, tags and frames to the moderation 
 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
-Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
+Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 

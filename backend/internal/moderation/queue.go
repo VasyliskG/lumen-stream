@@ -239,7 +239,12 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	if check.ExternalID != nil {
 		callCtx, cancel := context.WithTimeout(ctx, queueTimeout)
 		defer cancel()
-		if stored, err = s.client.Decide(callCtx, *check.ExternalID, wanted); err != nil {
+		stored, err = s.client.Decide(callCtx, *check.ExternalID, wanted)
+		if errors.Is(err, errUnknownCheck) {
+			// The content would wait forever, so the platform decides alone.
+			s.logger.Warn("the decision is not saved in the moderation service", "check", id, "error", err)
+			stored = wanted
+		} else if err != nil {
 			return s.unavailable(ctx, err)
 		}
 	}

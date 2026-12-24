@@ -40,6 +40,9 @@ var ErrContent = errors.New("the content cannot be checked")
 // errConflict means that the check has another decision or takes none.
 var errConflict = errors.New("the decision was not accepted")
 
+// errUnknownCheck means that the service works but does not have this check.
+var errUnknownCheck = errors.New("the moderation service does not know the check")
+
 // Verdict is the answer of the service.
 type Verdict string
 
@@ -180,7 +183,8 @@ func (c *Client) List(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]Check
 }
 
 // Decide stores the decision of a moderator and returns the one that the
-// service has. It is another one if somebody has decided earlier.
+// service has. It is another one if somebody has decided earlier. The error is
+// errUnknownCheck when the service has lost the check.
 func (c *Client) Decide(ctx context.Context, id uuid.UUID, decision Decision) (Decision, error) {
 	body, err := json.Marshal(decision)
 	if err != nil {
@@ -192,6 +196,13 @@ func (c *Client) Decide(ctx context.Context, id uuid.UUID, decision Decision) (D
 	err = c.call(ctx, http.MethodPut, checkURL+"/decision", header, body, maxResponseSize, &check)
 	if errors.Is(err, errConflict) {
 		err = c.call(ctx, http.MethodGet, checkURL, nil, nil, maxResponseSize, &check)
+	}
+	var answer *statusError
+	if errors.As(err, &answer) && answer.status == http.StatusNotFound {
+		// A wrong address answers 404 too, but the list does not work there.
+		if known, listErr := c.List(ctx, []uuid.UUID{id}); listErr == nil && len(known) == 0 {
+			return Decision{}, errUnknownCheck
+		}
 	}
 	if err != nil {
 		return Decision{}, err
