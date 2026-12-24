@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -149,8 +150,9 @@ func TestIdempotency(t *testing.T) {
 }
 
 func TestParallelChecks(t *testing.T) {
-	const parallel = 6
-	// All requests pass the first lookup before any of them is stored.
+	// All requests pass the first lookup before any of them is stored. The
+	// dispatcher runs one analysis per processor, so more would never meet.
+	parallel := min(6, runtime.GOMAXPROCS(0))
 	var ready sync.WaitGroup
 	ready.Add(parallel)
 	app := newTestAppWith(t, testenv.Redis(t), false, analyzer{analysis.KindImage,
