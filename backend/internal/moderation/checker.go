@@ -27,6 +27,7 @@ const (
 	labelDescription = "description"
 	labelTags        = "tags"
 	labelFrame       = "frame"
+	labelComment     = "comment"
 )
 
 // Statuses of content_checks.
@@ -39,7 +40,7 @@ const (
 // errStale means that the version is checked already, replaced or deleted.
 var errStale = errors.New("the check is no longer needed")
 
-// Checker decides whether videos may be published.
+// Checker decides whether videos and comments may be published.
 type Checker struct {
 	pool   *pgxpool.Pool
 	q      *moderationdb.Queries
@@ -155,8 +156,15 @@ func (c *Checker) check(ctx context.Context, event outbox.VideoEvent, v content)
 		items = append(items, frames...)
 	}
 
-	reference := "video:" + event.VideoID.String()
-	key := fmt.Sprintf("%s:%d", reference, event.ContentVersion)
+	return c.send(ctx, "video:"+event.VideoID.String(), event.ContentVersion, items, reasonGeneral)
+}
+
+// send asks the service about one version of the content. The general reason
+// explains a rejection when the service does not say which item is wrong.
+func (c *Checker) send(
+	ctx context.Context, reference string, version int32, items []Item, generalReason string,
+) (outcome, error) {
+	key := fmt.Sprintf("%s:%d", reference, version)
 	check, err := c.client.Check(ctx, key, reference, items)
 	if err != nil {
 		return outcome{}, err
@@ -169,7 +177,7 @@ func (c *Checker) check(ctx context.Context, event outbox.VideoEvent, v content)
 		result.verdict = check.Decision.Outcome
 	}
 	if result.verdict == VerdictReject {
-		reason := rejectReason(check, items)
+		reason := rejectReason(check, items, generalReason)
 		result.reason = &reason
 	}
 	return result, nil
@@ -213,17 +221,17 @@ func (c *Checker) frames(ctx context.Context, id uuid.UUID) ([]Item, error) {
 }
 
 func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result outcome) error {
-	checkStatus, videoStatus := checkReview, video.StatusReview
+	videoStatus := video.StatusReview
 	switch result.verdict {
 	case VerdictAllow:
-		checkStatus, videoStatus = checkAllowed, video.StatusPublished
+		videoStatus = video.StatusPublished
 	case VerdictReject:
-		checkStatus, videoStatus = checkRejected, video.StatusRejected
+		videoStatus = video.StatusRejected
 	}
 	return c.current(ctx, event, func(q *moderationdb.Queries, _ moderationdb.LockVideoRow) error {
 		if err := q.FinishCheck(ctx, moderationdb.FinishCheckParams{
 			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
-			Status: checkStatus, ExternalID: result.checkID, Reason: result.reason,
+			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}
@@ -234,6 +242,17 @@ func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result ou
 		}
 		return nil
 	})
+}
+
+func checkStatus(verdict Verdict) string {
+	switch verdict {
+	case VerdictAllow:
+		return checkAllowed
+	case VerdictReject:
+		return checkRejected
+	default:
+		return checkReview
+	}
 }
 
 // current locks the video and runs fn if this version still waits for a check.

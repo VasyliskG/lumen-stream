@@ -97,7 +97,7 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
-| `MODERATION_URL` | not set | worker only: address of the moderation service; without it new videos wait and are not published |
+| `MODERATION_URL` | not set | worker only: address of the moderation service; without it new videos and comments wait and are not published |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | worker only: API key with the `check` scope |
 
 `make api` fills in the connection strings for the local Docker services.
@@ -198,6 +198,8 @@ Files live only in the object storage. The browser uploads a video straight to t
 After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The original file is then deleted. If the file cannot be processed, the author gets the reason.
 
 Then the worker sends the title, description, tags and frames to the moderation service. The video becomes public, is rejected with a reason, or waits for a moderator. New texts are checked again, and the frames are sent only until they are approved once. While the service does not answer, the video stays hidden and the check is repeated every minute.
+
+Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 

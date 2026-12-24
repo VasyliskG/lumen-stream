@@ -30,3 +30,25 @@ UPDATE videos
 SET status = sqlc.arg(status),
     published_at = CASE WHEN sqlc.arg(status) = 'published' THEN COALESCE(published_at, now()) ELSE published_at END
 WHERE id = sqlc.arg(id);
+
+-- name: LockComment :one
+SELECT status, content_version, body FROM comments WHERE id = $1 FOR UPDATE;
+
+-- name: DropOutdatedCommentChecks :exec
+DELETE FROM content_checks
+WHERE comment_id = sqlc.arg(comment_id)::uuid AND content_version < sqlc.arg(content_version) AND status = 'pending';
+
+-- name: StartCommentCheck :exec
+INSERT INTO content_checks (comment_id, content_version)
+VALUES (sqlc.arg(comment_id)::uuid, sqlc.arg(content_version))
+ON CONFLICT (comment_id, content_version) WHERE comment_id IS NOT NULL DO NOTHING;
+
+-- name: FinishCommentCheck :exec
+UPDATE content_checks
+SET status = sqlc.arg(status), external_id = sqlc.narg(external_id), reason = sqlc.narg(reason),
+    decided_at = CASE WHEN sqlc.arg(status) = 'review' THEN NULL ELSE now() END
+WHERE comment_id = sqlc.arg(comment_id)::uuid AND content_version = sqlc.arg(content_version);
+
+-- name: SetCommentStatus :exec
+-- updated_at stays: it is the time when the author changed the text.
+UPDATE comments SET status = $2 WHERE id = $1;
