@@ -24,7 +24,7 @@ type playlistBody struct {
 	OwnerID       uuid.UUID `json:"ownerId"`
 	Title         string    `json:"title"`
 	IsPublic      bool      `json:"isPublic"`
-	ItemCount     int32     `json:"itemCount"`
+	ItemCount     int       `json:"itemCount"`
 	ContainsVideo *bool     `json:"containsVideo,omitempty"`
 }
 

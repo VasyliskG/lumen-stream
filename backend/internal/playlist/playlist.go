@@ -65,7 +65,7 @@ type Playlist struct {
 	OwnerID   uuid.UUID
 	Title     string
 	IsPublic  bool
-	ItemCount int32
+	ItemCount int
 }
 
 // Own is a playlist in the list of its owner.
@@ -98,7 +98,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, videoID *uuid.UUID
 	playlists := make([]Own, 0, len(rows))
 	for _, r := range rows {
 		playlists = append(playlists, Own{
-			Playlist:      Playlist{ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: r.ItemCount},
+			Playlist:      Playlist{ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: int(r.ItemCount)},
 			ContainsVideo: r.ContainsVideo,
 		})
 	}
@@ -167,7 +167,7 @@ func (s *Service) Get(ctx context.Context, viewerID *uuid.UUID, id uuid.UUID) (P
 		cards = append(cards, card)
 	}
 	return Playlist{
-		ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: int32(len(cards)),
+		ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: len(cards),
 	}, cards, nil
 }
 
@@ -185,7 +185,7 @@ func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, in Input) (P
 	if err != nil {
 		return Playlist{}, fmt.Errorf("update playlist: %w", err)
 	}
-	return Playlist{ID: id, OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic, ItemCount: count}, nil
+	return Playlist{ID: id, OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic, ItemCount: int(count)}, nil
 }
 
 // Delete removes the user's own playlist. The videos stay.

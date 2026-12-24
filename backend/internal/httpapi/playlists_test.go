@@ -53,7 +53,7 @@ func (c *client) wantPlaylist(id uuid.UUID, want ...uuid.UUID) {
 	var list []playlistBody
 	c.want(http.StatusOK, "GET", "/playlists", nil, &list)
 	i := slices.IndexFunc(list, func(p playlistBody) bool { return p.ID == id })
-	if i < 0 || int(list[i].ItemCount) != len(want) || int(p.ItemCount) != len(want) {
+	if i < 0 || list[i].ItemCount != len(want) || p.ItemCount != len(want) {
 		c.t.Fatalf("itemCount in %+v and %d, want %d", list, p.ItemCount, len(want))
 	}
 }
