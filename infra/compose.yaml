@@ -4,6 +4,18 @@
 
 name: lumen-stream
 
+# Settings that api and worker share.
+x-backend-environment: &backend-environment
+  APP_ENV: ${APP_ENV:-development}
+  DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/${POSTGRES_DB:-lumen}?sslmode=disable
+  REDIS_URL: redis://redis:6379/0
+  S3_ENDPOINT: http://s3:8333
+  # Browsers reach the bucket through the web server, on the same address as the site.
+  S3_PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
+  S3_BUCKET: media
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -52,19 +64,12 @@ services:
   api:
     build:
       context: ../backend
+      target: api
     restart: unless-stopped
     environment:
       API_ADDR: ":8080"
-      APP_ENV: ${APP_ENV:-development}
-      DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/${POSTGRES_DB:-lumen}?sslmode=disable
-      REDIS_URL: redis://redis:6379/0
+      <<: *backend-environment
       API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-1}
-      S3_ENDPOINT: http://s3:8333
-      # Browsers reach the bucket through the web server, on the same address as the site.
-      S3_PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
-      S3_BUCKET: media
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,6 +84,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Delivers events, converts videos with FFmpeg and removes deleted files.
+  worker:
+    build:
+      context: ../backend
+      target: worker
+    restart: unless-stopped
+    environment: *backend-environment
+    # The worker opens files from users, so it gets no extra rights.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      s3:
+        condition: service_started
 
   web:
     build:

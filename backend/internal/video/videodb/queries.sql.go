@@ -12,6 +12,27 @@ import (
 	"github.com/google/uuid"
 )
 
+const addRendition = `-- name: AddRendition :exec
+INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALUES ($1, $2, $3, $4)
+`
+
+type AddRenditionParams struct {
+	VideoID     uuid.UUID
+	Height      int16
+	BitrateKbps int32
+	PlaylistKey string
+}
+
+func (q *Queries) AddRendition(ctx context.Context, arg AddRenditionParams) error {
+	_, err := q.db.Exec(ctx, addRendition,
+		arg.VideoID,
+		arg.Height,
+		arg.BitrateKbps,
+		arg.PlaylistKey,
+	)
+	return err
+}
+
 const addTags = `-- name: AddTags :exec
 INSERT INTO video_tags (video_id, tag_id)
 SELECT $1, t.id FROM tags t WHERE t.name = ANY ($2::text[])
@@ -71,6 +92,15 @@ func (q *Queries) CreateVideo(ctx context.Context, arg CreateVideoParams) (uuid.
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const deleteRenditions = `-- name: DeleteRenditions :exec
+DELETE FROM video_renditions WHERE video_id = $1
+`
+
+func (q *Queries) DeleteRenditions(ctx context.Context, videoID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRenditions, videoID)
+	return err
 }
 
 const deleteVideo = `-- name: DeleteVideo :exec
@@ -255,6 +285,33 @@ func (q *Queries) ListTags(ctx context.Context, videoID uuid.UUID) ([]string, er
 	return items, nil
 }
 
+const lockForProcessing = `-- name: LockForProcessing :one
+SELECT v.status, v.content_version, j.attempts, j.status AS job_status
+FROM videos v
+JOIN transcode_jobs j ON j.video_id = v.id
+WHERE v.id = $1
+FOR UPDATE OF v, j
+`
+
+type LockForProcessingRow struct {
+	Status         string
+	ContentVersion int32
+	Attempts       int16
+	JobStatus      string
+}
+
+func (q *Queries) LockForProcessing(ctx context.Context, id uuid.UUID) (LockForProcessingRow, error) {
+	row := q.db.QueryRow(ctx, lockForProcessing, id)
+	var i LockForProcessingRow
+	err := row.Scan(
+		&i.Status,
+		&i.ContentVersion,
+		&i.Attempts,
+		&i.JobStatus,
+	)
+	return i, err
+}
+
 const lockOwnVideo = `-- name: LockOwnVideo :one
 SELECT v.id, v.status, v.source_key, v.title, v.description, v.content_version
 FROM videos v
@@ -308,6 +365,58 @@ SET status = 'queued', attempts = 0, last_error = NULL, updated_at = now()
 
 func (q *Queries) QueueTranscoding(ctx context.Context, videoID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, queueTranscoding, videoID)
+	return err
+}
+
+const saveProcessed = `-- name: SaveProcessed :exec
+UPDATE videos SET status = 'moderation', duration_ms = $2, thumbnail_key = $3 WHERE id = $1
+`
+
+type SaveProcessedParams struct {
+	ID           uuid.UUID
+	DurationMs   *int32
+	ThumbnailKey *string
+}
+
+func (q *Queries) SaveProcessed(ctx context.Context, arg SaveProcessedParams) error {
+	_, err := q.db.Exec(ctx, saveProcessed, arg.ID, arg.DurationMs, arg.ThumbnailKey)
+	return err
+}
+
+const setJob = `-- name: SetJob :exec
+UPDATE transcode_jobs
+SET status = $2, attempts = $3, last_error = $4, updated_at = now()
+WHERE video_id = $1
+`
+
+type SetJobParams struct {
+	VideoID   uuid.UUID
+	Status    string
+	Attempts  int16
+	LastError *string
+}
+
+func (q *Queries) SetJob(ctx context.Context, arg SetJobParams) error {
+	_, err := q.db.Exec(ctx, setJob,
+		arg.VideoID,
+		arg.Status,
+		arg.Attempts,
+		arg.LastError,
+	)
+	return err
+}
+
+const setStatus = `-- name: SetStatus :exec
+UPDATE videos SET status = $2 WHERE id = $1
+`
+
+type SetStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetStatus(ctx context.Context, arg SetStatusParams) error {
+	_, err := q.db.Exec(ctx, setStatus, arg.ID, arg.Status)
 	return err
 }
 

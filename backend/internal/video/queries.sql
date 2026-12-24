@@ -81,3 +81,27 @@ ON CONFLICT (name) DO NOTHING;
 -- name: AddTags :exec
 INSERT INTO video_tags (video_id, tag_id)
 SELECT sqlc.arg(video_id), t.id FROM tags t WHERE t.name = ANY (sqlc.arg(names)::text[]);
+
+-- name: LockForProcessing :one
+SELECT v.status, v.content_version, j.attempts, j.status AS job_status
+FROM videos v
+JOIN transcode_jobs j ON j.video_id = v.id
+WHERE v.id = $1
+FOR UPDATE OF v, j;
+
+-- name: SetStatus :exec
+UPDATE videos SET status = $2 WHERE id = $1;
+
+-- name: SetJob :exec
+UPDATE transcode_jobs
+SET status = $2, attempts = $3, last_error = $4, updated_at = now()
+WHERE video_id = $1;
+
+-- name: SaveProcessed :exec
+UPDATE videos SET status = 'moderation', duration_ms = $2, thumbnail_key = $3 WHERE id = $1;
+
+-- name: DeleteRenditions :exec
+DELETE FROM video_renditions WHERE video_id = $1;
+
+-- name: AddRendition :exec
+INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALUES ($1, $2, $3, $4);

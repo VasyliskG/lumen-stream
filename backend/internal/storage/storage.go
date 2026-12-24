@@ -89,6 +89,61 @@ func (s *Storage) DownloadURL(ctx context.Context, key string, ttl time.Duration
 	return u.String(), nil
 }
 
+// Download saves an object to a local file.
+func (s *Storage) Download(ctx context.Context, key, path string) error {
+	err := s.client.FGetObject(ctx, s.bucket, key, path, minio.GetObjectOptions{})
+	if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("download %s: %w", key, err)
+	}
+	return nil
+}
+
+// Upload stores a local file.
+func (s *Storage) Upload(ctx context.Context, key, path, contentType string) error {
+	_, err := s.client.FPutObject(ctx, s.bucket, key, path, minio.PutObjectOptions{ContentType: contentType})
+	if err != nil {
+		return fmt.Errorf("upload %s: %w", key, err)
+	}
+	return nil
+}
+
+// Delete removes an object. A missing object is not an error.
+func (s *Storage) Delete(ctx context.Context, key string) error {
+	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("delete %s: %w", key, err)
+	}
+	return nil
+}
+
+// Keys lists the objects whose keys start with the prefix.
+func (s *Storage) Keys(ctx context.Context, prefix string) ([]string, error) {
+	keys := []string{}
+	for object := range s.client.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: prefix, Recursive: true}) {
+		if object.Err != nil {
+			return nil, fmt.Errorf("list %s: %w", prefix, object.Err)
+		}
+		keys = append(keys, object.Key)
+	}
+	return keys, nil
+}
+
+// DeletePrefix removes all objects whose keys start with the prefix.
+func (s *Storage) DeletePrefix(ctx context.Context, prefix string) error {
+	keys, err := s.Keys(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err := s.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Size returns the size of an object in bytes, or ErrNotFound.
 func (s *Storage) Size(ctx context.Context, key string) (int64, error) {
 	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})

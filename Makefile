@@ -1,4 +1,4 @@
-.PHONY: help services api grant-role web install hooks tools sqlc test lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role web install hooks tools sqlc test lint audit fmt build up down logs ps
 
 -include .env
 
@@ -28,6 +28,9 @@ services: ## Start only PostgreSQL, Redis and S3 in Docker
 
 api: ## Run the Go API server on :8080 (needs make services)
 	cd backend && go run ./cmd/api
+
+worker: ## Run the background worker (needs make services and FFmpeg)
+	cd backend && go run ./cmd/worker
 
 grant-role: ## Give a role: make grant-role EMAIL=me@example.com ROLE=admin
 	cd backend && go run ./cmd/api grant-role "$(EMAIL)" "$(ROLE)"

@@ -15,10 +15,17 @@ import (
 // Topic names an event.
 type Topic string
 
+// Stream is the Redis stream that carries the events of the topic.
+func (t Topic) Stream() string {
+	return "events:" + string(t)
+}
+
 // The events of the video module.
 const (
 	// VideoUploaded asks to transcode the source file.
 	VideoUploaded Topic = "video.uploaded"
+	// VideoProcessed asks to check the texts and frames of a new video.
+	VideoProcessed Topic = "video.processed"
 	// VideoTextChanged asks to check the texts of the video again.
 	VideoTextChanged Topic = "video.text_changed"
 	// VideoDeleted asks to delete the files of the video.
