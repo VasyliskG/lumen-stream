@@ -1,0 +1,169 @@
+// Command moderation runs the content moderation service.
+//
+// Without arguments it creates the database if needed, applies pending
+// migrations and starts the server.
+//
+//	moderation healthcheck                            probe the running server (container health check)
+//	moderation create-client <name> --scopes <list>   register a client and print its first key
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+
+	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/config"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/database"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/httpapi"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
+)
+
+const usage = "usage: moderation [healthcheck | create-client <name> --scopes check,review,configure,admin [--requests-per-minute 60]]"
+
+// Set at build time with -ldflags "-X main.version=... -X main.commit=...".
+var (
+	version = "dev"
+	commit  = "none"
+)
+
+func main() {
+	if err := dispatch(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "moderation:", err)
+		os.Exit(1)
+	}
+}
+
+func dispatch(args []string) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch {
+	case len(args) == 0:
+		return serve(ctx, cfg)
+	case args[0] == "healthcheck" && len(args) == 1:
+		return healthcheck(cfg.Addr)
+	case args[0] == "create-client" && len(args) > 1:
+		name, scopes, perMinute, err := parseCreateClient(args[1:])
+		if err != nil {
+			return err
+		}
+		return createClient(ctx, cfg, name, scopes, perMinute)
+	default:
+		return errors.New(usage)
+	}
+}
+
+func serve(ctx context.Context, cfg config.Config) error {
+	logger := cfg.Logger()
+	slog.SetDefault(logger)
+
+	pool, err := database.Open(ctx, cfg.DatabaseURL, logger)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	redisOptions, err := redis.ParseURL(cfg.RedisURL)
+	if err != nil {
+		return fmt.Errorf("parse REDIS_URL: %w", err)
+	}
+	rdb := redis.NewClient(redisOptions)
+	defer func() { _ = rdb.Close() }()
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
+	if err != nil {
+		return err
+	}
+	logger.Info("moderation server listening", "addr", cfg.Addr, "env", cfg.Env, "version", version, "commit", commit)
+	return run(ctx, listener, httpapi.NewRouter(httpapi.Deps{
+		Logger:  logger,
+		Clients: client.NewService(pool),
+		Policy:  policy.NewService(pool),
+		Limiter: ratelimit.New(rdb),
+	}), cfg.ShutdownTimeout)
+}
+
+// run serves requests until ctx is done, then stops accepting new ones and waits
+// for those in progress.
+func run(ctx context.Context, listener net.Listener, handler http.Handler, shutdownTimeout time.Duration) error {
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.Serve(listener) }()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+	}
+
+	slog.Info("shutting down", "timeout", shutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}
+
+func parseCreateClient(args []string) (name string, scopes []client.Scope, perMinute int, err error) {
+	flags := flag.NewFlagSet("create-client", flag.ContinueOnError)
+	list := flags.String("scopes", "", "permissions of the key, separated by commas")
+	flags.IntVar(&perMinute, "requests-per-minute", 60, "request limit of the client")
+	if err := flags.Parse(args[1:]); err != nil {
+		return "", nil, 0, err
+	}
+	if strings.HasPrefix(args[0], "-") || *list == "" || flags.NArg() > 0 {
+		return "", nil, 0, errors.New(usage)
+	}
+	for scope := range strings.SplitSeq(*list, ",") {
+		scopes = append(scopes, client.Scope(strings.TrimSpace(scope)))
+	}
+	return args[0], scopes, perMinute, nil
+}
+
+func createClient(ctx context.Context, cfg config.Config, name string, scopes []client.Scope, perMinute int) error {
+	if perMinute < 1 || perMinute > 10000 {
+		return errors.New("--requests-per-minute must be between 1 and 10000")
+	}
+	pool, err := database.Open(ctx, cfg.DatabaseURL, slog.New(slog.DiscardHandler))
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	created, key, err := client.NewService(pool).CreateWithKey(ctx,
+		client.Input{Name: name, RequestsPerMinute: int32(perMinute), IsActive: true}, scopes)
+	var invalid *validation.Error
+	if errors.As(err, &invalid) {
+		field := slices.Sorted(maps.Keys(invalid.Fields))[0]
+		return fmt.Errorf("%s %s", field, invalid.Fields[field])
+	}
+	if err != nil {
+		return err
+	}
+	// Only the key goes to stdout, so a script can store it.
+	fmt.Fprintf(os.Stderr, "client %s (%s) created; the key is shown only once:\n", created.Name, created.ID)
+	fmt.Println(key)
+	return nil
+}

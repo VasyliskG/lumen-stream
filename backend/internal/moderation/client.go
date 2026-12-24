@@ -91,7 +91,7 @@ type Client struct {
 }
 
 // NewClient returns a client for the service at baseURL, e.g.
-// "http://moderation:8081". It does not connect to the service.
+// "http://moderation:8090". It does not connect to the service.
 func NewClient(baseURL, key string) (*Client, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil {

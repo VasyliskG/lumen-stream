@@ -107,6 +107,31 @@ services:
       s3:
         condition: service_started
 
+  # Content moderation for any application. It creates its own database at start.
+  moderation:
+    build:
+      context: ../moderation
+    restart: unless-stopped
+    environment:
+      MODERATION_ADDR: ":8090"
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/moderation?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+    cap_drop: [ALL]
+    stop_grace_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MODERATION_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "/moderation", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   web:
     build:
       context: ../frontend
