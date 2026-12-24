@@ -19,8 +19,9 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 )
 
-// changeTimeout bounds a change of the settings with the wait for another one.
-const changeTimeout = 2 * queueTimeout
+// changeTimeout bounds a change of the settings. The wait for another change and
+// the call have their own limits, so the audit log always has time left.
+const changeTimeout = 3 * queueTimeout
 
 // Errors that callers are expected to handle.
 var (
@@ -202,16 +203,18 @@ func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(
 	// A closed browser must not leave a change without an entry in the log.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
 	defer cancel()
-	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	var done *change
+	err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if err := q.LockSettings(ctx); err != nil {
+		lockCtx, cancel := context.WithTimeout(ctx, queueTimeout)
+		defer cancel()
+		if err := q.LockSettings(lockCtx); err != nil {
 			return fmt.Errorf("lock settings: %w", err)
 		}
-		// The rest of the time is for the log.
 		callCtx, cancel := context.WithTimeout(ctx, queueTimeout)
 		defer cancel()
-		done, err := call(callCtx)
-		if err != nil {
+		var err error
+		if done, err = call(callCtx); err != nil {
 			return s.serviceError(callCtx, err)
 		}
 		if done == nil {
@@ -228,6 +231,12 @@ func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(
 		}
 		return nil
 	})
+	if err != nil && done != nil {
+		// The service has the change already, so at least this log must know about it.
+		s.logger.Error("a change of moderation settings is not in the audit log",
+			"moderator", moderatorID, "action", done.action, "target", done.targetID, "error", err)
+	}
+	return err
 }
 
 // serviceError passes on the errors that the moderator can correct and hides the

@@ -1,11 +1,14 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -350,6 +353,28 @@ func TestModerationSettingsWithoutService(t *testing.T) {
 	check()
 	if got := app.settingsAudit(t); len(got) != 0 {
 		t.Errorf("audit = %+v, want no entries", got)
+	}
+}
+
+func TestModerationSettingsWithoutAuditLog(t *testing.T) {
+	app := newTestApp(t)
+	var log bytes.Buffer
+	app.logger = slog.New(slog.NewTextHandler(&log, nil))
+	srv := httptest.NewServer(NewRouter(Deps{
+		Logger: slog.New(slog.DiscardHandler), Identity: app.identity, Limiter: app.limiter,
+		Rules: app.moderation.settings(t, app),
+	}))
+	t.Cleanup(srv.Close)
+	app.url = srv.URL
+	moderator, user := app.moderator(t)
+	if _, err := app.pool.Exec(t.Context(), "ALTER TABLE audit_log RENAME TO broken"); err != nil {
+		t.Fatal(err)
+	}
+	moderator.want(http.StatusInternalServerError, "POST", "/moderation/rules", stopWord("казино"), nil)
+	for _, want := range []string{"not in the audit log", user.ID.String(), "moderation.rule.create"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("log = %q, want %q", log.String(), want)
+		}
 	}
 }
 
