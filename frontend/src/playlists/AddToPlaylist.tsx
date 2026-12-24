@@ -1,0 +1,139 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
+import { api, ApiError, unwrap, type Playlist, type PlaylistInput } from '../api/client.ts';
+import { playlistQuery, playlistsKey, playlistsQuery } from '../api/queries.ts';
+import { useSignInRedirect } from '../social/signIn.ts';
+import { errorMessage } from '../ui/errorMessage.ts';
+import { PlaylistForm } from './PlaylistForm.tsx';
+import { playlistFacts } from './playlistInput.ts';
+
+/** Opens the list of own playlists with marks for this video. */
+export function AddToPlaylist({ videoId }: { videoId: string }) {
+  const { user, goToSignIn } = useSignInRedirect();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+
+  return (
+    <div className="toggle-box">
+      <button
+        type="button"
+        className="toggle"
+        onClick={() => {
+          if (!user) return goToSignIn();
+          setOpen(true);
+          dialog.current?.showModal();
+        }}
+      >
+        Додати до плейлиста
+      </button>
+      <dialog
+        ref={dialog}
+        className="dialog"
+        aria-labelledby={titleId}
+        onClose={() => setOpen(false)}
+      >
+        <h2 id={titleId}>Додати до плейлиста</h2>
+        {open && <Choice videoId={videoId} />}
+        <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
+          Закрити
+        </button>
+      </dialog>
+    </div>
+  );
+}
+
+function Choice({ videoId }: { videoId: string }) {
+  const queryClient = useQueryClient();
+  const { data: playlists, error, isPending } = useQuery(playlistsQuery(videoId));
+  const [formKey, setFormKey] = useState(0);
+  const [notAdded, setNotAdded] = useState<string>();
+
+  async function create(body: PlaylistInput) {
+    setNotAdded(undefined);
+    const { id: playlistId } = await unwrap(api.POST('/playlists', { body }));
+    try {
+      await putVideo(playlistId, videoId, true);
+    } catch {
+      // The playlist exists already, so another try of the form would make a copy.
+      setNotAdded(
+        `Плейлист «${body.title}» створено, але відео не додано. Позначте його у списку.`,
+      );
+    }
+    setFormKey((n) => n + 1);
+    await queryClient.invalidateQueries({ queryKey: playlistsKey });
+  }
+
+  return (
+    <>
+      {isPending && <p role="status">Завантажуємо плейлисти…</p>}
+      <div role="alert">
+        {error && <p className="form-error">{errorMessage(error)}</p>}
+        {notAdded && <p className="form-error">{notAdded}</p>}
+      </div>
+      {playlists && playlists.length > 0 && (
+        <ul className="playlist-choice">
+          {playlists.map((playlist) => (
+            <PlaylistMark key={playlist.id} playlist={playlist} videoId={videoId} />
+          ))}
+        </ul>
+      )}
+      <PlaylistForm key={formKey} submitLabel="Створити й додати" onSave={create} />
+    </>
+  );
+}
+
+function PlaylistMark({ playlist, videoId }: { playlist: Playlist; videoId: string }) {
+  const queryClient = useQueryClient();
+  const { recover401 } = useSignInRedirect();
+  const { queryKey } = playlistsQuery(videoId);
+  const mark = useMutation({
+    mutationFn: (contains: boolean) => putVideo(playlist.id, videoId, contains),
+    onSuccess: (_data, contains) => {
+      queryClient.setQueryData(queryKey, (old) =>
+        old?.map((p) => (p.id === playlist.id ? { ...p, containsVideo: contains } : p)),
+      );
+      void queryClient.invalidateQueries({ queryKey: playlistQuery(playlist.id).queryKey });
+    },
+    onError: (error) => {
+      recover401(error);
+    },
+    // The counters come from the server. After a failure the playlist may be gone.
+    onSettled: () => void queryClient.invalidateQueries({ queryKey: playlistsKey }),
+  });
+
+  return (
+    <li>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={mark.isPending ? mark.variables : Boolean(playlist.containsVideo)}
+          onChange={({ target }) => {
+            if (!mark.isPending) mark.mutate(target.checked);
+          }}
+        />
+        <span className="playlist-name">
+          {playlist.title}
+          <span className="playlist-facts">{playlistFacts(playlist)}</span>
+        </span>
+      </label>
+      <div role="alert">{mark.error && <p className="form-error">{markError(mark.error)}</p>}</div>
+    </li>
+  );
+}
+
+function putVideo(playlistId: string, videoId: string, contains: boolean) {
+  const params = { path: { playlistId, videoId } };
+  return unwrap(
+    contains
+      ? api.PUT('/playlists/{playlistId}/videos/{videoId}', { params })
+      : api.DELETE('/playlists/{playlistId}/videos/{videoId}', { params }),
+  );
+}
+
+function markError(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409) {
+    return 'У цьому плейлисті вже 500 відео, більше додати не можна.';
+  }
+  return errorMessage(error);
+}
