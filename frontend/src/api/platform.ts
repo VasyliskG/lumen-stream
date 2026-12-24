@@ -1025,7 +1025,7 @@ export interface components {
       categoryId: number;
       tags: string[];
       status: components['schemas']['VideoStatus'];
-      /** @description Why processing failed or the video was rejected */
+      /** @description Why processing failed or the video was rejected. For `failed` it is one of the codes not_a_video, too_long, unsupported_resolution, processing_failed. */
       reason: string | null;
       thumbnailUrl: string | null;
       durationMs: number | null;

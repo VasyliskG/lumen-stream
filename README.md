@@ -72,6 +72,7 @@ make install   # frontend dependencies
 make hooks     # Git hooks: format, linters, commit message
 make services  # PostgreSQL, Redis and S3 in Docker
 make api       # API server on http://localhost:8080, applies migrations at start
+make worker    # background jobs: events and video conversion, needs FFmpeg
 make web       # web client on http://localhost:5173, /api is proxied to the API server
 ```
 
@@ -131,6 +132,8 @@ All ports are bound to `127.0.0.1`. The default credentials in `.env.example` ar
 ### Media files
 
 Files live only in the object storage. The browser uploads a video straight to the bucket with a signed URL that fixes the file type and the exact size (up to 500 MB). The web server passes `/media/` on to the storage, so the bucket works on the same address as the site and stays closed without a signature.
+
+After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The original file is then deleted. If the file cannot be processed, the author gets the reason.
 
 ## License
 

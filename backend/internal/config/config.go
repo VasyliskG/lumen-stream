@@ -1,8 +1,9 @@
-// Package config loads the API server settings from environment variables.
+// Package config loads the settings of the api and the worker from environment variables.
 package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -32,6 +33,14 @@ type Config struct {
 // Production reports whether the server runs for real users.
 func (c Config) Production() bool {
 	return c.Env == "production"
+}
+
+// Logger returns a logger with a format that fits the environment.
+func (c Config) Logger() *slog.Logger {
+	if c.Production() {
+		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	}
+	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
 // Load reads the configuration from the environment and applies defaults.

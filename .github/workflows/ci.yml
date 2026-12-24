@@ -56,6 +56,8 @@ jobs:
         with:
           version: v2.16.0
           working-directory: backend
+      - name: Install FFmpeg
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
       - name: Test
         run: go test -race -count=1 ./...
       - name: Build
@@ -136,7 +138,7 @@ jobs:
           curl -fsS -b jar "$auth/me"
           docker compose -f infra/compose.yaml exec -T api /api grant-role ci@example.com admin
           curl -fsS -b jar "$auth/admin/users"
-      - name: Upload a file through the web proxy
+      - name: Upload a video through the web proxy and process it
         run: |
           site=http://localhost:3000
           call() { curl -fsS -b jar -H 'Content-Type: application/json' "$@"; }
@@ -144,12 +146,24 @@ jobs:
           call "$site/api/v1/channels" -d '{"handle":"ci-channel","title":"CI","description":""}'
           id=$(call "$site/api/v1/studio/videos" \
             -d '{"title":"CI","description":"","categoryId":1,"tags":[]}' | jq -er .id)
-          head -c 20000000 /dev/urandom > file.mp4
+          docker compose -f infra/compose.yaml exec -T worker ffmpeg -v error -f lavfi \
+            -i testsrc2=size=640x360:rate=25:duration=10 -f mp4 -movflags +frag_keyframe+empty_moov pipe:1 > file.mp4
+          size=$(stat -c %s file.mp4)
           url=$(call "$site/api/v1/studio/videos/$id/upload" \
-            -d '{"contentType":"video/mp4","sizeBytes":20000000}' | jq -er .url)
+            -d "{\"contentType\":\"video/mp4\",\"sizeBytes\":$size}" | jq -er .url)
           curl -fsS -T file.mp4 -H 'Content-Type: video/mp4' "$url"
           call -X POST "$site/api/v1/studio/videos/$id/upload/complete" | jq -e '.status == "uploaded"'
           test "$(curl -s -o /dev/null -w '%{http_code}' "$site/media/videos/$id/source")" = 403
+          for _ in $(seq 1 60); do
+            video=$(call "$site/api/v1/studio/videos/$id")
+            [[ $(jq -r .status <<<"$video") =~ ^(uploaded|processing)$ ]] || break
+            sleep 2
+          done
+          jq -e '.status == "moderation" and .durationMs == 10000' <<<"$video"
+          curl -fsS -o /dev/null "$(jq -er .thumbnailUrl <<<"$video")"
+      - name: Worker log
+        if: always()
+        run: docker compose -f infra/compose.yaml logs worker
       - name: PostgreSQL accepts queries
         run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
       - name: Migrations apply and roll back
@@ -196,7 +210,10 @@ jobs:
       packages: write
     strategy:
       matrix:
-        service: [backend, frontend]
+        include:
+          - { service: backend, context: backend, target: api }
+          - { service: worker, context: backend, target: worker }
+          - { service: frontend, context: frontend, target: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -210,7 +227,8 @@ jobs:
       - name: Build (and push on main)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ${{ matrix.service }}
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
           push: ${{ github.event_name == 'push' }}
           build-args: |
             VERSION=${{ github.sha }}

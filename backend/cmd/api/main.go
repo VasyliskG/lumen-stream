@@ -65,7 +65,7 @@ func dispatch(args []string) error {
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
-	logger := newLogger(cfg)
+	logger := cfg.Logger()
 	slog.SetDefault(logger)
 
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
@@ -141,11 +141,4 @@ func grantRole(ctx context.Context, cfg config.Config, email string, role identi
 	}
 	fmt.Println(user.Email, user.Roles)
 	return nil
-}
-
-func newLogger(cfg config.Config) *slog.Logger {
-	if cfg.Production() {
-		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
