@@ -165,6 +165,16 @@ jobs:
       - name: Lint Dockerfiles
         run: .tools/hadolint backend/Dockerfile moderation/Dockerfile frontend/Dockerfile
 
+  migrations:
+    name: Migrations (Squawk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Squawk
+        run: scripts/install-tools.sh squawk
+      - name: Lint migrations
+        run: scripts/lint-migrations.sh
+
   stack:
     name: Docker Compose stack
     needs: [backend, moderation, frontend]

@@ -1,0 +1,24 @@
+# Rules for new migrations. scripts/lint-migrations.sh runs Squawk with this file.
+pg_version = "17"
+assume_in_transaction = true # goose wraps every file in a transaction
+
+excluded_rules = [
+    # goose applies a file completely or not at all and remembers it, so
+    # "IF NOT EXISTS" would only hide a mistake.
+    "prefer-robust-stmts",
+    # The tables are small, and CONCURRENTLY does not work in a transaction.
+    "require-concurrent-index-creation",
+    # Migrations run while the only server starts, so there is nobody to block.
+    "require-lock-timeout",
+    "require-statement-timeout",
+    # Durations, counters and codes never come close to the limits of the types.
+    "prefer-bigint-over-int",
+    "prefer-bigint-over-smallint",
+]
+
+# These files were merged before the check appeared, and merged migrations never
+# change. Both drop a column or a constraint on purpose.
+excluded_paths = [
+    "backend/migrations/00003_weighted_search.sql",
+    "backend/migrations/00006_counted_views.sql",
+]
