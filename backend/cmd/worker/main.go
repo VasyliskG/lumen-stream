@@ -1,6 +1,6 @@
 // Command worker runs the background jobs of the platform: it delivers events
-// from the database to Redis Streams, converts videos, sends them to
-// moderation and removes their files.
+// from the database to Redis Streams, converts videos, sends them and the
+// comments to moderation and removes the files of deleted videos.
 package main
 
 import (
@@ -25,7 +25,7 @@ import (
 )
 
 // A failed check is repeated every minute. The default number of tries ends in
-// less than two hours, and after that a video would stay hidden for good, so
+// less than two hours, and after that the content would stay hidden for good, so
 // checks survive an outage of a week.
 const checkDeliveries = 7 * 24 * 60
 
@@ -82,7 +82,7 @@ func run() error {
 	}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.
-		logger.Warn("MODERATION_URL is not set: new videos wait for moderation and are not published")
+		logger.Warn("MODERATION_URL is not set: new videos and comments wait for moderation and are not published")
 	} else {
 		client, err := moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey)
 		if err != nil {
@@ -94,6 +94,9 @@ func run() error {
 			c.Deliveries = checkDeliveries
 			jobs = append(jobs, c.Run)
 		}
+		comments := consumer(outbox.CommentSubmitted, "moderation", checker.HandleComment)
+		comments.Deliveries = checkDeliveries
+		jobs = append(jobs, comments.Run)
 	}
 	logger.Info("worker started", "name", name)
 	var wg sync.WaitGroup

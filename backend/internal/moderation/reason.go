@@ -5,7 +5,10 @@ package moderation
 const (
 	reasonGeneral = "Перевірка знайшла у відео порушення правил платформи."
 	// Moderators see this one in their queue.
-	reasonNotChecked = "Автоматична перевірка не змогла обробити це відео."
+	reasonNotChecked        = "Автоматична перевірка не змогла обробити це відео."
+	reasonCommentNotChecked = "Автоматична перевірка не змогла обробити цей коментар."
+
+	reasonComment = "Коментар порушує правила платформи. Змініть текст, і коментар перевірять ще раз."
 )
 
 var reasonsByLabel = map[string]string{
@@ -13,16 +16,17 @@ var reasonsByLabel = map[string]string{
 	labelDescription: "Опис порушує правила платформи. Змініть його, і відео перевірять ще раз.",
 	labelTags:        "Теги порушують правила платформи. Змініть їх, і відео перевірять ще раз.",
 	labelFrame:       "У відео є кадри, які порушують правила платформи.",
+	labelComment:     reasonComment,
 }
 
 // rejectReason explains a rejection to the author. The words of a moderator come
 // first. Otherwise the most certain finding tells which part to change; its
 // category and explanation are written for moderators and stay in the service.
-func rejectReason(check Check, items []Item) string {
+func rejectReason(check Check, items []Item, general string) string {
 	if check.Decision != nil && check.Decision.Reason != "" {
 		return check.Decision.Reason
 	}
-	reason, best := reasonGeneral, -1.0
+	reason, best := general, -1.0
 	for _, f := range check.Findings {
 		if f.ItemPosition < 0 || f.ItemPosition >= len(items) || f.Confidence <= best {
 			continue

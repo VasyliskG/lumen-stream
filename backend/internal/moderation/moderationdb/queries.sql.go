@@ -27,6 +27,21 @@ func (q *Queries) DropOutdatedChecks(ctx context.Context, arg DropOutdatedChecks
 	return err
 }
 
+const dropOutdatedCommentChecks = `-- name: DropOutdatedCommentChecks :exec
+DELETE FROM content_checks
+WHERE comment_id = $1::uuid AND content_version < $2 AND status = 'pending'
+`
+
+type DropOutdatedCommentChecksParams struct {
+	CommentID      uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) DropOutdatedCommentChecks(ctx context.Context, arg DropOutdatedCommentChecksParams) error {
+	_, err := q.db.Exec(ctx, dropOutdatedCommentChecks, arg.CommentID, arg.ContentVersion)
+	return err
+}
+
 const finishCheck = `-- name: FinishCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
@@ -53,6 +68,32 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 	return err
 }
 
+const finishCommentCheck = `-- name: FinishCommentCheck :exec
+UPDATE content_checks
+SET status = $1, external_id = $2, reason = $3,
+    decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
+WHERE comment_id = $4::uuid AND content_version = $5
+`
+
+type FinishCommentCheckParams struct {
+	Status         string
+	ExternalID     *uuid.UUID
+	Reason         *string
+	CommentID      uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) FinishCommentCheck(ctx context.Context, arg FinishCommentCheckParams) error {
+	_, err := q.db.Exec(ctx, finishCommentCheck,
+		arg.Status,
+		arg.ExternalID,
+		arg.Reason,
+		arg.CommentID,
+		arg.ContentVersion,
+	)
+	return err
+}
+
 const getContext = `-- name: GetContext :one
 SELECT ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = $1::uuid ORDER BY t.name)::text[] AS tags,
@@ -71,6 +112,23 @@ func (q *Queries) GetContext(ctx context.Context, videoID uuid.UUID) (GetContext
 	row := q.db.QueryRow(ctx, getContext, videoID)
 	var i GetContextRow
 	err := row.Scan(&i.Tags, &i.WasAllowed)
+	return i, err
+}
+
+const lockComment = `-- name: LockComment :one
+SELECT status, content_version, body FROM comments WHERE id = $1 FOR UPDATE
+`
+
+type LockCommentRow struct {
+	Status         string
+	ContentVersion int32
+	Body           string
+}
+
+func (q *Queries) LockComment(ctx context.Context, id uuid.UUID) (LockCommentRow, error) {
+	row := q.db.QueryRow(ctx, lockComment, id)
+	var i LockCommentRow
+	err := row.Scan(&i.Status, &i.ContentVersion, &i.Body)
 	return i, err
 }
 
@@ -95,6 +153,21 @@ func (q *Queries) LockVideo(ctx context.Context, id uuid.UUID) (LockVideoRow, er
 		&i.Description,
 	)
 	return i, err
+}
+
+const setCommentStatus = `-- name: SetCommentStatus :exec
+UPDATE comments SET status = $2 WHERE id = $1
+`
+
+type SetCommentStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+// updated_at stays: it is the time when the author changed the text.
+func (q *Queries) SetCommentStatus(ctx context.Context, arg SetCommentStatusParams) error {
+	_, err := q.db.Exec(ctx, setCommentStatus, arg.ID, arg.Status)
+	return err
 }
 
 const setVideoStatus = `-- name: SetVideoStatus :exec
@@ -127,5 +200,21 @@ type StartCheckParams struct {
 
 func (q *Queries) StartCheck(ctx context.Context, arg StartCheckParams) error {
 	_, err := q.db.Exec(ctx, startCheck, arg.VideoID, arg.ContentVersion)
+	return err
+}
+
+const startCommentCheck = `-- name: StartCommentCheck :exec
+INSERT INTO content_checks (comment_id, content_version)
+VALUES ($1::uuid, $2)
+ON CONFLICT (comment_id, content_version) WHERE comment_id IS NOT NULL DO NOTHING
+`
+
+type StartCommentCheckParams struct {
+	CommentID      uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) StartCommentCheck(ctx context.Context, arg StartCommentCheckParams) error {
+	_, err := q.db.Exec(ctx, startCommentCheck, arg.CommentID, arg.ContentVersion)
 	return err
 }
