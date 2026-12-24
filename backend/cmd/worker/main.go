@@ -1,5 +1,6 @@
 // Command worker runs the background jobs of the platform: it delivers events
-// from the database to Redis Streams, converts videos and removes their files.
+// from the database to Redis Streams, converts videos, sends them to
+// moderation and removes their files.
 package main
 
 import (
@@ -16,11 +17,17 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
+	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
+
+// A failed check is repeated every minute. The default number of tries ends in
+// less than two hours, and after that a video would stay hidden for good, so
+// checks survive an outage of a week.
+const checkDeliveries = 7 * 24 * 60
 
 func main() {
 	if err := run(); err != nil {
@@ -63,16 +70,30 @@ func run() error {
 	}
 	processor := video.NewProcessor(pool, files, logger)
 	name := uuid.NewString()
-	consumer := func(topic outbox.Topic, group string, handler stream.Handler) func(context.Context) {
-		c := &stream.Consumer{Redis: rdb, Logger: logger, Stream: topic.Stream(), Group: group, Name: name, Handler: handler}
-		return c.Run
+	consumer := func(topic outbox.Topic, group string, handler stream.Handler) *stream.Consumer {
+		return &stream.Consumer{Redis: rdb, Logger: logger, Stream: topic.Stream(), Group: group, Name: name, Handler: handler}
 	}
 
 	// One conversion at a time already uses all processor cores.
 	jobs := []func(context.Context){
 		outbox.NewRelay(pool, rdb, logger).Run,
-		consumer(outbox.VideoUploaded, "transcoding", processor.HandleUploaded),
-		consumer(outbox.VideoDeleted, "file-cleanup", processor.HandleDeleted),
+		consumer(outbox.VideoUploaded, "transcoding", processor.HandleUploaded).Run,
+		consumer(outbox.VideoDeleted, "file-cleanup", processor.HandleDeleted).Run,
+	}
+	if cfg.ModerationURL == "" {
+		// Nobody reads the events, so they wait in the streams until the service is configured.
+		logger.Warn("MODERATION_URL is not set: new videos wait for moderation and are not published")
+	} else {
+		client, err := moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey)
+		if err != nil {
+			return err
+		}
+		checker := moderation.NewChecker(pool, files, client, logger)
+		for _, topic := range []outbox.Topic{outbox.VideoProcessed, outbox.VideoTextChanged} {
+			c := consumer(topic, "moderation", checker.HandleVideo)
+			c.Deliveries = checkDeliveries
+			jobs = append(jobs, c.Run)
+		}
 	}
 	logger.Info("worker started", "name", name)
 	var wg sync.WaitGroup

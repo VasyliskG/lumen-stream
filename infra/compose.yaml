@@ -91,7 +91,10 @@ services:
       context: ../backend
       target: worker
     restart: unless-stopped
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      MODERATION_URL: ${MODERATION_URL:-}
+      MODERATION_API_KEY: ${MODERATION_API_KEY:-}
     # The worker opens files from users, so it gets no extra rights.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
