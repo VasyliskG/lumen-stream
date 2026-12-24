@@ -19,6 +19,20 @@ pre-commit:
       skip:
         - run: "! command -v golangci-lint"
       run: golangci-lint run
+    - name: gofmt (moderation)
+      root: moderation
+      glob: "**/*.go"
+      run: test -z "$(gofmt -l {staged_files} | tee /dev/stderr)"
+    - name: go vet (moderation)
+      root: moderation
+      glob: "**/*.go"
+      run: go vet ./...
+    - name: golangci-lint (moderation)
+      root: moderation
+      glob: "**/*.go"
+      skip:
+        - run: "! command -v golangci-lint"
+      run: golangci-lint run
     - name: prettier
       root: frontend
       glob: "**/*.{ts,tsx,js,json,css,html}"

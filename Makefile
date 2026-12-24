@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role web install hooks tools sqlc test lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role moderation moderation-client web install hooks tools sqlc test lint audit fmt build up down logs ps
 
 -include .env
 
@@ -10,6 +10,7 @@ REDIS_PORT ?= 6379
 S3_PORT ?= 8333
 export DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
 export REDIS_URL ?= redis://localhost:$(REDIS_PORT)/0
+MODERATION_DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/moderation?sslmode=disable
 export S3_ENDPOINT ?= http://localhost:$(S3_PORT)
 export S3_PUBLIC_URL ?= http://localhost:5173
 export S3_ACCESS_KEY ?= lumen
@@ -21,7 +22,7 @@ TEST_ENV = $(shell $(COMPOSE) ps --status running -q postgres redis s3 2>/dev/nu
 COMPOSE = docker compose -f infra/compose.yaml $(if $(wildcard .env),--env-file .env,)
 
 help: ## Show available targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
 services: ## Start only PostgreSQL, Redis and S3 in Docker
 	$(COMPOSE) up -d --wait postgres redis s3
@@ -34,6 +35,12 @@ worker: ## Run the background worker (needs make services and FFmpeg)
 
 grant-role: ## Give a role: make grant-role EMAIL=me@example.com ROLE=admin
 	cd backend && go run ./cmd/api grant-role "$(EMAIL)" "$(ROLE)"
+
+moderation: ## Run the moderation service on :8090 (needs make services)
+	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' go run ./cmd/moderation
+
+moderation-client: ## Add a moderation client: make moderation-client NAME=platform SCOPES=check,review
+	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' go run ./cmd/moderation create-client "$(NAME)" --scopes "$(SCOPES)"
 
 web: ## Run the frontend dev server (proxies /api to :8080)
 	cd frontend && pnpm dev
@@ -49,28 +56,33 @@ tools: ## Download pinned lint and security tools into .tools/
 
 sqlc: ## Generate typed queries from SQL (needs make tools)
 	cd backend && ../.tools/sqlc generate
+	cd moderation && ../.tools/sqlc generate
 
 test: ## Run all tests; with make services running, integration tests run too
 	cd backend && $(TEST_ENV) go test -race ./...
+	cd moderation && $(TEST_ENV) go test -race ./...
 	cd frontend && pnpm test
 
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
+	cd moderation && go vet ./...
 	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check && pnpm knip
 
 audit: ## Look for secrets and vulnerable dependencies (needs make tools)
 	.tools/gitleaks git --redact --no-banner
 	.tools/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 
-fmt: ## Format backend and frontend code
+fmt: ## Format all code
 	cd backend && gofmt -w .
+	cd moderation && gofmt -w .
 	cd frontend && pnpm format
 
 build: ## Build the Docker images locally
 	docker build -t lumen-stream-backend backend
+	docker build -t lumen-stream-moderation moderation
 	docker build -t lumen-stream-frontend frontend
 
-up: ## Start the full stack in Docker (web on :3000, API on :8080)
+up: ## Start the full stack in Docker (web on :3000, API on :8080, moderation on :8090)
 	$(COMPOSE) up -d --build --wait
 
 down: ## Stop the stack (data volumes are kept)

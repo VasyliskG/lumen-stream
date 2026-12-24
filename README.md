@@ -55,7 +55,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 ```text
 api/               OpenAPI contracts
 backend/           platform: Go API server and database migrations
-moderation/        moderation service: database migrations, code to follow
+moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
 infra/             Docker Compose, gateway and deployment configs
 docs/              diagrams and technical notes
@@ -72,6 +72,7 @@ make install   # frontend dependencies
 make hooks     # Git hooks: format, linters, commit message
 make services  # PostgreSQL, Redis and S3 in Docker
 make api       # API server on http://localhost:8080, applies migrations at start
+make moderation  # moderation service on http://localhost:8090
 make worker    # background jobs: events and video conversion, needs FFmpeg
 make web       # web client on http://localhost:5173, /api is proxied to the API server
 ```
@@ -110,6 +111,36 @@ docker compose -f infra/compose.yaml exec api /api grant-role me@example.com adm
 
 Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` cookie, and the database keeps only their hashes. Cross-origin requests that change data are rejected, and sign-in attempts are limited per address.
 
+### Moderation service
+
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. So far it manages clients, API keys and thresholds; the checks follow.
+
+Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
+
+```bash
+make moderation-client NAME=platform SCOPES=check,review,configure,admin   # local server
+docker compose -f infra/compose.yaml exec moderation \
+  /moderation create-client platform --scopes check,review,configure,admin # Docker stack
+curl -H "Authorization: Bearer $KEY" http://localhost:8090/v1/thresholds
+```
+
+| Scope | Allows |
+| --- | --- |
+| `check` | send content for a check and read the result |
+| `review` | read the moderator queue and store decisions |
+| `configure` | change the client's own thresholds and rules |
+| `admin` | manage all clients and keys |
+
+The database keeps only the hash and the first characters of a key. A revoked key or a disabled client stops working at once. A client that exceeds its requests per minute gets `429` with `Retry-After`; all keys of a client share the limit. If the last `admin` key is lost, add another client with the same command.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MODERATION_ADDR` | `:8090` | listen address |
+| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
+| `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
+| `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
+| `REDIS_URL` | required | Redis connection string |
+
 ### Full stack in Docker
 
 ```bash
@@ -123,6 +154,7 @@ make down              # stop (data volumes are kept)
 | --- | --- | --- |
 | Web client | http://localhost:3000 | nginx, proxies `/api` to the API server |
 | API server | http://localhost:8080 | `GET /healthz`, `GET /api/v1/version` |
+| Moderation service | http://localhost:8090 | `GET /healthz`, `/v1` needs an API key |
 | PostgreSQL | localhost:5432 | user, password and database from `.env` |
 | Redis | localhost:6379 | append-only persistence |
 | S3 (SeaweedFS) | http://localhost:8333 | bucket `media`, keys from `.env` |

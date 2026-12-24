@@ -63,6 +63,46 @@ jobs:
       - name: Build
         run: go build ./...
 
+  moderation:
+    name: Moderation (Go)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: moderation
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+      TEST_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: moderation/go.mod
+          cache-dependency-path: moderation/go.sum
+      - name: Generated queries match the SQL
+        run: ../scripts/install-tools.sh sqlc && ../.tools/sqlc diff
+      - name: Lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: moderation
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Build
+        run: go build ./...
+
   frontend:
     name: Frontend (TypeScript)
     runs-on: ubuntu-latest
@@ -116,11 +156,11 @@ jobs:
       - name: Lint workflows
         run: .tools/actionlint
       - name: Lint Dockerfiles
-        run: .tools/hadolint backend/Dockerfile frontend/Dockerfile
+        run: .tools/hadolint backend/Dockerfile moderation/Dockerfile frontend/Dockerfile
 
   stack:
     name: Docker Compose stack
-    needs: [backend, frontend]
+    needs: [backend, moderation, frontend]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -138,6 +178,17 @@ jobs:
           curl -fsS -b jar "$auth/me"
           docker compose -f infra/compose.yaml exec -T api /api grant-role ci@example.com admin
           curl -fsS -b jar "$auth/admin/users"
+      - name: Moderation service lets only API keys in
+        run: |
+          api=http://127.0.0.1:8090/v1
+          moderation() { docker compose -f infra/compose.yaml exec -T moderation /moderation "$@"; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$api/thresholds")" = 401
+          key=$(moderation create-client platform --scopes check,review,configure,admin)
+          echo "::add-mask::$key"
+          call() { curl -fsS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' "$@"; }
+          call "$api/clients" | jq -e '.[0].name == "platform"'
+          call -X PUT "$api/thresholds" -d '[{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
+          call "$api/thresholds" | jq -e '. == [{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
       - name: Upload a video through the web proxy and process it
         run: |
           site=http://localhost:3000
@@ -209,7 +260,7 @@ jobs:
 
   images:
     name: Docker images
-    needs: [backend, frontend, stack]
+    needs: [backend, moderation, frontend, stack]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -219,6 +270,7 @@ jobs:
         include:
           - { service: backend, context: backend, target: api }
           - { service: worker, context: backend, target: worker }
+          - { service: moderation, context: moderation, target: "" }
           - { service: frontend, context: frontend, target: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
