@@ -34,6 +34,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/toxicity"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
 
@@ -87,6 +88,12 @@ func serve(ctx context.Context, cfg config.Config) error {
 	logger := cfg.Logger()
 	slog.SetDefault(logger)
 
+	// The model comes first: a wrong file must stop the start at once.
+	analyzers, err := loadAnalyzers(cfg, logger)
+	if err != nil {
+		return err
+	}
+
 	pool, err := database.Open(ctx, cfg.DatabaseURL, logger)
 	if err != nil {
 		return err
@@ -122,16 +129,32 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Clients: client.NewService(pool),
 		Policy:  settings,
 		Checks: check.NewService(check.Deps{
-			Pool:   pool,
-			Files:  files,
-			Policy: settings,
-			// New analyzers are added to this list.
-			Dispatcher: analysis.NewDispatcher(analysisTimeout),
+			Pool:       pool,
+			Files:      files,
+			Policy:     settings,
+			Dispatcher: analysis.NewDispatcher(analysisTimeout, analyzers...),
 			SkipImages: cfg.SkipImages,
 			Logger:     logger,
 		}),
 		Limiter: ratelimit.New(rdb),
 	}), cfg.ShutdownTimeout)
+}
+
+// loadAnalyzers returns the analyzers that the settings turn on. New analyzers
+// are added here.
+func loadAnalyzers(cfg config.Config, logger *slog.Logger) ([]analysis.Analyzer, error) {
+	if cfg.TextModel.Dir == "" {
+		logger.Warn("MODERATION_TEXT_MODEL is not set: only the rules check texts")
+		return nil, nil
+	}
+	started := time.Now()
+	texts, err := toxicity.Load(cfg.TextModel)
+	if err != nil {
+		return nil, fmt.Errorf("MODERATION_TEXT_MODEL: %w", err)
+	}
+	logger.Info("the text model is ready", "threads", cfg.TextModel.Threads, "parallel", cfg.TextModel.Parallel,
+		"took", time.Since(started))
+	return []analysis.Analyzer{texts}, nil
 }
 
 // waitForBucket creates the bucket. The storage may start later than the

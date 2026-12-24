@@ -9,7 +9,11 @@ import (
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/toxicity"
 )
+
+// maxCount catches typing errors in the numbers of threads.
+const maxCount = 256
 
 // Config holds the service settings.
 type Config struct {
@@ -28,6 +32,8 @@ type Config struct {
 	// SkipImages lets images pass while no analyzer understands them. It is not
 	// allowed in production.
 	SkipImages bool
+	// TextModel finds toxic texts. Without a directory only the rules check texts.
+	TextModel toxicity.Config
 }
 
 // Logger returns a logger with a format that fits the environment.
@@ -54,6 +60,10 @@ func Load() (Config, error) {
 			Bucket:    getEnv("S3_BUCKET", "moderation"),
 			Region:    getEnv("S3_REGION", "us-east-1"),
 		},
+		TextModel: toxicity.Config{
+			Dir:     os.Getenv("MODERATION_TEXT_MODEL"),
+			Library: getEnv("MODERATION_ONNX_RUNTIME", "/lib/libonnxruntime.so.1.31.0"),
+		},
 	}
 
 	if raw := os.Getenv("MODERATION_SHUTDOWN_TIMEOUT_SECONDS"); raw != "" {
@@ -70,6 +80,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES must be true or false, got %q", raw)
 		}
 		cfg.SkipImages = skip
+	}
+
+	var err error
+	if cfg.TextModel.Threads, err = getCount("MODERATION_TEXT_MODEL_THREADS", 4); err != nil {
+		return Config{}, err
+	}
+	if cfg.TextModel.Parallel, err = getCount("MODERATION_TEXT_MODEL_PARALLEL", 1); err != nil {
+		return Config{}, err
 	}
 
 	for _, required := range []struct{ name, value string }{
@@ -91,6 +109,19 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES is not allowed in production")
 	}
 	return cfg, nil
+}
+
+// getCount reads a number of threads or parallel jobs.
+func getCount(key string, fallback int) (int, error) {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 1 || n > maxCount {
+		return 0, fmt.Errorf("%s must be an integer from 1 to %d, got %q", key, maxCount, raw)
+	}
+	return n, nil
 }
 
 func getEnv(key, fallback string) string {

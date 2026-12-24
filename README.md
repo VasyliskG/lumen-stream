@@ -44,7 +44,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 | --- | --- |
 | Frontend | TypeScript, React (Vite), React Router, TanStack Query, openapi-fetch, hls.js, pnpm |
 | Backend | Go (standard library HTTP router), pgx, sqlc, goose migrations |
-| Moderation | Go, ONNX Runtime (planned) |
+| Moderation | Go, ONNX Runtime |
 | Media | FFmpeg, HLS |
 | Data | PostgreSQL, Redis (streams, rate limits), SeaweedFS (S3-compatible storage) |
 | Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
@@ -115,7 +115,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 ### Moderation service
 
-The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. The service has no machine-learning models yet, so texts are checked only by the rules of the client, and images always wait for a moderator.
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. Texts are checked by the rules of the client and, if it is turned on, by a [model](#text-model). There is no analyzer for images yet, so they always wait for a moderator.
 
 Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
 
@@ -156,7 +156,7 @@ A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and st
 
 To let the platform use the service in Docker, create a client with `--scopes check,review,configure`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
 
-A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to the list in `moderation/cmd/moderation/main.go`.
+A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to `loadAnalyzers` in `moderation/cmd/moderation/main.go`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -170,6 +170,30 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
 | `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
 | `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no analyzer for them; not allowed in production |
+| `MODERATION_TEXT_MODEL` | not set | directory with the text model, `/models/text` in Docker; without it only the rules check texts, and the service writes a warning at the start |
+| `MODERATION_TEXT_MODEL_THREADS` | `4` | threads for one run of the model |
+| `MODERATION_TEXT_MODEL_PARALLEL` | `1` | runs at the same time; the model may take threads × runs processor cores |
+| `MODERATION_ONNX_RUNTIME` | `/lib/libonnxruntime.so.1.31.0` | ONNX Runtime library; the Docker image has it |
+
+#### Text model
+
+The model looks for toxic Ukrainian texts and gives findings with the category `toxicity`. It is not in the repository or in the Docker image. To turn it on in Docker:
+
+```bash
+make moderation-model        # downloads and converts the model, needs about 6 GB of disk
+echo MODERATION_TEXT_MODEL=/models/text >> .env
+make up
+make moderation-model-test   # optional: checks the answers and the time with this model
+```
+
+The files go to `moderation/models/text`, which Compose mounts read-only. The service compares their SHA-256 with `moderation/internal/toxicity/model.sha256` and does not start with other files. The model needs about 800 MiB of memory. With 4 threads a comment takes about 15 ms and a description of 4600 characters 0.6 s.
+
+- The whole text is checked in windows of 512 tokens that overlap, and every sentence is also checked alone, because the model misses an insult among many neutral words. The highest confidence counts. Findings below 0.1 are not reported, so lower thresholds have no effect.
+- The model knows profanity much better than insults without it: "Ти дурень!" passes. Add stop words for such cases. Its quality on independent texts is [not measured yet](experiments/onnx/README.md#independent-texts).
+- A request that needs more than 30 seconds, for example 20 texts of 20,000 characters, gets `503`, and other checks wait meanwhile. Limit the requests of clients that you do not trust.
+- `make moderation` builds the service without native libraries, so it works only with rules. To use the model there, install g++, run `moderation/scripts/fetch-libs.sh moderation/lib`, and build with `-tags onnx` and `CGO_LDFLAGS=-L$PWD/moderation/lib`.
+
+The model is [dardem/xlm-roberta-base-uk-toxicity](https://huggingface.co/dardem/xlm-roberta-base-uk-toxicity), converted to ONNX with int8 weights. Its card declares the license [OpenRAIL++](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md): free use, also commercial, but not for the purposes that the license forbids, such as breaking the law, harassing or discriminating against people, or fully automated decisions that affect their legal rights. Whoever passes the model on or gives access to it must pass on these limits too.
 
 ### Full stack in Docker
 

@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role demo moderation moderation-client web install hooks tools sqlc test lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test lint audit fmt build up down logs ps
 
 -include .env
 
@@ -51,6 +51,13 @@ moderation: ## Run the moderation service on :8090 (needs make services)
 
 moderation-client: ## Add a moderation client: make moderation-client NAME=platform SCOPES=check,review
 	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation create-client "$(NAME)" --scopes "$(SCOPES)"
+
+moderation-model: ## Prepare the text model in moderation/models (needs Docker and 6 GB of disk)
+	moderation/scripts/prepare-model.sh
+
+moderation-model-test: ## Test the moderation service with the prepared text model
+	docker build --target test -t lumen-stream-moderation-test moderation
+	docker run --rm -v '$(CURDIR)/moderation/models/text:/models/text:ro' -e TEST_TEXT_MODEL=/models/text lumen-stream-moderation-test
 
 web: ## Run the frontend dev server (proxies /api to :8080)
 	cd frontend && pnpm dev
