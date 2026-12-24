@@ -1,0 +1,175 @@
+package main
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+)
+
+func TestSourcesAreCreditedInReadme(t *testing.T) {
+	data, err := os.ReadFile("../../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for key, s := range sources {
+		total += s.Size
+		row := "| [" + s.Title + "](" + s.Page + ") | " + s.Author + " | [" + s.License + "](" + s.LicenseURL + ") |"
+		if !strings.Contains(string(data), row) {
+			t.Errorf("README.md has no row for %s:\n%s", key, row)
+		}
+		if len(s.SHA256) != 64 || s.Size <= 0 || !strings.HasPrefix(s.URL, "https://") {
+			t.Errorf("source %s is not complete: %+v", key, s)
+		}
+		if strings.Contains(s.License, "NC") || strings.Contains(s.License, "ND") {
+			t.Errorf("source %s: the licence %s does not allow this use", key, s.License)
+		}
+	}
+	if total > 1_000_000_000 {
+		t.Errorf("sources take %d bytes, the limit is 1 GB", total)
+	}
+}
+
+func TestVideos(t *testing.T) {
+	users := map[string]demoUser{}
+	for _, u := range demoUsers {
+		users[u.Key] = u
+	}
+	if len(demoVideos) < 15 || len(demoVideos) > 20 {
+		t.Errorf("%d videos, want 15 to 20", len(demoVideos))
+	}
+	keys, titles, used, held := map[string]bool{}, map[string]bool{}, map[string]bool{}, 0
+	for _, v := range demoVideos {
+		src, ok := sources[v.Clip.Source]
+		if !ok {
+			t.Errorf("%s: unknown source %q", v.Key, v.Clip.Source)
+		}
+		used[v.Clip.Source] = true
+		if keys[v.Key] || titles[v.Title] {
+			t.Errorf("%s: the key or the title repeats, so a second run would mix the videos", v.Key)
+		}
+		keys[v.Key], titles[v.Title] = true, true
+		if users[v.Author].Channel == nil {
+			t.Errorf("%s: %q has no channel", v.Key, v.Author)
+		}
+		if v.Clip.Length < 20*time.Second || v.Clip.Length > time.Minute {
+			t.Errorf("%s: the length is %s, want 20 to 60 seconds", v.Key, v.Clip.Length)
+		}
+		text := v.Title + "\n" + v.Description + "\n" + strings.Join(v.Tags, "\n") + "\n" + src.credit(v.Clip)
+		if utf8.RuneCountInString(v.Title) > 120 || utf8.RuneCountInString(text) > 5000 || len(v.Tags) > 15 {
+			t.Errorf("%s: the texts are too long", v.Key)
+		}
+		checkRules(t, v.Key, text, v.Held, false)
+		if v.Held {
+			held++
+			if len(v.LikedBy)+len(v.SeenBy) > 0 {
+				t.Errorf("%s: nobody can watch a held video", v.Key)
+			}
+		}
+		for _, u := range slices.Concat(v.LikedBy, v.SeenBy) {
+			if _, ok := users[u]; !ok || u == v.Author {
+				t.Errorf("%s: %q cannot watch it as a viewer", v.Key, u)
+			}
+		}
+	}
+	if held != 1 {
+		t.Errorf("%d held videos, want 1", held)
+	}
+	for key := range sources {
+		if !used[key] {
+			t.Errorf("source %s is not used", key)
+		}
+	}
+}
+
+func TestUsers(t *testing.T) {
+	// More registrations in an hour would make every first run wait.
+	if len(demoUsers) > 9 {
+		t.Errorf("%d users, want at most 9", len(demoUsers))
+	}
+	keys, authors := map[string]*demoUser{}, map[string]bool{}
+	for i, u := range demoUsers {
+		if keys[u.Key] != nil {
+			t.Errorf("%s repeats", u.Key)
+		}
+		keys[u.Key] = &demoUsers[i]
+		authors[u.Key] = u.Channel != nil
+	}
+	for _, u := range demoUsers {
+		for _, author := range u.Follows {
+			if !authors[author] || author == u.Key {
+				t.Errorf("%s cannot follow %q", u.Key, author)
+			}
+		}
+		if u.StoppedAt != "" {
+			v := videoByKey(t, u.StoppedAt)
+			// A finished view would hide the unfinished one.
+			if v.Held || slices.Contains(slices.Concat(v.LikedBy, v.SeenBy), u.Key) {
+				t.Errorf("%s cannot stop in the middle of %s", u.Key, u.StoppedAt)
+			}
+		}
+	}
+	if keys[demoModerator] == nil || keys[demoModerator].Role != identity.RoleModerator {
+		t.Error("there is no moderator")
+	}
+}
+
+func TestComments(t *testing.T) {
+	seen, held, rejected := map[string]bool{}, 0, 0
+	for _, c := range demoComments {
+		if videoByKey(t, c.Video).Held {
+			t.Errorf("%q is under a video that nobody sees", c.Body)
+		}
+		if seen[c.Author+c.Video+c.Body] || strings.TrimSpace(c.Body) != c.Body {
+			t.Errorf("a second run cannot recognize %q", c.Body)
+		}
+		seen[c.Author+c.Video+c.Body] = true
+		isRejected := strings.Contains(c.Body, "казино")
+		if isRejected {
+			rejected++
+		}
+		if c.Held {
+			held++
+		}
+		checkRules(t, c.Body, c.Body, c.Held, isRejected)
+	}
+	if held != 1 || rejected != 1 {
+		t.Errorf("%d held and %d rejected comments, want one of each", held, rejected)
+	}
+}
+
+func TestPlaylists(t *testing.T) {
+	for _, p := range demoPlaylists {
+		for _, key := range p.Videos {
+			if videoByKey(t, key).Held {
+				t.Errorf("%s: %s is not public", p.Title, key)
+			}
+		}
+	}
+}
+
+// checkRules makes sure that a rule stops exactly the texts that should wait or
+// be rejected.
+func checkRules(t *testing.T, name, text string, held, rejected bool) {
+	t.Helper()
+	for _, r := range demoRules {
+		want := r.Action == "review" && held || r.Action == "reject" && rejected
+		if got := strings.Contains(strings.ToLower(text), r.Word); got != want {
+			t.Errorf("%s: contains %q = %t, want %t", name, r.Word, got, want)
+		}
+	}
+}
+
+func videoByKey(t *testing.T, key string) demoVideo {
+	t.Helper()
+	i := slices.IndexFunc(demoVideos, func(v demoVideo) bool { return v.Key == key })
+	if i < 0 {
+		t.Fatalf("unknown video %q", key)
+	}
+	return demoVideos[i]
+}
