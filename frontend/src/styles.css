@@ -113,6 +113,39 @@ textarea {
   background: var(--light);
 }
 
+.search {
+  display: flex;
+  flex: 1;
+  max-width: 30rem;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-radius: 0.375rem 0 0 0.375rem;
+  color: var(--ink);
+  background: #fff;
+}
+
+.search button {
+  padding: 0.5rem 1rem;
+  border: 0;
+  border-radius: 0 0.375rem 0.375rem 0;
+  background: #4b5390;
+  cursor: pointer;
+}
+
+.search button:hover {
+  background: #5d66a8;
+}
+
+/* The light of the lamp needs the whole top of the sign-in pages. */
+.header:has(+ .stage) .search {
+  display: none;
+}
+
 .account {
   display: flex;
   align-items: center;
@@ -183,6 +216,19 @@ textarea {
   .header .button,
   .account-name {
     display: none;
+  }
+}
+
+@media (width < 48rem) {
+  .header:not(:has(+ .stage)) {
+    flex-wrap: wrap;
+    padding-bottom: 0.875rem;
+  }
+
+  .search {
+    flex-basis: 100%;
+    order: 1;
+    max-width: none;
   }
 }
 
@@ -436,6 +482,141 @@ textarea {
   margin-top: 1.5rem;
 }
 
+/* Catalog */
+
+.page-catalog {
+  max-width: 88rem;
+  padding-top: clamp(1.5rem, 5vh, 3rem);
+}
+
+.page-catalog h1 {
+  overflow-wrap: anywhere;
+}
+
+.page-catalog .filter {
+  margin-top: 0;
+}
+
+.categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
+}
+
+.categories a {
+  flex: none;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.375rem;
+  text-decoration: none;
+  color: inherit;
+  background: #fff;
+}
+
+.categories a:hover {
+  border-color: var(--ink);
+}
+
+/* Lit like a chosen topic. */
+.categories a[aria-current] {
+  border-color: var(--ink);
+  background: var(--light);
+}
+
+.catalog-tag {
+  margin-top: 1.25rem;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 2rem 1.5rem;
+  margin: 1.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards:empty {
+  margin: 0;
+}
+
+.cards[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.card {
+  position: relative;
+  min-width: 0;
+}
+
+.card h2 {
+  margin: 0.625rem 0 0.25rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.card h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The whole card opens the video. */
+.card h2 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.card:hover h2 a {
+  text-decoration: underline;
+}
+
+.card-channel a {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-channel a:hover {
+  text-decoration: underline;
+}
+
+.card-facts,
+.channel-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  color: var(--muted);
+}
+
+.card-facts {
+  font-size: 0.875rem;
+}
+
+.channel-facts {
+  margin-top: 0.5rem;
+}
+
+.channel-description {
+  max-width: 48rem;
+  margin-top: 0.75rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* A long list of categories would push the videos off a small screen. */
+@media (width < 40rem) {
+  .categories {
+    flex-wrap: nowrap;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 0.25rem var(--gutter);
+    overflow-x: auto;
+  }
+}
+
 /* Video page: the player stands in the same dark room as the sign-in screen */
 
 .watch {
@@ -516,8 +697,9 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.watch-channel {
+.watch-channel a {
   font-weight: 600;
+  color: inherit;
 }
 
 .watch-facts {
@@ -548,11 +730,18 @@ textarea {
   list-style: none;
 }
 
-.tags li {
+.tags a {
+  display: block;
   padding: 0.2rem 0.625rem;
   border: 1px solid var(--line);
   border-radius: 0.375rem;
   font-size: 0.9375rem;
+  text-decoration: none;
+  color: inherit;
+}
+
+.tags a:hover {
+  border-color: var(--ink);
 }
 
 /* Studio */
@@ -763,7 +952,7 @@ textarea {
     gap: 0.75rem;
   }
 
-  .thumbnail {
+  .video .thumbnail {
     max-width: 20rem;
   }
 }

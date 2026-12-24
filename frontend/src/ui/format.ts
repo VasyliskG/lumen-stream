@@ -15,6 +15,10 @@ export function count(n: number, forms: Forms): string {
   return `${integer.format(n)} ${word}`;
 }
 
+export function formatViews(n: number): string {
+  return count(n, { one: 'перегляд', few: 'перегляди', many: 'переглядів' });
+}
+
 export function formatDate(iso: string): string {
   return dateFormat.format(new Date(iso));
 }

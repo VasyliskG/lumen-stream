@@ -8,7 +8,7 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import { canWatch, needsFile } from './status.ts';
-import { Thumbnail } from './Thumbnail.tsx';
+import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
 import { acceptedFiles, checkFile, uploads, useUpload } from './uploads.ts';
 import { validateVideo } from './validation.ts';

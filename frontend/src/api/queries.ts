@@ -1,5 +1,17 @@
-import { infiniteQueryOptions, QueryClient, queryOptions } from '@tanstack/react-query';
-import { api, ApiError, unwrap, type StudioVideo, type VideoStatus } from './client.ts';
+import {
+  infiniteQueryOptions,
+  keepPreviousData,
+  QueryClient,
+  queryOptions,
+} from '@tanstack/react-query';
+import {
+  api,
+  ApiError,
+  unwrap,
+  type StudioVideo,
+  type VideoFilter,
+  type VideoStatus,
+} from './client.ts';
 
 export function newQueryClient() {
   return new QueryClient({
@@ -38,6 +50,39 @@ export const channelQuery = (channelId: string) =>
     queryFn: () => unwrap(api.GET('/channels/{channelId}', { params: { path: { channelId } } })),
   });
 
+const firstPage = null as string | null;
+const pageSize = 24; // full rows with two, three and four columns
+
+export const catalogQuery = (filter: VideoFilter) =>
+  infiniteQueryOptions({
+    queryKey: ['videos', filter],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/videos', {
+          params: { query: { ...filter, cursor: pageParam ?? undefined, limit: pageSize } },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+
+export const channelVideosQuery = (channelId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['channel', channelId, 'videos'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/channels/{channelId}/videos', {
+          params: {
+            path: { channelId },
+            query: { cursor: pageParam ?? undefined, limit: pageSize },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+  });
+
 export const videoQuery = (videoId: string) =>
   queryOptions({
     queryKey: ['video', videoId],
@@ -63,7 +108,7 @@ export const studioVideosQuery = (status?: VideoStatus) =>
           params: { query: { status, cursor: pageParam ?? undefined, limit: 20 } },
         }),
       ),
-    initialPageParam: null as string | null,
+    initialPageParam: firstPage,
     getNextPageParam: (page) => page.nextCursor,
     refetchInterval: ({ state }) =>
       state.data?.pages.some((page) => page.items.some(inProgress)) ? pollInterval : false,

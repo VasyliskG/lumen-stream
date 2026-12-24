@@ -1,5 +1,4 @@
-import type { StudioVideo } from '../api/client.ts';
-import { formatDuration } from '../ui/format.ts';
+import { formatDuration } from './format.ts';
 
 const reuseTime = 30 * 60 * 1000; // the links are valid for an hour
 const known = new Map<string, { url: string; since: number }>();
@@ -16,7 +15,9 @@ function stableUrl(url: string): string {
   return url;
 }
 
-export function Thumbnail({ video }: { video: StudioVideo }) {
+type Pictured = { thumbnailUrl: string | null; durationMs: number | null };
+
+export function Thumbnail({ video }: { video: Pictured }) {
   return (
     <div className="thumbnail">
       {video.thumbnailUrl && <img src={stableUrl(video.thumbnailUrl)} alt="" loading="lazy" />}

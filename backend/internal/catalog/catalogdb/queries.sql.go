@@ -7,6 +7,9 @@ package catalogdb
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 )
 
 const listCategories = `-- name: ListCategories :many
@@ -23,6 +26,175 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 	for rows.Next() {
 		var i Category
 		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNewest = `-- name: ListNewest :many
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+       v.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+WHERE v.status = 'published'
+  AND ($1::uuid IS NULL OR v.channel_id = $1)
+  AND ($2::smallint IS NULL OR v.category_id = $2)
+  AND ($3::text IS NULL OR EXISTS (
+       SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+       WHERE vt.video_id = v.id AND t.name = $3))
+  AND ($4::text IS NULL OR v.search @@ $4::text::tsquery)
+  AND ($5::uuid IS NULL
+       OR (v.published_at, v.id) < ($6::timestamptz, $5::uuid))
+ORDER BY v.published_at DESC, v.id DESC
+LIMIT $7
+`
+
+type ListNewestParams struct {
+	ChannelID  *uuid.UUID
+	CategoryID *int16
+	Tag        *string
+	Query      *string
+	BeforeID   *uuid.UUID
+	BeforeTime *time.Time
+	MaxRows    int32
+}
+
+type ListNewestRow struct {
+	ID            uuid.UUID
+	Title         string
+	ThumbnailKey  *string
+	DurationMs    int32
+	ViewCount     int64
+	PublishedAt   time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+}
+
+func (q *Queries) ListNewest(ctx context.Context, arg ListNewestParams) ([]ListNewestRow, error) {
+	rows, err := q.db.Query(ctx, listNewest,
+		arg.ChannelID,
+		arg.CategoryID,
+		arg.Tag,
+		arg.Query,
+		arg.BeforeID,
+		arg.BeforeTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNewestRow
+	for rows.Next() {
+		var i ListNewestRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.ThumbnailKey,
+			&i.DurationMs,
+			&i.ViewCount,
+			&i.PublishedAt,
+			&i.ChannelID,
+			&i.ChannelHandle,
+			&i.ChannelTitle,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRanked = `-- name: ListRanked :many
+SELECT r.id, r.title, r.thumbnail_key, r.duration_ms::integer AS duration_ms, r.view_count,
+       r.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, r.score
+FROM (
+    SELECT v.id, v.channel_id, v.category_id, v.title, v.description, v.content_version, v.status, v.source_key, v.thumbnail_key, v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at, v.search, (CASE WHEN $1::boolean
+                 THEN ts_rank(v.search, $2::text::tsquery) * 1000000
+                 ELSE v.view_count END)::bigint AS score
+    FROM videos v
+    WHERE v.status = 'published'
+      AND ($3::smallint IS NULL OR v.category_id = $3)
+      AND ($4::text IS NULL OR EXISTS (
+           SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+           WHERE vt.video_id = v.id AND t.name = $4))
+      AND ($2::text IS NULL OR v.search @@ $2::text::tsquery)
+) r
+JOIN channels c ON c.id = r.channel_id
+WHERE $5::uuid IS NULL
+   OR (r.score, r.published_at, r.id)
+      < ($6::bigint, $7::timestamptz, $5::uuid)
+ORDER BY r.score DESC, r.published_at DESC, r.id DESC
+LIMIT $8
+`
+
+type ListRankedParams struct {
+	ByRelevance bool
+	Query       *string
+	CategoryID  *int16
+	Tag         *string
+	BeforeID    *uuid.UUID
+	BeforeScore *int64
+	BeforeTime  *time.Time
+	MaxRows     int32
+}
+
+type ListRankedRow struct {
+	ID            uuid.UUID
+	Title         string
+	ThumbnailKey  *string
+	DurationMs    int32
+	ViewCount     int64
+	PublishedAt   time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+	Score         int64
+}
+
+// The score is the number of views, or how well the text fits the query. Titles
+// weigh more than descriptions.
+func (q *Queries) ListRanked(ctx context.Context, arg ListRankedParams) ([]ListRankedRow, error) {
+	rows, err := q.db.Query(ctx, listRanked,
+		arg.ByRelevance,
+		arg.Query,
+		arg.CategoryID,
+		arg.Tag,
+		arg.BeforeID,
+		arg.BeforeScore,
+		arg.BeforeTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRankedRow
+	for rows.Next() {
+		var i ListRankedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.ThumbnailKey,
+			&i.DurationMs,
+			&i.ViewCount,
+			&i.PublishedAt,
+			&i.ChannelID,
+			&i.ChannelHandle,
+			&i.ChannelTitle,
+			&i.Score,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

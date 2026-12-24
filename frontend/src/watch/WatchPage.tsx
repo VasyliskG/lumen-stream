@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { ApiError, type Video } from '../api/client.ts';
 import { meQuery, videoQuery } from '../api/queries.ts';
+import { catalogUrl } from '../catalog/filter.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { count, formatDate } from '../ui/format.ts';
+import { formatDate, formatViews } from '../ui/format.ts';
 import { Player } from './Player.tsx';
 
 export function WatchPage() {
@@ -41,28 +42,26 @@ function Watch({ video }: { video: Video }) {
           <p className="notice">Відео ще не опубліковане: його бачать лише автор і модератори.</p>
         )}
         <h1>{video.title}</h1>
-        <p className="watch-channel">{video.channel.title}</p>
+        <p className="watch-channel">
+          <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
+        </p>
         <p className="watch-facts">
           {video.publishedAt && (
             <>
-              <span>
-                {count(video.viewCount, {
-                  one: 'перегляд',
-                  few: 'перегляди',
-                  many: 'переглядів',
-                })}
-              </span>
+              <span>{formatViews(video.viewCount)}</span>
               <span>{formatDate(video.publishedAt)}</span>
             </>
           )}
-          <span>{video.category.name}</span>
+          <Link to={catalogUrl({ categoryId: video.category.id })}>{video.category.name}</Link>
           {isOwner && <Link to={`/studio/videos/${video.id}`}>Редагувати</Link>}
         </p>
         {video.description && <p className="watch-description">{video.description}</p>}
         {video.tags.length > 0 && (
           <ul className="tags" aria-label="Теги">
             {video.tags.map((tag) => (
-              <li key={tag}>{tag}</li>
+              <li key={tag}>
+                <Link to={catalogUrl({ tag })}>{tag}</Link>
+              </li>
             ))}
           </ul>
         )}

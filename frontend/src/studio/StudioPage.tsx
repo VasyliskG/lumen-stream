@@ -5,7 +5,7 @@ import { studioVideosQuery } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { formatDate } from '../ui/format.ts';
 import { isVideoStatus, statusLabels } from './status.ts';
-import { Thumbnail } from './Thumbnail.tsx';
+import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
 import { VideoStatus } from './VideoStatus.tsx';
 
