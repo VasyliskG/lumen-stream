@@ -14,6 +14,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 )
 
 const sessionCookie = "session"
@@ -106,7 +107,7 @@ func (s *server) setMyCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.CategoryIDs == nil {
-		s.fail(w, r, &identity.ValidationError{Fields: map[string]string{"categoryIds": "is required"}})
+		s.fail(w, r, validation.Field("categoryIds", "is required"))
 		return
 	}
 	if err := s.Identity.SetFavouriteCategories(r.Context(), currentUser(r.Context()).ID, *in.CategoryIDs); err != nil {
@@ -136,7 +137,7 @@ func (s *server) listCategories(w http.ResponseWriter, r *http.Request) {
 
 type userKey struct{}
 
-// currentUser returns the user stored by signedIn.
+// currentUser returns the user stored by signedIn, or a zero user for a guest.
 func currentUser(ctx context.Context) identity.User {
 	user, _ := ctx.Value(userKey{}).(identity.User)
 	return user
@@ -159,6 +160,26 @@ func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+	}
+}
+
+// maybeSignedIn adds the user to the request if there is an active session.
+func (s *server) maybeSignedIn(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(sessionCookie)
+		if err != nil {
+			next(w, r)
+			return
+		}
+		user, err := s.Identity.Authenticate(r.Context(), cookie.Value)
+		switch {
+		case errors.Is(err, identity.ErrNoSession):
+			next(w, r)
+		case err != nil:
+			s.fail(w, r, err)
+		default:
+			next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, user)))
+		}
 	}
 }
 

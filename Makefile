@@ -7,11 +7,16 @@ POSTGRES_PASSWORD ?= lumen-dev-password
 POSTGRES_DB ?= lumen
 POSTGRES_PORT ?= 5432
 REDIS_PORT ?= 6379
+S3_PORT ?= 8333
 export DATABASE_URL ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
 export REDIS_URL ?= redis://localhost:$(REDIS_PORT)/0
+export S3_ENDPOINT ?= http://localhost:$(S3_PORT)
+export S3_PUBLIC_URL ?= http://localhost:5173
+export S3_ACCESS_KEY ?= lumen
+export S3_SECRET_KEY ?= lumen-dev-secret
 
 # Integration tests create and drop their own databases on the local server.
-TEST_ENV = $(shell $(COMPOSE) ps --status running -q postgres redis 2>/dev/null | grep -q . && echo TEST_DATABASE_URL='$(DATABASE_URL)' TEST_REDIS_URL='$(REDIS_URL)')
+TEST_ENV = $(shell $(COMPOSE) ps --status running -q postgres redis s3 2>/dev/null | grep -c . | grep -q 3 && echo TEST_DATABASE_URL='$(DATABASE_URL)' TEST_REDIS_URL='$(REDIS_URL)' TEST_S3_ENDPOINT='$(S3_ENDPOINT)' TEST_S3_ACCESS_KEY='$(S3_ACCESS_KEY)' TEST_S3_SECRET_KEY='$(S3_SECRET_KEY)')
 
 COMPOSE = docker compose -f infra/compose.yaml $(if $(wildcard .env),--env-file .env,)
 

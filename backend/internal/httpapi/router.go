@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
+	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
 // BuildInfo describes the running binary; it is filled in at build time.
@@ -23,6 +25,8 @@ type Deps struct {
 	Info     BuildInfo
 	Identity *identity.Service
 	Catalog  *catalog.Service
+	Channels *channel.Service
+	Videos   *video.Service
 	Limiter  *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
@@ -55,6 +59,18 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/me", s.signedIn(s.getMe))
 	mux.HandleFunc("PUT /api/v1/me/categories", s.signedIn(s.setMyCategories))
 	mux.HandleFunc("GET /api/v1/categories", s.listCategories)
+	mux.HandleFunc("POST /api/v1/channels", s.signedIn(s.createChannel))
+	mux.HandleFunc("GET /api/v1/channels/{channelId}", s.maybeSignedIn(s.getChannel))
+	mux.HandleFunc("PUT /api/v1/channels/{channelId}", s.withRole(s.updateChannel, identity.RoleAuthor))
+
+	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.createVideo, identity.RoleAuthor))
+	mux.HandleFunc("GET /api/v1/studio/videos", s.withRole(s.listMyVideos, identity.RoleAuthor))
+	mux.HandleFunc("GET /api/v1/studio/videos/{videoId}", s.withRole(s.getMyVideo, identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/studio/videos/{videoId}", s.withRole(s.updateVideo, identity.RoleAuthor))
+	mux.HandleFunc("DELETE /api/v1/studio/videos/{videoId}", s.withRole(s.deleteVideo, identity.RoleAuthor))
+	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload", s.withRole(s.startUpload, identity.RoleAuthor))
+	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload/complete", s.withRole(s.completeUpload, identity.RoleAuthor))
+
 	mux.HandleFunc("GET /api/v1/admin/users", s.withRole(s.listUsers, identity.RoleAdmin))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{userId}", s.withRole(s.updateUser, identity.RoleAdmin))
 

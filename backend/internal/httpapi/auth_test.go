@@ -17,9 +17,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
+	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
 const testPassword = "long enough password"
@@ -28,16 +31,19 @@ type testApp struct {
 	url      string
 	pool     *pgxpool.Pool
 	identity *identity.Service
+	files    *storage.Storage
 }
 
 func newTestApp(t *testing.T) *testApp {
 	t.Helper()
 	pool := testenv.Database(t)
-	app := &testApp{pool: pool, identity: identity.NewService(pool)}
+	app := &testApp{pool: pool, identity: identity.NewService(pool), files: testenv.Storage(t)}
 	srv := httptest.NewServer(NewRouter(Deps{
 		Logger:         slog.New(slog.DiscardHandler),
 		Identity:       app.identity,
 		Catalog:        catalog.NewService(pool),
+		Channels:       channel.NewService(pool),
+		Videos:         video.NewService(pool, app.files),
 		Limiter:        ratelimit.New(testenv.Redis(t)),
 		TrustedProxies: 1,
 	}))
@@ -276,7 +282,7 @@ func TestAdminChangesUsers(t *testing.T) {
 	admin.want(http.StatusBadRequest, "PATCH", path, object{"roles": []string{"root"}}, nil)
 	admin.want(http.StatusBadRequest, "PATCH", path, object{"roles": []string{}}, nil)
 	admin.want(http.StatusBadRequest, "PATCH", path, object{}, nil)
-	admin.want(http.StatusBadRequest, "PATCH", "/admin/users/1", object{"isBlocked": true}, nil)
+	admin.want(http.StatusNotFound, "PATCH", "/admin/users/1", object{"isBlocked": true}, nil)
 	admin.want(http.StatusNotFound, "PATCH", "/admin/users/"+uuid.NewString(), object{"isBlocked": true}, nil)
 
 	admin.want(http.StatusOK, "PATCH", path, object{"isBlocked": true}, nil)
