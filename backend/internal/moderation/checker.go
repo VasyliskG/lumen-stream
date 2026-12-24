@@ -1,0 +1,258 @@
+package moderation
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/database"
+	"github.com/VasyliskG/lumen-stream/backend/internal/moderation/moderationdb"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
+	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
+)
+
+// Labels of the items in a check.
+const (
+	labelTitle       = "title"
+	labelDescription = "description"
+	labelTags        = "tags"
+	labelFrame       = "frame"
+)
+
+// Statuses of content_checks.
+const (
+	checkAllowed  = "allowed"
+	checkReview   = "review"
+	checkRejected = "rejected"
+)
+
+// errStale means that the version is checked already, replaced or deleted.
+var errStale = errors.New("the check is no longer needed")
+
+// Checker decides whether videos may be published.
+type Checker struct {
+	pool   *pgxpool.Pool
+	q      *moderationdb.Queries
+	files  *storage.Storage
+	client *Client
+	logger *slog.Logger
+}
+
+// NewChecker returns a checker for the worker.
+func NewChecker(pool *pgxpool.Pool, files *storage.Storage, client *Client, logger *slog.Logger) *Checker {
+	return &Checker{pool: pool, q: moderationdb.New(pool), files: files, client: client, logger: logger}
+}
+
+// HandleVideo checks a new video or a video with new texts. While the service
+// does not work, an error is returned: the video stays hidden and the event
+// comes again.
+func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) error {
+	var event outbox.VideoEvent
+	if err := json.Unmarshal(payload, &event); err != nil {
+		return fmt.Errorf("decode event: %w", err)
+	}
+	if event.VideoID == uuid.Nil {
+		return errors.New("event has no video")
+	}
+	log := c.logger.With("video", event.VideoID, "version", event.ContentVersion)
+
+	content, err := c.begin(ctx, event)
+	if errors.Is(err, errStale) {
+		log.Info("skip the check", "reason", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	result, err := c.check(ctx, event, content)
+	if errors.Is(err, ErrContent) {
+		log.Error("the video needs a moderator", "error", err)
+		reason := reasonNotChecked
+		result = outcome{verdict: VerdictReview, reason: &reason}
+	} else if err != nil {
+		return fmt.Errorf("check video %s: %w", event.VideoID, err)
+	}
+
+	err = c.finish(ctx, event, result)
+	if errors.Is(err, errStale) {
+		log.Info("ignore the verdict", "reason", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	log.Info("video checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
+	return nil
+}
+
+type content struct {
+	title, description string
+	tags               []string
+	withFrames         bool
+}
+
+type outcome struct {
+	verdict    Verdict
+	checkID    *uuid.UUID
+	reason     *string
+	categories []string
+}
+
+// begin stores a pending check and returns what to send.
+func (c *Checker) begin(ctx context.Context, event outbox.VideoEvent) (content, error) {
+	var found content
+	err := c.current(ctx, event, func(q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
+		row, err := q.GetContext(ctx, event.VideoID)
+		if err != nil {
+			return fmt.Errorf("read video: %w", err)
+		}
+		found = content{
+			title: v.Title, description: v.Description, tags: row.Tags,
+			// The frames never change after processing, so one approval is enough.
+			// Before it they go with every version. Otherwise a new title would
+			// publish a video whose frames were rejected or not checked yet.
+			withFrames: !row.WasAllowed,
+		}
+		if err := q.DropOutdatedChecks(ctx, moderationdb.DropOutdatedChecksParams{
+			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
+		}); err != nil {
+			return fmt.Errorf("drop outdated checks: %w", err)
+		}
+		if err := q.StartCheck(ctx, moderationdb.StartCheckParams{
+			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
+		}); err != nil {
+			return fmt.Errorf("start check: %w", err)
+		}
+		return nil
+	})
+	return found, err
+}
+
+func (c *Checker) check(ctx context.Context, event outbox.VideoEvent, v content) (outcome, error) {
+	items := []Item{Text(labelTitle, v.title)}
+	if v.description != "" {
+		items = append(items, Text(labelDescription, v.description))
+	}
+	if len(v.tags) > 0 {
+		items = append(items, Text(labelTags, strings.Join(v.tags, ", ")))
+	}
+	if v.withFrames {
+		frames, err := c.frames(ctx, event.VideoID)
+		if err != nil {
+			return outcome{}, err
+		}
+		items = append(items, frames...)
+	}
+
+	reference := "video:" + event.VideoID.String()
+	key := fmt.Sprintf("%s:%d", reference, event.ContentVersion)
+	check, err := c.client.Check(ctx, key, reference, items)
+	if err != nil {
+		return outcome{}, err
+	}
+	result := outcome{verdict: check.Verdict, checkID: &check.ID}
+	for _, f := range check.Findings {
+		result.categories = append(result.categories, f.Category)
+	}
+	if check.Decision != nil {
+		result.verdict = check.Decision.Outcome
+	}
+	if result.verdict == VerdictReject {
+		reason := rejectReason(check, items)
+		result.reason = &reason
+	}
+	return result, nil
+}
+
+// frames loads the samples that the video module made during processing.
+func (c *Checker) frames(ctx context.Context, id uuid.UUID) ([]Item, error) {
+	keys, err := c.files.Keys(ctx, video.FilePrefix(id)+"frames/")
+	if err != nil {
+		return nil, err
+	}
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("%w: the video has no frames", ErrContent)
+	}
+	dir, err := os.MkdirTemp("", "lumen-frames-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	path := filepath.Join(dir, "frame")
+	items := make([]Item, 0, len(keys))
+	for _, key := range keys {
+		size, err := c.files.Size(ctx, key)
+		if err != nil {
+			return nil, err
+		}
+		if size > maxImageSize {
+			return nil, fmt.Errorf("%w: %s has %d bytes", ErrContent, key, size)
+		}
+		if err := c.files.Download(ctx, key, path); err != nil {
+			return nil, err
+		}
+		data, err := os.ReadFile(path) //nolint:gosec // our own temporary file
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, Image(labelFrame, data))
+	}
+	return items, nil
+}
+
+func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result outcome) error {
+	checkStatus, videoStatus := checkReview, video.StatusReview
+	switch result.verdict {
+	case VerdictAllow:
+		checkStatus, videoStatus = checkAllowed, video.StatusPublished
+	case VerdictReject:
+		checkStatus, videoStatus = checkRejected, video.StatusRejected
+	}
+	return c.current(ctx, event, func(q *moderationdb.Queries, _ moderationdb.LockVideoRow) error {
+		if err := q.FinishCheck(ctx, moderationdb.FinishCheckParams{
+			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
+			Status: checkStatus, ExternalID: result.checkID, Reason: result.reason,
+		}); err != nil {
+			return fmt.Errorf("save the check: %w", err)
+		}
+		if err := q.SetVideoStatus(ctx, moderationdb.SetVideoStatusParams{
+			ID: event.VideoID, Status: string(videoStatus),
+		}); err != nil {
+			return fmt.Errorf("save the video status: %w", err)
+		}
+		return nil
+	})
+}
+
+// current locks the video and runs fn if this version still waits for a check.
+func (c *Checker) current(
+	ctx context.Context, event outbox.VideoEvent,
+	fn func(*moderationdb.Queries, moderationdb.LockVideoRow) error,
+) error {
+	return database.InTx(ctx, c.pool, func(tx pgx.Tx) error {
+		q := c.q.WithTx(tx)
+		v, err := q.LockVideo(ctx, event.VideoID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errStale
+		}
+		if err != nil {
+			return fmt.Errorf("lock video: %w", err)
+		}
+		if video.Status(v.Status) != video.StatusModeration || v.ContentVersion != event.ContentVersion {
+			return errStale
+		}
+		return fn(q, v)
+	})
+}
