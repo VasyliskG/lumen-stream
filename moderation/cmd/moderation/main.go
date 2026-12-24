@@ -25,16 +25,26 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/check"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/config"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/database"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
 
 const usage = "usage: moderation [healthcheck | create-client <name> --scopes check,review,configure,admin [--requests-per-minute 60]]"
+
+const (
+	// analysisTimeout leaves time to store the result before clients give up
+	// after about a minute.
+	analysisTimeout     = 30 * time.Second
+	storageStartTimeout = 30 * time.Second
+)
 
 // Set at build time with -ldflags "-X main.version=... -X main.commit=...".
 var (
@@ -90,6 +100,18 @@ func serve(ctx context.Context, cfg config.Config) error {
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
 
+	files, err := storage.New(cfg.Storage)
+	if err != nil {
+		return err
+	}
+	if err := waitForBucket(ctx, files, logger); err != nil {
+		return err
+	}
+	if cfg.SkipImages {
+		logger.Warn("MODERATION_SKIP_IMAGES is on: images pass without a check")
+	}
+	settings := policy.NewService(pool)
+
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return err
@@ -98,9 +120,37 @@ func serve(ctx context.Context, cfg config.Config) error {
 	return run(ctx, listener, httpapi.NewRouter(httpapi.Deps{
 		Logger:  logger,
 		Clients: client.NewService(pool),
-		Policy:  policy.NewService(pool),
+		Policy:  settings,
+		Checks: check.NewService(check.Deps{
+			Pool:   pool,
+			Files:  files,
+			Policy: settings,
+			// New analyzers are added to this list.
+			Dispatcher: analysis.NewDispatcher(analysisTimeout),
+			SkipImages: cfg.SkipImages,
+			Logger:     logger,
+		}),
 		Limiter: ratelimit.New(rdb),
 	}), cfg.ShutdownTimeout)
+}
+
+// waitForBucket creates the bucket. The storage may start later than the
+// service, so it gets some time.
+func waitForBucket(ctx context.Context, files *storage.Storage, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, storageStartTimeout)
+	defer cancel()
+	for {
+		err := files.EnsureBucket(ctx)
+		if err == nil {
+			return nil
+		}
+		logger.Warn("the storage is not ready", "error", err)
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // run serves requests until ctx is done, then stops accepting new ones and waits

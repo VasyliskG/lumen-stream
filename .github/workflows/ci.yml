@@ -82,7 +82,14 @@ jobs:
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      s3:
+        image: chrislusf/seaweedfs:latest
+        env:
+          AWS_ACCESS_KEY_ID: lumen
+          AWS_SECRET_ACCESS_KEY: lumen-dev-secret
+        ports: ["8333:8333"]
     env:
+      TEST_S3_ENDPOINT: http://localhost:8333
       TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
       TEST_REDIS_URL: redis://localhost:6379/0
     steps:
@@ -189,6 +196,16 @@ jobs:
           call "$api/clients" | jq -e '.[0].name == "platform"'
           call -X PUT "$api/thresholds" -d '[{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
           call "$api/thresholds" | jq -e '. == [{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
+          call "$api/rules" -d '{"kind":"stop_word","value":"привіт","action":"reject","isEnabled":true}'
+          check() { call -H "Idempotency-Key: $1" "$api/checks" -d "{\"items\":[{\"kind\":\"text\",\"text\":\"$2\"}]}"; }
+          check ci-1 'Добрий день' | jq -e '.verdict == "allow" and .findings == []'
+          check ci-2 'Ну пpивііт!' | jq -e '.verdict == "reject" and .findings[0].category == "stop_word"' # Latin p
+          check ci-1 'Ну привіт!' | jq -e '.verdict == "allow"' # the same key returns the first result
+          image=$(printf '\x89PNG\r\n\x1a\n' | base64)
+          call -H 'Idempotency-Key: ci-3' "$api/checks" -d "{\"items\":[{\"kind\":\"image\",\"data\":\"$image\"}]}" |
+            jq -e '.verdict == "review"'
+          url=$(call "$api/checks?state=awaiting_decision" | jq -er '.items[0].items[0].imageUrl')
+          curl -fsS "$url" | cmp - <(base64 -d <<<"$image")
       - name: Upload a video through the web proxy and process it
         run: |
           site=http://localhost:3000

@@ -115,7 +115,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 ### Moderation service
 
-The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. So far it manages clients, API keys and thresholds; the checks follow. Until then leave `MODERATION_URL` of the worker unset.
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. The service has no machine-learning models yet, so texts are checked only by the rules of the client, and images always wait for a moderator.
 
 Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
 
@@ -135,6 +135,29 @@ curl -H "Authorization: Bearer $KEY" http://localhost:8090/v1/thresholds
 
 The database keeps only the hash and the first characters of a key. A revoked key or a disabled client stops working at once. A client that exceeds its requests per minute gets `429` with `Retry-After`; all keys of a client share the limit. If the last `admin` key is lost, add another client with the same command.
 
+To send a text for a check, add a rule first:
+
+```bash
+api=http://localhost:8090/v1
+call() { curl -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' "$@"; }
+call $api/rules -d '{"kind":"stop_word","value":"казино","action":"reject","isEnabled":true}'
+call $api/checks -H 'Idempotency-Key: post-1' \
+  -d '{"reference":"post:1","items":[{"kind":"text","label":"title","text":"Найкраще КАЗИИНО"}]}'
+```
+
+How the verdict is made:
+
+- Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, but other word forms need their own rules.
+- Analyzers return categories with a confidence from 0 to 1, and the client's thresholds turn it into a verdict. A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9.
+- The strictest result wins. An item that no analyzer understands gives at least `review`. If an analyzer fails or is late, the answer is `503`, never `allow`.
+- `Idempotency-Key` is required. A repeated key returns the first result, even if the content differs.
+
+A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and stores a decision, which overrides the verdict. Images are kept in the service's own bucket; the queue gives signed links that work for one hour.
+
+To let the platform use the service in Docker, create a client, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
+
+A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to the list in `moderation/cmd/moderation/main.go`.
+
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MODERATION_ADDR` | `:8090` | listen address |
@@ -142,6 +165,11 @@ The database keeps only the hash and the first characters of a key. A revoked ke
 | `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
 | `REDIS_URL` | required | Redis connection string |
+| `S3_ENDPOINT` | required | object storage address for the service |
+| `S3_PUBLIC_URL` | required | object storage address for the browsers of moderators; links to images are signed for it. In Docker it is set with `MODERATION_S3_PUBLIC_URL` |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
+| `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
+| `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no analyzer for them; not allowed in production |
 
 ### Full stack in Docker
 
@@ -159,7 +187,7 @@ make down              # stop (data volumes are kept)
 | Moderation service | http://localhost:8090 | `GET /healthz`, `/v1` needs an API key |
 | PostgreSQL | localhost:5432 | user, password and database from `.env` |
 | Redis | localhost:6379 | append-only persistence |
-| S3 (SeaweedFS) | http://localhost:8333 | bucket `media`, keys from `.env` |
+| S3 (SeaweedFS) | http://localhost:8333 | buckets `media` and `moderation`, keys from `.env` |
 
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
 
