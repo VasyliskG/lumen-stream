@@ -9,6 +9,7 @@ import {
   ApiError,
   unwrap,
   type StudioVideo,
+  type User,
   type VideoFilter,
   type VideoStatus,
 } from './client.ts';
@@ -37,6 +38,13 @@ export const meQuery = queryOptions({
     }
   },
 });
+
+/** What a guest saw has no likes, subscriptions or hidden comments of the user. */
+export function startSession(queryClient: QueryClient, user: User) {
+  // The header follows the user query, so that one stays.
+  queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== meQuery.queryKey[0] });
+  queryClient.setQueryData(meQuery.queryKey, user);
+}
 
 export const categoriesQuery = queryOptions({
   queryKey: ['categories'],

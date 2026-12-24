@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -28,6 +29,11 @@ type Config struct {
 	TrustedProxies int
 	// Storage is the object storage for media files.
 	Storage storage.Config
+	// ModerationURL is the address of the moderation service. Without it videos
+	// wait and are not published.
+	ModerationURL string
+	// ModerationAPIKey is the key of the platform in the moderation service.
+	ModerationAPIKey string
 }
 
 // Production reports whether the server runs for real users.
@@ -59,6 +65,8 @@ func Load() (Config, error) {
 			Bucket:    getEnv("S3_BUCKET", "media"),
 			Region:    getEnv("S3_REGION", "us-east-1"),
 		},
+		ModerationURL:    os.Getenv("MODERATION_URL"),
+		ModerationAPIKey: os.Getenv("MODERATION_API_KEY"),
 	}
 
 	if raw, ok := os.LookupEnv("API_SHUTDOWN_TIMEOUT_SECONDS"); ok {
@@ -89,6 +97,10 @@ func Load() (Config, error) {
 		if r.value == "" {
 			return Config{}, fmt.Errorf("%s is not set", r.name)
 		}
+	}
+
+	if cfg.ModerationURL != "" && cfg.ModerationAPIKey == "" {
+		return Config{}, errors.New("MODERATION_API_KEY is not set, but MODERATION_URL is")
 	}
 
 	switch cfg.Env {

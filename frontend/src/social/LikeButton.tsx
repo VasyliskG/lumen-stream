@@ -21,7 +21,7 @@ export function LikeButton({ video }: { video: Video }) {
       );
     },
     onMutate: async (nextLiked) => {
-      await queryClient.cancelQueries({ queryKey: key });
+      await queryClient.cancelQueries({ queryKey: key, exact: true });
       const previous = queryClient.getQueryData<Video>(key);
       if (previous) {
         queryClient.setQueryData<Video>(key, {

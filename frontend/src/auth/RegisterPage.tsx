@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, unwrap, type Registration } from '../api/client.ts';
-import { meQuery } from '../api/queries.ts';
+import { startSession } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import type { FieldErrors, FormFailure } from '../ui/Form.tsx';
@@ -16,7 +16,7 @@ export function RegisterPage() {
   async function register(body: Registration): Promise<FormFailure<Registration> | undefined> {
     try {
       const user = await unwrap(api.POST('/auth/register', { body }));
-      queryClient.setQueryData(meQuery.queryKey, user);
+      startSession(queryClient, user);
       await navigate(`/welcome${search}`, { replace: true });
       return undefined;
     } catch (error) {

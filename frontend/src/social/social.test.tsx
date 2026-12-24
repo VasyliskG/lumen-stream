@@ -65,10 +65,14 @@ beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
 afterEach(() => vi.unstubAllGlobals());
 
 it('sends a guest to sign in and returns to the same video page', async () => {
+  let signedIn = false;
   mockServer({
-    [`GET ${videoPath}`]: { status: 200, body: video },
+    [`GET ${videoPath}`]: () => ({ status: 200, body: { ...video, isLiked: signedIn } }),
     [`GET ${videoPath}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
-    'POST /auth/login': { status: 200, body: user },
+    'POST /auth/login': () => {
+      signedIn = true;
+      return { status: 200, body: user };
+    },
     'GET /channels/c1': { status: 200, body: channel },
   });
   const { actions, location } = openPage(videoPath);
@@ -87,6 +91,8 @@ it('sends a guest to sign in and returns to the same video page', async () => {
 
   await waitFor(() => expect(location()).toBe(videoPath));
   expect(await screen.findByLabelText('Ваш коментар')).toBeInTheDocument();
+  // The page is loaded again for the user, so an earlier like is visible.
+  expect(await screen.findByRole('button', { name: /Подобається/, pressed: true })).toBeVisible();
 });
 
 it('toggles a like and rolls back when the server fails', async () => {
