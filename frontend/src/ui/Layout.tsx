@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, ScrollRestoration, useNavigate } from 'react-router';
 import { api, unwrap } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
+import { uploads } from '../studio/uploads.ts';
 
 export function Layout() {
   return (
@@ -28,6 +29,7 @@ function Account() {
     onSettled: async (_data, error) => {
       // Ask the server again after a failure: the session may still be active.
       if (error) return queryClient.invalidateQueries(meQuery);
+      uploads.cancelAll();
       queryClient.clear();
       queryClient.setQueryData(meQuery.queryKey, null);
       await navigate('/');
@@ -47,6 +49,7 @@ function Account() {
   }
   return (
     <div className="account">
+      <Link to="/studio">Студія</Link>
       <span className="account-name">{user.displayName}</span>
       <button
         type="button"
