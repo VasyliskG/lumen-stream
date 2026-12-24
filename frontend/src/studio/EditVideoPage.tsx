@@ -3,10 +3,12 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError, unwrap, type StudioVideo, type VideoInput } from '../api/client.ts';
 import { studioKey, studioVideoQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
+import { pageTitle } from '../ui/title.ts';
 import { canWatch, needsFile } from './status.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
@@ -17,19 +19,20 @@ import { readVideo, videoFailure } from './videoInput.ts';
 import { VideoStatus } from './VideoStatus.tsx';
 
 export function EditVideoPage() {
+  const t = useMessages();
   const { videoId = '' } = useParams();
   const { data: video, error, isPending } = useQuery(studioVideoQuery(videoId));
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
     <main className="page">
-      <title>{`${video?.title ?? 'Відео'} — lumen-stream`}</title>
+      <title>{pageTitle(video?.title ?? t.common.video)}</title>
       <p>
-        <Link to="/studio">До списку відео</Link>
+        <Link to="/studio">{t.studio.toList}</Link>
       </p>
-      {isPending && <p role="status">Завантажуємо відео…</p>}
+      {isPending && <p role="status">{t.common.loadingVideo}</p>}
       <div role="alert">
-        {error && !video && <p className="form-error">{errorMessage(error)}</p>}
+        {error && !video && <p className="form-error">{errorMessage(error)(t)}</p>}
       </div>
       {video && <Editor key={video.id} video={video} />}
     </main>
@@ -37,6 +40,7 @@ export function EditVideoPage() {
 }
 
 function Editor({ video }: { video: StudioVideo }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState(false);
 
@@ -65,7 +69,7 @@ function Editor({ video }: { video: StudioVideo }) {
           <UploadProgress videoId={video.id} />
           {canWatch(video.status) && (
             <p>
-              <Link to={`/videos/${video.id}`}>Дивитися</Link>
+              <Link to={`/videos/${video.id}`}>{t.studio.watch}</Link>
             </p>
           )}
         </div>
@@ -73,21 +77,16 @@ function Editor({ video }: { video: StudioVideo }) {
       <NewFile video={video} />
 
       <Form<VideoInput>
-        submitLabel="Зберегти зміни"
+        submitLabel={t.common.saveChanges}
         read={readVideo}
         validate={validateVideo}
         onSubmit={save}
-        actions={<span role="status">{saved && 'Збережено'}</span>}
+        actions={<span role="status">{saved && t.common.saved}</span>}
       >
         {(errors) => (
           <>
             <VideoFields errors={errors} video={video} />
-            {canWatch(video.status) && (
-              <p className="field-hint">
-                Якщо змінити назву, опис або теги, відео знову пройде перевірку. До її завершення
-                його бачите лише ви.
-              </p>
-            )}
+            {canWatch(video.status) && <p className="field-hint">{t.studio.checkedAgain}</p>}
           </>
         )}
       </Form>
@@ -98,6 +97,7 @@ function Editor({ video }: { video: StudioVideo }) {
 
 /** Sends the first file or a replacement after a failure. */
 function NewFile({ video }: { video: StudioVideo }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const upload = useUpload(video.id);
   const [file, setFile] = useState<File | null>(null);
@@ -106,7 +106,7 @@ function NewFile({ video }: { video: StudioVideo }) {
   const refresh = () => void queryClient.invalidateQueries({ queryKey: studioKey });
   return (
     <Form<{ file: File | null }>
-      submitLabel="Завантажити файл"
+      submitLabel={t.studio.uploadFile}
       read={() => ({ file })}
       validate={(form) => {
         const error = checkFile(form.file);
@@ -119,11 +119,11 @@ function NewFile({ video }: { video: StudioVideo }) {
     >
       {(errors) => (
         <Field
-          label={video.status === 'failed' ? 'Інший файл' : 'Файл'}
+          label={video.status === 'failed' ? t.studio.otherFile : t.studio.file}
           name="file"
           type="file"
           accept={acceptedFiles}
-          hint="MP4, MOV, WebM або MKV до 500 МБ і 15 хвилин"
+          hint={t.studio.fileHint}
           error={errors.file}
           onChange={({ target }) => setFile(target.files?.[0] ?? null)}
         />
@@ -133,6 +133,7 @@ function NewFile({ video }: { video: StudioVideo }) {
 }
 
 function DeleteVideo({ video }: { video: StudioVideo }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -154,13 +155,13 @@ function DeleteVideo({ video }: { video: StudioVideo }) {
         className="link-button danger"
         onClick={() => dialog.current?.showModal()}
       >
-        Видалити відео
+        {t.studio.deleteVideo}
       </button>
       <dialog ref={dialog} className="dialog" aria-labelledby="delete-title">
-        <h2 id="delete-title">Видалити «{video.title}»?</h2>
-        <p>Відео та його файли буде видалено. Повернути їх не можна.</p>
+        <h2 id="delete-title">{t.studio.deleteQuestion(video.title)}</h2>
+        <p>{t.studio.deleteText}</p>
         <div role="alert">
-          {remove.error && <p className="form-error">{errorMessage(remove.error)}</p>}
+          {remove.error && <p className="form-error">{errorMessage(remove.error)(t)}</p>}
         </div>
         <div className="form-actions">
           <button
@@ -169,10 +170,10 @@ function DeleteVideo({ video }: { video: StudioVideo }) {
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
           >
-            Видалити
+            {t.common.delete}
           </button>
           <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            Залишити
+            {t.common.keep}
           </button>
         </div>
       </dialog>

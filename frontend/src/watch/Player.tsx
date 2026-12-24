@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useMessages } from '../i18n/context.ts';
 import { automatic, initialState, play, type Playback } from './playback.ts';
 import { useWatchEvents } from './useWatchEvents.ts';
 
@@ -10,6 +11,7 @@ type PlayerProps = {
 };
 
 export function Player({ videoId, title, poster, startMs }: PlayerProps) {
+  const t = useMessages();
   const video = useRef<HTMLVideoElement>(null);
   const playback = useRef<Playback>(null);
   const position = useRef(startMs / 1000);
@@ -41,7 +43,7 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
         <video ref={video} controls playsInline poster={poster ?? undefined} aria-label={title} />
         {failed && (
           <div className="player-error" role="alert">
-            <p>Відео не вдалося відтворити.</p>
+            <p>{t.watch.playbackFailed}</p>
             <button
               type="button"
               className="button button-light"
@@ -51,7 +53,7 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
                 setAttempt(attempt + 1);
               }}
             >
-              Спробувати ще раз
+              {t.common.tryAgain}
             </button>
           </div>
         )}
@@ -59,7 +61,7 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
       <div className="player-bar">
         {qualities.length > 1 && (
           <div className="filter">
-            <label htmlFor="quality">Якість</label>
+            <label htmlFor="quality">{t.watch.quality}</label>
             <select
               id="quality"
               value={chosen}
@@ -70,7 +72,9 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
               }}
             >
               <option value={automatic}>
-                {chosen === automatic && playing ? `Автоматично (${playing})` : 'Автоматично'}
+                {chosen === automatic && playing
+                  ? t.watch.automaticNow(playing)
+                  : t.watch.automatic}
               </option>
               {qualities.map(({ index, label }) => (
                 <option key={index} value={index}>

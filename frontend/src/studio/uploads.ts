@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { api, ApiError, unwrap, type SourceType } from '../api/client.ts';
+import type { Text } from '../i18n/messages.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 
 const maxFileSize = 500 * (1 << 20);
@@ -21,10 +22,10 @@ function sourceType(file: File): SourceType | undefined {
   return typeByExtension[file.name.split('.').pop()?.toLowerCase() ?? ''];
 }
 
-export function checkFile(file: File | null): string | undefined {
-  if (!file || file.size === 0) return 'Виберіть файл із відео';
-  if (!sourceType(file)) return 'Підходять лише файли MP4, MOV, WebM і MKV';
-  if (file.size > maxFileSize) return 'Файл завеликий: щонайбільше 500 МБ';
+export function checkFile(file: File | null): Text | undefined {
+  if (!file || file.size === 0) return (t) => t.studio.fileRequired;
+  if (!sourceType(file)) return (t) => t.studio.fileType;
+  if (file.size > maxFileSize) return (t) => t.studio.fileLarge;
   return undefined;
 }
 
@@ -32,7 +33,7 @@ export type Upload = {
   file: File;
   /** From 0 to 1. */
   progress: number;
-  error?: string;
+  error?: Text;
 };
 
 type Entry = { upload: Upload; abort: AbortController; onChange: () => void };
@@ -151,12 +152,12 @@ function put(
   });
 }
 
-function uploadError(error: unknown): string {
+function uploadError(error: unknown): Text {
   if (error instanceof StorageError) {
-    return 'Сховище не прийняло файл. Спробуйте завантажити його ще раз.';
+    return (t) => t.studio.storageRefused;
   }
   if (error instanceof ApiError && error.status === 409) {
-    return 'Файл цього відео вже прийнято. Оновіть сторінку.';
+    return (t) => t.studio.alreadyUploaded;
   }
   return errorMessage(error);
 }

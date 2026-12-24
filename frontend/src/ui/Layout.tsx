@@ -4,17 +4,22 @@ import { api, unwrap } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
 import { isModerator } from '../auth/guards.ts';
 import { SearchForm } from '../catalog/SearchForm.tsx';
+import { LanguageButton } from '../i18n/LanguageButton.tsx';
+import { useMessages } from '../i18n/context.ts';
 import { uploads } from '../studio/uploads.ts';
+import { siteName } from './title.ts';
 
 export function Layout() {
+  const t = useMessages();
   return (
     <>
       <header className="header">
-        <Link to="/" className="logo" aria-label="lumen-stream, на головну">
+        <Link to="/" className="logo" aria-label={t.common.toHome}>
           <span className="logo-lamp" aria-hidden="true" />
-          lumen-stream
+          {siteName}
         </Link>
         <SearchForm />
+        <LanguageButton />
         <Account />
       </header>
       <Outlet />
@@ -24,6 +29,7 @@ export function Layout() {
 }
 
 function Account() {
+  const t = useMessages();
   const { data: user, isPending } = useQuery(meQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -42,21 +48,21 @@ function Account() {
   if (isPending) return null;
   if (!user) {
     return (
-      <nav className="account" aria-label="Акаунт">
-        <Link to="/login">Увійти</Link>
+      <nav className="account" aria-label={t.common.account}>
+        <Link to="/login">{t.common.signIn}</Link>
         <Link to="/register" className="button button-light">
-          Створити акаунт
+          {t.common.createAccount}
         </Link>
       </nav>
     );
   }
   return (
     <div className={`account account-user${isModerator(user) ? ' account-moderator' : ''}`}>
-      <Link to="/subscriptions">Підписки</Link>
-      <Link to="/history">Історія</Link>
-      <Link to="/playlists">Плейлисти</Link>
-      <Link to="/studio">Студія</Link>
-      {isModerator(user) && <Link to="/moderation">Модерація</Link>}
+      <Link to="/subscriptions">{t.common.subscriptions}</Link>
+      <Link to="/history">{t.common.history}</Link>
+      <Link to="/playlists">{t.common.playlists}</Link>
+      <Link to="/studio">{t.common.studio}</Link>
+      {isModerator(user) && <Link to="/moderation">{t.common.moderation}</Link>}
       <span className="account-name">{user.displayName}</span>
       <button
         type="button"
@@ -64,7 +70,7 @@ function Account() {
         disabled={logout.isPending}
         onClick={() => logout.mutate()}
       >
-        Вийти
+        {t.common.signOut}
       </button>
     </div>
   );

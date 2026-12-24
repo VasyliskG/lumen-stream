@@ -1,10 +1,12 @@
 import type { SubmitEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useMessages } from '../i18n/context.ts';
 import { catalogUrl } from './filter.ts';
 
 const maxLength = 200;
 
 export function SearchForm() {
+  const t = useMessages();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const current = params.get('q') ?? '';
@@ -21,12 +23,12 @@ export function SearchForm() {
       <input
         type="search"
         name="q"
-        aria-label="Пошук відео"
-        placeholder="Пошук відео"
+        aria-label={t.catalog.searchLabel}
+        placeholder={t.catalog.searchLabel}
         defaultValue={current}
         maxLength={maxLength}
       />
-      <button type="submit">Знайти</button>
+      <button type="submit">{t.catalog.searchButton}</button>
     </form>
   );
 }

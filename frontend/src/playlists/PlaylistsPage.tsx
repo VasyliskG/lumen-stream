@@ -3,13 +3,16 @@ import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, unwrap, type Playlist, type PlaylistInput } from '../api/client.ts';
 import { playlistQuery, playlistsKey, playlistsQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { pageTitle } from '../ui/title.ts';
 import { PlaylistForm } from './PlaylistForm.tsx';
 import { playlistFacts } from './playlistInput.ts';
 
 /** Playlists of the signed-in user. */
 export function PlaylistsPage() {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { data: playlists, error, isPending } = useQuery(playlistsQuery());
   const [formKey, setFormKey] = useState(0);
@@ -22,12 +25,12 @@ export function PlaylistsPage() {
 
   return (
     <main className="page">
-      <title>Плейлисти — lumen-stream</title>
-      <h1>Плейлисти</h1>
-      <PlaylistForm key={formKey} submitLabel="Створити плейлист" onSave={create} />
-      {isPending && <p role="status">Завантажуємо плейлисти…</p>}
-      <div role="alert">{error && <p className="form-error">{errorMessage(error)}</p>}</div>
-      {playlists?.length === 0 && <p className="lead">У вас ще немає плейлистів.</p>}
+      <title>{pageTitle(t.common.playlists)}</title>
+      <h1>{t.common.playlists}</h1>
+      <PlaylistForm key={formKey} submitLabel={t.playlists.create} onSave={create} />
+      {isPending && <p role="status">{t.playlists.loadingAll}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
+      {playlists?.length === 0 && <p className="lead">{t.playlists.none}</p>}
       <ul className="playlists">
         {playlists?.map((playlist) => (
           <PlaylistRow key={playlist.id} playlist={playlist} />
@@ -38,6 +41,7 @@ export function PlaylistsPage() {
 }
 
 function PlaylistRow({ playlist }: { playlist: Playlist }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const { queryKey } = playlistQuery(playlist.id);
@@ -58,15 +62,15 @@ function PlaylistRow({ playlist }: { playlist: Playlist }) {
       <h2>
         <Link to={`/playlists/${playlist.id}`}>{playlist.title}</Link>
       </h2>
-      <p className="playlist-facts">{playlistFacts(playlist)}</p>
+      <p className="playlist-facts">{playlistFacts(t, playlist)}</p>
       {editing ? (
         <PlaylistForm
-          submitLabel="Зберегти"
+          submitLabel={t.common.save}
           playlist={playlist}
           onSave={save}
           actions={
             <button type="button" className="link-button" onClick={() => setEditing(false)}>
-              Скасувати
+              {t.common.cancel}
             </button>
           }
         />
@@ -75,10 +79,10 @@ function PlaylistRow({ playlist }: { playlist: Playlist }) {
           <button
             type="button"
             className="link-button"
-            aria-label={`Змінити «${playlist.title}»`}
+            aria-label={t.playlists.editOne(playlist.title)}
             onClick={() => setEditing(true)}
           >
-            Змінити
+            {t.common.edit}
           </button>
           <DeletePlaylist playlist={playlist} />
         </div>
@@ -88,6 +92,7 @@ function PlaylistRow({ playlist }: { playlist: Playlist }) {
 }
 
 function DeletePlaylist({ playlist }: { playlist: Playlist }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { recover401 } = useSignInRedirect();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -121,16 +126,16 @@ function DeletePlaylist({ playlist }: { playlist: Playlist }) {
       <button
         type="button"
         className="link-button danger"
-        aria-label={`Видалити «${playlist.title}»`}
+        aria-label={t.playlists.deleteOne(playlist.title)}
         onClick={() => dialog.current?.showModal()}
       >
-        Видалити
+        {t.common.delete}
       </button>
       <dialog ref={dialog} className="dialog" aria-labelledby={titleId}>
-        <h2 id={titleId}>Видалити «{playlist.title}»?</h2>
-        <p>Самі відео залишаться, а плейлист повернути не можна.</p>
+        <h2 id={titleId}>{t.playlists.deleteQuestion(playlist.title)}</h2>
+        <p>{t.playlists.deleteText}</p>
         <div role="alert">
-          {remove.error && <p className="form-error">{errorMessage(remove.error)}</p>}
+          {remove.error && <p className="form-error">{errorMessage(remove.error)(t)}</p>}
         </div>
         <div className="form-actions">
           <button
@@ -139,10 +144,10 @@ function DeletePlaylist({ playlist }: { playlist: Playlist }) {
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
           >
-            Видалити
+            {t.common.delete}
           </button>
           <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            Залишити
+            {t.common.keep}
           </button>
         </div>
       </dialog>

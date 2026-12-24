@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { Form } from '../ui/Form.tsx';
+import { pageTitle } from '../ui/title.ts';
 
 type AuthFormProps<T extends object> = Omit<ComponentProps<typeof Form<T>>, 'actions'> & {
   title: string;
@@ -10,7 +11,7 @@ type AuthFormProps<T extends object> = Omit<ComponentProps<typeof Form<T>>, 'act
 export function AuthForm<T extends object>({ title, footer, ...form }: AuthFormProps<T>) {
   return (
     <main className="stage">
-      <title>{`${title} — lumen-stream`}</title>
+      <title>{pageTitle(title)}</title>
       <div className="beam">
         <div className="sheet">
           <h1>{title}</h1>

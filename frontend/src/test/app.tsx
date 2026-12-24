@@ -4,6 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
 import { newQueryClient } from '../api/queries.ts';
+import type { Language } from '../i18n/languages.ts';
+import { LanguageProvider } from '../i18n/LanguageProvider.tsx';
+import { messages as en } from '../i18n/en/index.ts';
+import { messages as uk } from '../i18n/uk/index.ts';
 import { createRoutes } from '../routes.tsx';
 
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
@@ -41,13 +45,15 @@ export function mockServer(handlers: Record<string, Handler>) {
   return calls;
 }
 
-export function openPage(path: string) {
+export function openPage(path: string, language: Language = 'uk') {
   const queryClient = newQueryClient();
   const router = createMemoryRouter(createRoutes(queryClient), { initialEntries: [path] });
   render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <LanguageProvider initial={{ language, messages: { uk, en }[language] }}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </LanguageProvider>,
   );
   return {
     actions: userEvent.setup(),

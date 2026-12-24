@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode, type SubmitEvent } from 'react';
+import { useMessages } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 
-export type FieldErrors<T> = Partial<Record<keyof T, string>>;
-export type FormFailure<T> = { fields?: FieldErrors<T>; message?: ReactNode };
+export type FieldErrors<T> = Partial<Record<keyof T, Text>>;
+export type FormFailure<T> = { fields?: FieldErrors<T>; message?: Text<ReactNode> };
 
 type FormProps<T> = {
   submitLabel: string;
@@ -17,6 +19,7 @@ type FormProps<T> = {
 /** Shared behaviour of forms: validation, focus on the first error, pending state. */
 export function Form<T extends object>(props: FormProps<T>) {
   const { submitLabel, read, validate, onSubmit, children, actions } = props;
+  const t = useMessages();
   const form = useRef<HTMLFormElement>(null);
   const [failure, setFailure] = useState<FormFailure<T>>({});
   const [pending, setPending] = useState(false);
@@ -52,10 +55,12 @@ export function Form<T extends object>(props: FormProps<T>) {
   return (
     <form ref={form} className="form" noValidate onSubmit={(event) => void submit(event)}>
       {children(failure.fields ?? {})}
-      <div role="alert">{failure.message && <p className="form-error">{failure.message}</p>}</div>
+      <div role="alert">
+        {failure.message && <p className="form-error">{failure.message(t)}</p>}
+      </div>
       <div className="form-actions">
         <button type="submit" className="button" aria-disabled={pending}>
-          {pending ? 'Зачекайте…' : submitLabel}
+          {pending ? t.common.wait : submitLabel}
         </button>
         {actions}
       </div>

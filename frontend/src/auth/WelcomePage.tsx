@@ -3,13 +3,16 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, unwrap } from '../api/client.ts';
 import { categoriesQuery, meQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { pageTitle } from '../ui/title.ts';
 import { nextPath } from './guards.ts';
 
 const maxFavourites = 10;
 
 /** The first step after registration: topics for the first recommendations. */
 export function WelcomePage() {
+  const t = useMessages();
   const categories = useQuery(categoriesQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -40,14 +43,12 @@ export function WelcomePage() {
 
   return (
     <main className="page">
-      <title>Що вам цікаво? — lumen-stream</title>
-      <h1>Що вам цікаво?</h1>
-      <p className="lead">
-        Перша стрічка збереться з цих тем. Далі вона підлаштується під те, що ви дивитеся.
-      </p>
+      <title>{pageTitle(t.auth.topicsTitle)}</title>
+      <h1>{t.auth.topicsTitle}</h1>
+      <p className="lead">{t.auth.topicsLead}</p>
       {categories.data && (
         <fieldset className="topics">
-          <legend>Виберіть до {maxFavourites} тем</legend>
+          <legend>{t.auth.topicsLimit(maxFavourites)}</legend>
           {categories.data.map((category) => (
             <label key={category.id} className="topic">
               <input
@@ -61,8 +62,8 @@ export function WelcomePage() {
           ))}
         </fieldset>
       )}
-      {categories.isPending && <p role="status">Завантажуємо теми…</p>}
-      <div role="alert">{error && <p className="form-error">{errorMessage(error)}</p>}</div>
+      {categories.isPending && <p role="status">{t.auth.loadingTopics}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       <div className="actions">
         <button
           type="button"
@@ -70,9 +71,9 @@ export function WelcomePage() {
           disabled={chosen.size === 0 || save.isPending}
           onClick={() => save.mutate([...chosen])}
         >
-          Зберегти теми
+          {t.auth.saveTopics}
         </button>
-        <Link to={next}>Пропустити</Link>
+        <Link to={next}>{t.auth.skip}</Link>
       </div>
     </main>
   );

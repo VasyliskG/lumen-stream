@@ -16,10 +16,10 @@ export function videoFailure(error: unknown): FormFailure<VideoInput> {
   if (error instanceof ApiError && error.status === 400) {
     const { title, description, categoryId, tags } = error.fields;
     const fields: FieldErrors<VideoInput> = {};
-    if (title) fields.title = 'Ця назва не підходить, змініть її';
-    if (description) fields.description = 'Цей опис не підходить, змініть його';
-    if (categoryId) fields.categoryId = 'Такої категорії вже немає, виберіть іншу';
-    if (tags) fields.tags = 'Ці теги не підходять, змініть їх';
+    if (title) fields.title = (t) => t.studio.titleRefused;
+    if (description) fields.description = (t) => t.studio.descriptionRefused;
+    if (categoryId) fields.categoryId = (t) => t.studio.categoryRefused;
+    if (tags) fields.tags = (t) => t.studio.tagsRefused;
     if (Object.keys(fields).length > 0) return { fields };
   }
   return { message: errorMessage(error) };

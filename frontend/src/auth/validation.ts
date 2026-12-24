@@ -1,4 +1,5 @@
 import type { Credentials, Registration } from '../api/client.ts';
+import type { Text } from '../i18n/messages.ts';
 import type { FieldErrors } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
 
@@ -7,10 +8,10 @@ export const passwordLength = { min: 10, max: 128 };
 const nameLength = { min: 2, max: 50 };
 const maxEmailLength = 254;
 
-function checkEmail(email: string): string | undefined {
-  if (!email) return 'Введіть електронну пошту';
+function checkEmail(email: string): Text | undefined {
+  if (!email) return (t) => t.auth.emailRequired;
   if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > maxEmailLength) {
-    return 'Перевірте адресу: вона має виглядати як name@example.com';
+    return (t) => t.auth.emailWrong;
   }
   return undefined;
 }
@@ -21,14 +22,14 @@ export function validateRegistration(form: Registration): FieldErrors<Registrati
   return onlyErrors({
     displayName:
       name < nameLength.min || name > nameLength.max
-        ? `Ім’я має містити від ${nameLength.min} до ${nameLength.max} символів`
+        ? (t) => t.auth.nameLength(nameLength.min, nameLength.max)
         : undefined,
     email: checkEmail(form.email),
     password:
       password < passwordLength.min
-        ? `Пароль закороткий: потрібно щонайменше ${passwordLength.min} символів`
+        ? (t) => t.auth.passwordShort(passwordLength.min)
         : password > passwordLength.max
-          ? `Пароль задовгий: щонайбільше ${passwordLength.max} символів`
+          ? (t) => t.auth.passwordLong(passwordLength.max)
           : undefined,
   });
 }
@@ -36,6 +37,6 @@ export function validateRegistration(form: Registration): FieldErrors<Registrati
 export function validateCredentials(form: Credentials): FieldErrors<Credentials> {
   return onlyErrors({
     email: checkEmail(form.email),
-    password: form.password ? undefined : 'Введіть пароль',
+    password: form.password ? undefined : (t) => t.auth.passwordRequired,
   });
 }

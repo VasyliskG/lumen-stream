@@ -2,14 +2,16 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { ApiError } from '../api/client.ts';
 import { channelQuery, channelVideosQuery, meQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { count } from '../ui/format.ts';
+import { pageTitle } from '../ui/title.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
 /** The public page of an author. */
 export function ChannelVideosPage() {
+  const t = useMessages();
   const { channelId = '' } = useParams();
   const { data: channel, error } = useQuery(channelQuery(channelId));
   const { data: user } = useQuery(meQuery);
@@ -18,9 +20,9 @@ export function ChannelVideosPage() {
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
     <main className="page page-catalog">
-      <title>{`${channel?.title ?? 'Канал'} — lumen-stream`}</title>
+      <title>{pageTitle(channel?.title ?? t.catalog.channel)}</title>
       <div role="alert">
-        {error && !channel && <p className="form-error">{errorMessage(error)}</p>}
+        {error && !channel && <p className="form-error">{errorMessage(error)(t)}</p>}
       </div>
       {channel && (
         <>
@@ -30,14 +32,10 @@ export function ChannelVideosPage() {
           </div>
           <p className="channel-facts">
             <span>@{channel.handle}</span>
-            <span>
-              {count(channel.subscriberCount, {
-                one: 'підписник',
-                few: 'підписники',
-                many: 'підписників',
-              })}
-            </span>
-            {user?.channelId === channel.id && <Link to="/studio/channel">Редагувати канал</Link>}
+            <span>{t.catalog.subscribers(channel.subscriberCount)}</span>
+            {user?.channelId === channel.id && (
+              <Link to="/studio/channel">{t.catalog.editChannel}</Link>
+            )}
           </p>
           {channel.description && <p className="channel-description">{channel.description}</p>}
         </>
@@ -46,7 +44,7 @@ export function ChannelVideosPage() {
         <VideoGrid
           list={list}
           hideChannel
-          empty={<p className="lead">На каналі ще немає опублікованих відео.</p>}
+          empty={<p className="lead">{t.catalog.emptyChannel}</p>}
         />
       )}
     </main>

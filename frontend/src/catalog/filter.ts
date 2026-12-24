@@ -4,14 +4,9 @@ import type { VideoFilter } from '../api/client.ts';
 export type CatalogFilter = Pick<VideoFilter, 'q' | 'categoryId' | 'tag' | 'sort'>;
 type Sort = NonNullable<CatalogFilter['sort']>;
 
-export const sortLabels: Record<Sort, string> = {
-  relevance: 'За відповідністю',
-  newest: 'Спочатку нові',
-  popular: 'Спочатку популярні',
-};
+export const sorts: readonly Sort[] = ['relevance', 'newest', 'popular'];
 
-export const isSort = (value: string | null): value is Sort =>
-  value !== null && value in sortLabels;
+export const isSort = (value: string | null): value is Sort => sorts.some((sort) => sort === value);
 
 /** The best matches come first in a search, the newest videos in other lists. */
 const defaultSort = (filter: CatalogFilter): Sort => (filter.q ? 'relevance' : 'newest');

@@ -1,51 +1,53 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { moderationStatsQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { categoryLabel } from './findings.ts';
 
 /** How the automatic check works and how often moderators agree with it. */
 export function Stats() {
+  const t = useMessages();
   const [days, setDays] = useState<7 | 30>(7);
   const { data, error, isPending } = useQuery(moderationStatsQuery(days));
 
   return (
     <details className="stats">
-      <summary>Статистика</summary>
+      <summary>{t.moderation.stats}</summary>
       <div className="filter">
-        <label htmlFor="days">Період</label>
+        <label htmlFor="days">{t.moderation.period}</label>
         <select
           id="days"
           value={days}
           onChange={({ target }) => setDays(target.value === '30' ? 30 : 7)}
         >
-          <option value={7}>7 днів</option>
-          <option value={30}>30 днів</option>
+          <option value={7}>{t.moderation.days(7)}</option>
+          <option value={30}>{t.moderation.days(30)}</option>
         </select>
       </div>
-      {isPending && <p>Завантажуємо статистику…</p>}
-      <div role="alert">{error && <p className="form-error">{errorMessage(error)}</p>}</div>
+      {isPending && <p>{t.moderation.loadingStats}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       {data && (
         <div className="stats-tables">
           <Table
-            title="Автоматична перевірка"
+            title={t.moderation.automaticCheck}
             rows={[
-              ['Дозволено', data.allowed],
-              ['Відхилено', data.rejected],
-              ['Передано модератору', data.escalated],
+              [t.moderation.allowedCount, data.allowed],
+              [t.moderation.rejectedCount, data.rejected],
+              [t.moderation.escalatedCount, data.escalated],
             ]}
           />
           <Table
-            title="Рішення модераторів"
+            title={t.moderation.decisions}
             rows={[
-              ['Підозра підтвердилася, відхилено', data.confirmed],
-              ['Підозра не підтвердилася, опубліковано', data.dismissed],
+              [t.moderation.confirmedCount, data.confirmed],
+              [t.moderation.dismissedCount, data.dismissed],
             ]}
           />
           {data.categories.length > 0 && (
             <Table
-              title="Причини"
-              rows={data.categories.map((c) => [categoryLabel(c.category), c.checks])}
+              title={t.moderation.reasons}
+              rows={data.categories.map((c) => [categoryLabel(t, c.category), c.checks])}
             />
           )}
         </div>
@@ -55,6 +57,7 @@ export function Stats() {
 }
 
 function Table({ title, rows }: { title: string; rows: [string, number][] }) {
+  const t = useMessages();
   return (
     <table>
       <caption>{title}</caption>
@@ -62,7 +65,7 @@ function Table({ title, rows }: { title: string; rows: [string, number][] }) {
         {rows.map(([name, value]) => (
           <tr key={name}>
             <th scope="row">{name}</th>
-            <td>{value}</td>
+            <td>{t.format.number(value)}</td>
           </tr>
         ))}
       </tbody>
