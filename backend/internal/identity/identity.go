@@ -60,12 +60,3 @@ var (
 	ErrUserNotFound       = errors.New("user not found")
 	ErrLastAdmin          = errors.New("the platform needs at least one active administrator")
 )
-
-// ValidationError lists invalid input by field name.
-type ValidationError struct {
-	Fields map[string]string
-}
-
-func (e *ValidationError) Error() string {
-	return "invalid input"
-}

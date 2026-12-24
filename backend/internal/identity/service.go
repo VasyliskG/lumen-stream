@@ -12,15 +12,15 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity/identitydb"
+	"github.com/VasyliskG/lumen-stream/backend/internal/page"
+	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 )
 
 // SessionTTL is how long a session lives after sign-in.
@@ -34,7 +34,6 @@ const (
 	maxPasswordLength  = 128
 	maxFavourites      = 10
 	sessionTokenLength = 32
-	uniqueViolation    = "23505"
 )
 
 // Service manages accounts and sessions.
@@ -82,7 +81,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 		id, err := q.CreateUser(ctx, identitydb.CreateUserParams{
 			Email: in.Email, PasswordHash: hash, DisplayName: in.DisplayName,
 		})
-		if isUniqueViolation(err) {
+		if database.UniqueViolation(err) != "" {
 			return ErrEmailTaken
 		}
 		if err != nil {
@@ -164,7 +163,7 @@ func (s *Service) SetFavouriteCategories(ctx context.Context, userID uuid.UUID, 
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	if len(ids) > maxFavourites {
-		return invalid("categoryIds", fmt.Sprintf("must have at most %d items", maxFavourites))
+		return validation.Field("categoryIds", fmt.Sprintf("must have at most %d items", maxFavourites))
 	}
 	return s.inTx(ctx, func(q *identitydb.Queries) error {
 		known, err := q.CountCategories(ctx, ids)
@@ -172,7 +171,7 @@ func (s *Service) SetFavouriteCategories(ctx context.Context, userID uuid.UUID, 
 			return fmt.Errorf("count categories: %w", err)
 		}
 		if known != int64(len(ids)) {
-			return invalid("categoryIds", "contains an unknown category")
+			return validation.Field("categoryIds", "contains an unknown category")
 		}
 		if err := q.DeleteUserCategories(ctx, userID); err != nil {
 			return fmt.Errorf("clear favourite categories: %w", err)
@@ -187,24 +186,18 @@ func (s *Service) SetFavouriteCategories(ctx context.Context, userID uuid.UUID, 
 // UserFilter selects a page of users, newest first.
 type UserFilter struct {
 	Search string // part of the email or name
-	Before *UserPosition
+	Before *page.Position
 	Limit  int32
 }
 
-// UserPosition points to the last user of the previous page.
-type UserPosition struct {
-	CreatedAt time.Time
-	ID        uuid.UUID
-}
-
 // ListUsers returns a page and the position of the next one, if there is one.
-func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]User, *UserPosition, error) {
+func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]User, *page.Position, error) {
 	params := identitydb.ListUsersParams{MaxRows: f.Limit + 1}
 	if f.Search != "" {
 		params.Pattern = "%" + escapeLike(f.Search) + "%"
 	}
 	if f.Before != nil {
-		params.BeforeID, params.BeforeTime = &f.Before.ID, &f.Before.CreatedAt
+		params.BeforeID, params.BeforeTime = &f.Before.ID, &f.Before.Time
 	}
 	rows, err := s.q.ListUsers(ctx, params)
 	if err != nil {
@@ -214,12 +207,10 @@ func (s *Service) ListUsers(ctx context.Context, f UserFilter) ([]User, *UserPos
 	for _, r := range rows {
 		users = append(users, toUser(identitydb.GetUserRow(r)))
 	}
-	if len(users) <= int(f.Limit) {
-		return users, nil, nil
-	}
-	users = users[:f.Limit]
-	last := users[len(users)-1]
-	return users, &UserPosition{CreatedAt: last.CreatedAt, ID: last.ID}, nil
+	users, next := page.Cut(users, f.Limit, func(u User) page.Position {
+		return page.Position{Time: u.CreatedAt, ID: u.ID}
+	})
+	return users, next, nil
 }
 
 // UserUpdate changes only the fields that are set.
@@ -233,7 +224,7 @@ type UserUpdate struct {
 func (s *Service) UpdateUser(ctx context.Context, actor *uuid.UUID, id uuid.UUID, in UserUpdate) (User, error) {
 	for _, r := range in.Roles {
 		if !r.Valid() {
-			return User{}, invalid("roles", fmt.Sprintf("unknown role %q", r))
+			return User{}, validation.Field("roles", fmt.Sprintf("unknown role %q", r))
 		}
 	}
 	var user User
@@ -261,6 +252,15 @@ func (s *Service) UpdateUser(ctx context.Context, actor *uuid.UUID, id uuid.UUID
 		return User{}, err
 	}
 	return user, nil
+}
+
+// AddRole gives a role inside the transaction of another module.
+func AddRole(ctx context.Context, tx pgx.Tx, userID uuid.UUID, role Role) error {
+	err := identitydb.New(tx).AddRole(ctx, identitydb.AddRoleParams{UserID: userID, RoleCode: string(role)})
+	if err != nil {
+		return fmt.Errorf("add role: %w", err)
+	}
+	return nil
 }
 
 // GrantRole adds a role to the user with this email. It is meant for the
@@ -347,7 +347,7 @@ func addUserAudit(ctx context.Context, q *identitydb.Queries, actor *uuid.UUID, 
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(*identitydb.Queries) error) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		return fn(s.q.WithTx(tx))
 	})
 }
@@ -398,33 +398,15 @@ func hashToken(token string) []byte {
 }
 
 func validateRegistration(in Registration) error {
-	fields := map[string]string{}
+	var check validation.Checker
 	if addr, err := mail.ParseAddress(in.Email); err != nil || addr.Address != in.Email || len(in.Email) > maxEmailLength {
-		fields["email"] = "must be a valid email address"
+		check.Fail("email", "must be a valid email address")
 	}
-	if n := utf8.RuneCountInString(in.DisplayName); n < minNameLength || n > maxNameLength {
-		fields["displayName"] = fmt.Sprintf("must be %d to %d characters long", minNameLength, maxNameLength)
-	} else if strings.ContainsFunc(in.DisplayName, unicode.IsControl) {
-		fields["displayName"] = "must not contain control characters"
-	}
-	if n := utf8.RuneCountInString(in.Password); n < minPasswordLength || n > maxPasswordLength {
-		fields["password"] = fmt.Sprintf("must be %d to %d characters long", minPasswordLength, maxPasswordLength)
-	}
-	if len(fields) > 0 {
-		return &ValidationError{Fields: fields}
-	}
-	return nil
-}
-
-func invalid(field, message string) error {
-	return &ValidationError{Fields: map[string]string{field: message}}
+	check.Line("displayName", in.DisplayName, minNameLength, maxNameLength)
+	check.Length("password", in.Password, minPasswordLength, maxPasswordLength)
+	return check.Err()
 }
 
 func escapeLike(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
-}
-
-func isUniqueViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == uniqueViolation
 }

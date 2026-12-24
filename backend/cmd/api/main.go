@@ -20,11 +20,15 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
+	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
+	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
 // Set at build time with -ldflags "-X main.version=... -X main.commit=...".
@@ -80,6 +84,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
 
+	files, err := storage.New(cfg.Storage)
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.NewRouter(httpapi.Deps{
@@ -87,6 +96,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Info:           httpapi.BuildInfo{Version: version, Commit: commit},
 			Identity:       identity.NewService(pool),
 			Catalog:        catalog.NewService(pool),
+			Channels:       channel.NewService(pool),
+			Videos:         video.NewService(pool, files),
 			Limiter:        ratelimit.New(rdb),
 			SecureCookies:  cfg.Production(),
 			TrustedProxies: cfg.TrustedProxies,
@@ -121,9 +132,9 @@ func grantRole(ctx context.Context, cfg config.Config, email string, role identi
 	defer pool.Close()
 
 	user, err := identity.NewService(pool).GrantRole(ctx, email, role)
-	var validation *identity.ValidationError
-	if errors.As(err, &validation) {
-		return errors.New(validation.Fields["roles"])
+	var invalid *validation.Error
+	if errors.As(err, &invalid) {
+		return errors.New(invalid.Fields["roles"])
 	}
 	if err != nil {
 		return err

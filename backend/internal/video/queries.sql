@@ -1,0 +1,83 @@
+-- name: CreateVideo :one
+INSERT INTO videos (channel_id, category_id, title, description)
+SELECT c.id, sqlc.arg(category_id), sqlc.arg(title), sqlc.arg(description)
+FROM channels c
+WHERE c.owner_id = sqlc.arg(owner_id)
+RETURNING id;
+
+-- name: GetOwnVideo :one
+SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
+       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
+       COALESCE(CASE v.status
+           WHEN 'failed' THEN (SELECT j.last_error FROM transcode_jobs j WHERE j.video_id = v.id)
+           WHEN 'rejected' THEN (SELECT k.reason FROM content_checks k
+                                 WHERE k.video_id = v.id AND k.status = 'rejected'
+                                 ORDER BY k.created_at DESC LIMIT 1)
+       END, '')::text AS reason
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+WHERE v.id = $1 AND c.owner_id = $2;
+
+-- name: ListOwnVideos :many
+SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
+       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
+       COALESCE(CASE v.status
+           WHEN 'failed' THEN (SELECT j.last_error FROM transcode_jobs j WHERE j.video_id = v.id)
+           WHEN 'rejected' THEN (SELECT k.reason FROM content_checks k
+                                 WHERE k.video_id = v.id AND k.status = 'rejected'
+                                 ORDER BY k.created_at DESC LIMIT 1)
+       END, '')::text AS reason
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+WHERE c.owner_id = sqlc.arg(owner_id)
+  AND (sqlc.arg(status)::text = '' OR v.status = sqlc.arg(status))
+  AND (sqlc.narg(before_id)::uuid IS NULL
+       OR (v.created_at, v.id) < (sqlc.narg(before_time)::timestamptz, sqlc.narg(before_id)::uuid))
+ORDER BY v.created_at DESC, v.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: LockOwnVideo :one
+SELECT v.id, v.status, v.source_key, v.title, v.description, v.content_version
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+WHERE v.id = $1 AND c.owner_id = $2
+FOR UPDATE OF v;
+
+-- name: UpdateVideo :exec
+UPDATE videos
+SET title = $2, description = $3, category_id = $4, content_version = $5, status = $6
+WHERE id = $1;
+
+-- name: StartUpload :exec
+UPDATE videos SET source_key = $2, status = 'awaiting_upload' WHERE id = $1;
+
+-- name: MarkUploaded :exec
+UPDATE videos SET status = 'uploaded' WHERE id = $1;
+
+-- name: QueueTranscoding :exec
+INSERT INTO transcode_jobs (video_id) VALUES ($1)
+ON CONFLICT (video_id) DO UPDATE
+SET status = 'queued', attempts = 0, last_error = NULL, updated_at = now();
+
+-- name: DeleteVideo :exec
+DELETE FROM videos WHERE id = $1;
+
+-- name: ListTags :many
+SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+WHERE vt.video_id = $1
+ORDER BY t.name;
+
+-- name: ClearTags :exec
+DELETE FROM video_tags WHERE video_id = $1;
+
+-- name: CreateTags :exec
+INSERT INTO tags (name) SELECT unnest(sqlc.arg(names)::text[])
+ON CONFLICT (name) DO NOTHING;
+
+-- name: AddTags :exec
+INSERT INTO video_tags (video_id, tag_id)
+SELECT sqlc.arg(video_id), t.id FROM tags t WHERE t.name = ANY (sqlc.arg(names)::text[]);

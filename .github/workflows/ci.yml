@@ -32,7 +32,15 @@ jobs:
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      s3:
+        image: chrislusf/seaweedfs:latest
+        env:
+          AWS_ACCESS_KEY_ID: lumen
+          AWS_SECRET_ACCESS_KEY: lumen-dev-secret
+          S3_BUCKET: media
+        ports: ["8333:8333"]
     env:
+      TEST_S3_ENDPOINT: http://localhost:8333
       TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
       TEST_REDIS_URL: redis://localhost:6379/0
     steps:
@@ -128,6 +136,20 @@ jobs:
           curl -fsS -b jar "$auth/me"
           docker compose -f infra/compose.yaml exec -T api /api grant-role ci@example.com admin
           curl -fsS -b jar "$auth/admin/users"
+      - name: Upload a file through the web proxy
+        run: |
+          site=http://localhost:3000
+          call() { curl -fsS -b jar -H 'Content-Type: application/json' "$@"; }
+          sed -i 's/127\.0\.0\.1/localhost/' jar
+          call "$site/api/v1/channels" -d '{"handle":"ci-channel","title":"CI","description":""}'
+          id=$(call "$site/api/v1/studio/videos" \
+            -d '{"title":"CI","description":"","categoryId":1,"tags":[]}' | jq -er .id)
+          head -c 20000000 /dev/urandom > file.mp4
+          url=$(call "$site/api/v1/studio/videos/$id/upload" \
+            -d '{"contentType":"video/mp4","sizeBytes":20000000}' | jq -er .url)
+          curl -fsS -T file.mp4 -H 'Content-Type: video/mp4' "$url"
+          call -X POST "$site/api/v1/studio/videos/$id/upload/complete" | jq -e '.status == "uploaded"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$site/media/videos/$id/source")" = 403
       - name: PostgreSQL accepts queries
         run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
       - name: Migrations apply and roll back

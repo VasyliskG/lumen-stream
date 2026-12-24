@@ -40,3 +40,23 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/channel/queries.sql
+    gen:
+      go:
+        package: channeldb
+        out: internal/channel/channeldb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/video/queries.sql
+    gen:
+      go:
+        package: videodb
+        out: internal/video/videodb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true

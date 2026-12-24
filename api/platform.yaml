@@ -490,6 +490,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     get:
       operationId: listMyVideos
       tags:
@@ -549,7 +551,7 @@ paths:
       tags:
       - studio
       summary: Edit title, description, category and tags
-      description: Changing the title or description starts a new content check. Requires the `author` role.
+      description: Changing the title, description or tags starts a new content check. Requires the `author` role.
       parameters:
       - name: videoId
         in: path

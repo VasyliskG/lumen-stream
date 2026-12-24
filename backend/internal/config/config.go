@@ -2,11 +2,12 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 )
 
 // Config holds the API server settings.
@@ -24,6 +25,8 @@ type Config struct {
 	// TrustedProxies is the number of reverse proxies in front of the server.
 	// It tells which X-Forwarded-For entry holds the client address.
 	TrustedProxies int
+	// Storage is the object storage for media files.
+	Storage storage.Config
 }
 
 // Production reports whether the server runs for real users.
@@ -39,6 +42,14 @@ func Load() (Config, error) {
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		RedisURL:        os.Getenv("REDIS_URL"),
+		Storage: storage.Config{
+			Endpoint:  os.Getenv("S3_ENDPOINT"),
+			PublicURL: os.Getenv("S3_PUBLIC_URL"),
+			AccessKey: os.Getenv("S3_ACCESS_KEY"),
+			SecretKey: os.Getenv("S3_SECRET_KEY"),
+			Bucket:    getEnv("S3_BUCKET", "media"),
+			Region:    getEnv("S3_REGION", "us-east-1"),
+		},
 	}
 
 	if raw, ok := os.LookupEnv("API_SHUTDOWN_TIMEOUT_SECONDS"); ok {
@@ -57,11 +68,18 @@ func Load() (Config, error) {
 		cfg.TrustedProxies = n
 	}
 
-	if cfg.DatabaseURL == "" {
-		return Config{}, errors.New("DATABASE_URL is not set")
+	required := []struct{ name, value string }{
+		{"DATABASE_URL", cfg.DatabaseURL},
+		{"REDIS_URL", cfg.RedisURL},
+		{"S3_ENDPOINT", cfg.Storage.Endpoint},
+		{"S3_PUBLIC_URL", cfg.Storage.PublicURL},
+		{"S3_ACCESS_KEY", cfg.Storage.AccessKey},
+		{"S3_SECRET_KEY", cfg.Storage.SecretKey},
 	}
-	if cfg.RedisURL == "" {
-		return Config{}, errors.New("REDIS_URL is not set")
+	for _, r := range required {
+		if r.value == "" {
+			return Config{}, fmt.Errorf("%s is not set", r.name)
+		}
 	}
 
 	switch cfg.Env {

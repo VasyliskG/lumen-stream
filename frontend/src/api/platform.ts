@@ -311,7 +311,7 @@ export interface paths {
     get: operations['getMyVideo'];
     /**
      * Edit title, description, category and tags
-     * @description Changing the title or description starts a new content check. Requires the `author` role.
+     * @description Changing the title, description or tags starts a new content check. Requires the `author` role.
      */
     put: operations['updateVideo'];
     post?: never;
@@ -1825,6 +1825,7 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       403: components['responses']['Forbidden'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   getMyVideo: {

@@ -90,6 +90,10 @@ The API server reads its settings from environment variables:
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string |
 | `REDIS_URL` | required | Redis connection string |
+| `S3_ENDPOINT` | required | object storage address for the servers |
+| `S3_PUBLIC_URL` | required | address of the site in the browser; upload links are signed for it |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
+| `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
 
 `make api` fills in the connection strings for the local Docker services.
@@ -123,6 +127,10 @@ make down              # stop (data volumes are kept)
 | S3 (SeaweedFS) | http://localhost:8333 | bucket `media`, keys from `.env` |
 
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
+
+### Media files
+
+Files live only in the object storage. The browser uploads a video straight to the bucket with a signed URL that fixes the file type and the exact size (up to 500 MB). The web server passes `/media/` on to the storage, so the bucket works on the same address as the site and stays closed without a signature.
 
 ## License
 

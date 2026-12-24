@@ -1,0 +1,44 @@
+// Package outbox stores events in the same transaction as the data they
+// describe. The worker delivers them to Redis Streams later, so an event is
+// never lost and never appears for a change that was rolled back.
+package outbox
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// Topic names an event.
+type Topic string
+
+// The events of the video module.
+const (
+	// VideoUploaded asks to transcode the source file.
+	VideoUploaded Topic = "video.uploaded"
+	// VideoTextChanged asks to check the texts of the video again.
+	VideoTextChanged Topic = "video.text_changed"
+	// VideoDeleted asks to delete the files of the video.
+	VideoDeleted Topic = "video.deleted"
+)
+
+// VideoEvent is the payload of the video events.
+type VideoEvent struct {
+	VideoID        uuid.UUID `json:"videoId"`
+	ContentVersion int32     `json:"contentVersion"`
+}
+
+// Add stores an event in the transaction.
+func Add(ctx context.Context, tx pgx.Tx, topic Topic, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("encode event %s: %w", topic, err)
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO outbox_events (topic, payload) VALUES ($1, $2)", string(topic), body); err != nil {
+		return fmt.Errorf("store event %s: %w", topic, err)
+	}
+	return nil
+}

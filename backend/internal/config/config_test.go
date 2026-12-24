@@ -9,6 +9,10 @@ func setRequired(t *testing.T) {
 	t.Helper()
 	t.Setenv("DATABASE_URL", "postgres://localhost/lumen")
 	t.Setenv("REDIS_URL", "redis://localhost:6379/0")
+	t.Setenv("S3_ENDPOINT", "http://localhost:8333")
+	t.Setenv("S3_PUBLIC_URL", "http://localhost:5173")
+	t.Setenv("S3_ACCESS_KEY", "key")
+	t.Setenv("S3_SECRET_KEY", "secret")
 }
 
 func TestLoadDefaults(t *testing.T) {
@@ -55,6 +59,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		"negative proxies":  {"API_TRUSTED_PROXIES": "-1"},
 		"no database":       {"DATABASE_URL": ""},
 		"no redis":          {"REDIS_URL": ""},
+		"no storage":        {"S3_ENDPOINT": ""},
 	}
 	for name, env := range tests {
 		t.Run(name, func(t *testing.T) {

@@ -17,6 +17,23 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
+    # Media bucket. The browser uses URLs signed by the API; the signature covers
+    # the Host header, so it must reach the storage unchanged.
+    location /media/ {
+        limit_except GET PUT {
+            deny all;
+        }
+        client_max_body_size 500m;
+        proxy_pass ${S3_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_set_header Host $http_host;
+        proxy_set_header Cookie "";
+        # Uploaded files must never run as pages of this site.
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Content-Type-Options nosniff always;
+    }
+
     # Single-page app: unknown paths fall back to index.html.
     location / {
         try_files $uri /index.html;
