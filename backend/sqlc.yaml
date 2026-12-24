@@ -60,3 +60,23 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/social/queries.sql
+    gen:
+      go:
+        package: socialdb
+        out: internal/social/socialdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/comment/queries.sql
+    gen:
+      go:
+        package: commentdb
+        out: internal/comment/commentdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true

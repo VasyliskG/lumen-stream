@@ -7,6 +7,7 @@ import { WelcomePage } from './auth/WelcomePage.tsx';
 import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
+import { SubscriptionsPage } from './social/SubscriptionsPage.tsx';
 import { ChannelPage } from './studio/ChannelPage.tsx';
 import { EditVideoPage } from './studio/EditVideoPage.tsx';
 import { NewVideoPage } from './studio/NewVideoPage.tsx';
@@ -28,6 +29,11 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'register', loader: requireGuest(queryClient), element: <RegisterPage /> },
             { path: 'welcome', loader: requireUser(queryClient), element: <WelcomePage /> },
             { path: 'channels/:channelId', element: <ChannelVideosPage /> },
+            {
+              path: 'subscriptions',
+              loader: requireUser(queryClient),
+              element: <SubscriptionsPage />,
+            },
             { path: 'videos/:videoId', element: <WatchPage /> },
             { path: 'studio', loader: requireChannel(queryClient), element: <StudioPage /> },
             { path: 'studio/new', loader: requireChannel(queryClient), element: <NewVideoPage /> },

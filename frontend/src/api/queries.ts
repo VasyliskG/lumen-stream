@@ -89,6 +89,34 @@ export const videoQuery = (videoId: string) =>
     queryFn: () => unwrap(api.GET('/videos/{videoId}', { params: { path: { videoId } } })),
   });
 
+export const subscriptionsQuery = infiniteQueryOptions({
+  queryKey: ['subscriptions'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/subscriptions', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
+export const commentsQuery = (videoId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['video', videoId, 'comments'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/videos/{videoId}/comments', {
+          params: {
+            path: { videoId },
+            query: { cursor: pageParam ?? undefined, limit: 20 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+  });
+
 /** Everything the author sees in the studio. */
 export const studioKey = ['studio'];
 

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { ApiError } from '../api/client.ts';
 import { channelQuery, channelVideosQuery, meQuery } from '../api/queries.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { count } from '../ui/format.ts';
 import { VideoGrid } from './VideoGrid.tsx';
@@ -23,7 +24,10 @@ export function ChannelVideosPage() {
       </div>
       {channel && (
         <>
-          <h1>{channel.title}</h1>
+          <div className="channel-head">
+            <h1>{channel.title}</h1>
+            <SubscribeButton channelId={channel.id} />
+          </div>
           <p className="channel-facts">
             <span>@{channel.handle}</span>
             <span>

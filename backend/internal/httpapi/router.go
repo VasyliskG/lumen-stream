@@ -8,8 +8,10 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
+	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -27,6 +29,8 @@ type Deps struct {
 	Catalog  *catalog.Service
 	Channels *channel.Service
 	Videos   *video.Service
+	Social   *social.Service
+	Comments *comment.Service
 	Limiter  *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
@@ -62,11 +66,20 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("POST /api/v1/channels", s.signedIn(s.createChannel))
 	mux.HandleFunc("GET /api/v1/channels/{channelId}", s.maybeSignedIn(s.getChannel))
 	mux.HandleFunc("PUT /api/v1/channels/{channelId}", s.withRole(s.updateChannel, identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/channels/{channelId}/subscription", s.signedIn(s.subscribe))
+	mux.HandleFunc("DELETE /api/v1/channels/{channelId}/subscription", s.signedIn(s.unsubscribe))
+	mux.HandleFunc("GET /api/v1/subscriptions", s.signedIn(s.listSubscriptions))
 
 	mux.HandleFunc("GET /api/v1/videos", s.searchVideos)
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/hls/{playlist}", s.maybeSignedIn(s.getPlaylist))
+	mux.HandleFunc("PUT /api/v1/videos/{videoId}/like", s.signedIn(s.likeVideo))
+	mux.HandleFunc("DELETE /api/v1/videos/{videoId}/like", s.signedIn(s.unlikeVideo))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments", s.maybeSignedIn(s.listComments))
+	mux.HandleFunc("POST /api/v1/videos/{videoId}/comments", s.signedIn(s.addComment))
+	mux.HandleFunc("PUT /api/v1/comments/{commentId}", s.signedIn(s.updateComment))
+	mux.HandleFunc("DELETE /api/v1/comments/{commentId}", s.signedIn(s.deleteComment))
 
 	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.createVideo, identity.RoleAuthor))
 	mux.HandleFunc("GET /api/v1/studio/videos", s.withRole(s.listMyVideos, identity.RoleAuthor))

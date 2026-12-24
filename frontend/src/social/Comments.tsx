@@ -1,0 +1,256 @@
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api, ApiError, unwrap, type Comment, type CommentInput } from '../api/client.ts';
+import { commentsQuery } from '../api/queries.ts';
+import { errorMessage } from '../ui/errorMessage.ts';
+import { TextAreaField } from '../ui/Field.tsx';
+import { formatDate } from '../ui/format.ts';
+import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
+import { characters, onlyErrors } from '../ui/validate.ts';
+import { useSignInRedirect } from './signIn.ts';
+
+const maxCommentLength = 2000;
+
+export function Comments({ videoId }: { videoId: string }) {
+  const { user, goToSignIn, recover401 } = useSignInRedirect();
+  const queryClient = useQueryClient();
+  const list = useInfiniteQuery(commentsQuery(videoId));
+  const [formKey, setFormKey] = useState(0);
+  const key = commentsQuery(videoId).queryKey;
+
+  const comments: Comment[] = [];
+  const seen = new Set<string>();
+  for (const page of list.data?.pages ?? []) {
+    for (const item of page.items) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        comments.push(item);
+      }
+    }
+  }
+
+  async function add(body: CommentInput): Promise<FormFailure<CommentInput> | undefined> {
+    try {
+      const created = await unwrap(
+        api.POST('/videos/{videoId}/comments', { params: { path: { videoId } }, body }),
+      );
+      queryClient.setQueryData(key, (old) => {
+        const first = old?.pages[0];
+        if (!old || !first) {
+          return { pages: [{ items: [created], nextCursor: null }], pageParams: [null] };
+        }
+        return {
+          ...old,
+          pages: [
+            { ...first, items: [created, ...first.items.filter((c) => c.id !== created.id)] },
+            ...old.pages.slice(1),
+          ],
+        };
+      });
+      setFormKey((n) => n + 1);
+      return undefined;
+    } catch (error) {
+      if (recover401(error)) return undefined;
+      return commentFailure(error);
+    }
+  }
+
+  return (
+    <section className="comments" aria-labelledby="comments-heading">
+      <h2 id="comments-heading">Коментарі</h2>
+      {user ? (
+        <Form<CommentInput>
+          key={formKey}
+          submitLabel="Коментувати"
+          read={readComment}
+          validate={validateComment}
+          onSubmit={add}
+        >
+          {(errors) => (
+            <TextAreaField label="Ваш коментар" name="body" rows={3} error={errors.body} />
+          )}
+        </Form>
+      ) : (
+        <p>
+          <button type="button" className="button" onClick={goToSignIn}>
+            Написати коментар
+          </button>
+        </p>
+      )}
+
+      {list.isPending && <p role="status">Завантажуємо коментарі…</p>}
+      <div role="alert">
+        {list.error && <p className="form-error">{errorMessage(list.error)}</p>}
+      </div>
+      {list.data && comments.length === 0 && <p className="comment-empty">Коментарів ще немає.</p>}
+
+      <ul className="comment-list">
+        {comments.map((comment) => (
+          <CommentItem
+            key={comment.id}
+            videoId={videoId}
+            comment={comment}
+            isOwn={user?.id === comment.author.id}
+          />
+        ))}
+      </ul>
+
+      {list.hasNextPage && (
+        <button
+          type="button"
+          className="button"
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          Показати ще
+        </button>
+      )}
+    </section>
+  );
+}
+
+function CommentItem({
+  videoId,
+  comment,
+  isOwn,
+}: {
+  videoId: string;
+  comment: Comment;
+  isOwn: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const { recover401 } = useSignInRedirect();
+  const [editing, setEditing] = useState(false);
+  const key = commentsQuery(videoId).queryKey;
+
+  async function save(body: CommentInput): Promise<FormFailure<CommentInput> | undefined> {
+    try {
+      const updated = await unwrap(
+        api.PUT('/comments/{commentId}', { params: { path: { commentId: comment.id } }, body }),
+      );
+      queryClient.setQueryData(key, (old) =>
+        old
+          ? {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                items: page.items.map((item) => (item.id === updated.id ? updated : item)),
+              })),
+            }
+          : old,
+      );
+      setEditing(false);
+      return undefined;
+    } catch (error) {
+      if (recover401(error)) return undefined;
+      return commentFailure(error);
+    }
+  }
+
+  const remove = useMutation({
+    mutationFn: () =>
+      unwrap(api.DELETE('/comments/{commentId}', { params: { path: { commentId: comment.id } } })),
+    onSuccess: () => {
+      queryClient.setQueryData(key, (old) =>
+        old
+          ? {
+              ...old,
+              pages: old.pages.map((page) => ({
+                ...page,
+                items: page.items.filter((item) => item.id !== comment.id),
+              })),
+            }
+          : old,
+      );
+    },
+    onError: (error) => {
+      recover401(error);
+    },
+  });
+
+  const removeError =
+    remove.error && !(remove.error instanceof ApiError && remove.error.status === 401)
+      ? remove.error
+      : null;
+
+  return (
+    <li className="comment">
+      <div className="comment-head">
+        <span className="comment-author">{comment.author.displayName}</span>
+        <span className="comment-date">{formatDate(comment.createdAt)}</span>
+        {comment.status !== 'published' && (
+          <span className={`status status-${comment.status}`}>
+            {comment.status === 'rejected' ? 'Відхилено' : 'На перевірці'}
+          </span>
+        )}
+      </div>
+
+      {editing ? (
+        <Form<CommentInput>
+          submitLabel="Зберегти"
+          read={readComment}
+          validate={validateComment}
+          onSubmit={save}
+          actions={
+            <button type="button" className="link-button" onClick={() => setEditing(false)}>
+              Скасувати
+            </button>
+          }
+        >
+          {(errors) => (
+            <TextAreaField
+              label="Редагувати коментар"
+              name="body"
+              rows={3}
+              defaultValue={comment.body}
+              error={errors.body}
+            />
+          )}
+        </Form>
+      ) : (
+        <>
+          <p className="comment-body">{comment.body}</p>
+          {isOwn && (
+            <div className="comment-actions">
+              <button type="button" className="link-button" onClick={() => setEditing(true)}>
+                Редагувати
+              </button>
+              <button
+                type="button"
+                className="link-button danger"
+                disabled={remove.isPending}
+                onClick={() => remove.mutate()}
+              >
+                Видалити
+              </button>
+            </div>
+          )}
+          <div role="alert">
+            {removeError && <p className="form-error">{errorMessage(removeError)}</p>}
+          </div>
+        </>
+      )}
+    </li>
+  );
+}
+
+function readComment(data: FormData): CommentInput {
+  return { body: String(data.get('body') ?? '').trim() };
+}
+
+function validateComment({ body }: CommentInput): FieldErrors<CommentInput> {
+  return onlyErrors({
+    body: !body
+      ? 'Напишіть коментар'
+      : characters(body) > maxCommentLength
+        ? `Коментар має бути не довший за ${maxCommentLength} символів`
+        : undefined,
+  });
+}
+
+function commentFailure(error: unknown): FormFailure<CommentInput> {
+  if (error instanceof ApiError && error.status === 400 && error.fields.body) {
+    return { fields: { body: 'Цей коментар не підходить, перевірте довжину тексту' } };
+  }
+  return { message: errorMessage(error) };
+}
