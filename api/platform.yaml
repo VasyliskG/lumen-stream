@@ -388,6 +388,7 @@ paths:
       tags:
       - catalog
       summary: Video page
+      description: The owner and moderators also see videos that are not published yet.
       security:
       - {}
       - session: []
@@ -407,38 +408,15 @@ paths:
                 $ref: '#/components/schemas/Video'
         '404':
           $ref: '#/components/responses/NotFound'
-  /videos/{videoId}/playback:
-    get:
-      operationId: getPlayback
-      tags:
-      - catalog
-      summary: Get the HLS manifest address
-      description: Published videos are open to everyone; the owner and moderators can also play unpublished ones.
-      security:
-      - {}
-      - session: []
-      parameters:
-      - name: videoId
-        in: path
-        required: true
-        schema:
-          type: string
-          format: uuid
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Playback'
-        '404':
-          $ref: '#/components/responses/NotFound'
   /videos/{videoId}/hls/{playlist}:
     get:
       operationId: getHlsPlaylist
       tags:
       - catalog
       summary: HLS playlist with signed segment URLs
+      description: The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone;
+        the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is
+        requested again.
       security:
       - {}
       - session: []
@@ -1988,33 +1966,62 @@ components:
       - viewCount
       - publishedAt
     Video:
-      allOf:
-      - $ref: '#/components/schemas/VideoCard'
-      - type: object
-        properties:
-          description:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          description: Always `published`, except for the owner and moderators
+          $ref: '#/components/schemas/VideoStatus'
+        channel:
+          $ref: '#/components/schemas/ChannelRef'
+        category:
+          $ref: '#/components/schemas/Category'
+        tags:
+          type: array
+          items:
             type: string
-          category:
-            $ref: '#/components/schemas/Category'
-          tags:
-            type: array
-            items:
-              type: string
-          likeCount:
-            type: integer
-          isLiked:
-            type: boolean
-          resumeAtMs:
-            type:
-            - integer
-            - 'null'
-        required:
-        - description
-        - category
-        - tags
-        - likeCount
-        - isLiked
-        - resumeAtMs
+        thumbnailUrl:
+          type:
+          - string
+          - 'null'
+        durationMs:
+          type: integer
+        viewCount:
+          type: integer
+        likeCount:
+          type: integer
+        isLiked:
+          type: boolean
+        resumeAtMs:
+          type:
+          - integer
+          - 'null'
+        publishedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - id
+      - title
+      - description
+      - status
+      - channel
+      - category
+      - tags
+      - thumbnailUrl
+      - durationMs
+      - viewCount
+      - likeCount
+      - isLiked
+      - resumeAtMs
+      - publishedAt
     VideoInput:
       type: object
       properties:
@@ -2125,18 +2132,6 @@ components:
           format: date-time
       required:
       - url
-      - expiresAt
-    Playback:
-      type: object
-      properties:
-        manifestUrl:
-          type: string
-          description: HLS master playlist; its segments use short-lived signed URLs
-        expiresAt:
-          type: string
-          format: date-time
-      required:
-      - manifestUrl
       - expiresAt
     WatchEventInput:
       type: object

@@ -226,28 +226,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Video page */
-    get: operations['getVideo'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/videos/{videoId}/playback': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
     /**
-     * Get the HLS manifest address
-     * @description Published videos are open to everyone; the owner and moderators can also play unpublished ones.
+     * Video page
+     * @description The owner and moderators also see videos that are not published yet.
      */
-    get: operations['getPlayback'];
+    get: operations['getVideo'];
     put?: never;
     post?: never;
     delete?: never;
@@ -263,7 +246,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** HLS playlist with signed segment URLs */
+    /**
+     * HLS playlist with signed segment URLs
+     * @description The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone; the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is requested again.
+     */
     get: operations['getHlsPlaylist'];
     put?: never;
     post?: never;
@@ -1003,13 +989,24 @@ export interface components {
       /** Format: date-time */
       publishedAt: string;
     };
-    Video: components['schemas']['VideoCard'] & {
+    Video: {
+      /** Format: uuid */
+      id: string;
+      title: string;
       description: string;
+      /** @description Always `published`, except for the owner and moderators */
+      status: components['schemas']['VideoStatus'];
+      channel: components['schemas']['ChannelRef'];
       category: components['schemas']['Category'];
       tags: string[];
+      thumbnailUrl: string | null;
+      durationMs: number;
+      viewCount: number;
       likeCount: number;
       isLiked: boolean;
       resumeAtMs: number | null;
+      /** Format: date-time */
+      publishedAt: string | null;
     };
     VideoInput: {
       title: string;
@@ -1047,12 +1044,6 @@ export interface components {
        * @description Signed S3 URL for a single PUT request
        */
       url: string;
-      /** Format: date-time */
-      expiresAt: string;
-    };
-    Playback: {
-      /** @description HLS master playlist; its segments use short-lived signed URLs */
-      manifestUrl: string;
       /** Format: date-time */
       expiresAt: string;
     };
@@ -1719,29 +1710,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Video'];
-        };
-      };
-      404: components['responses']['NotFound'];
-    };
-  };
-  getPlayback: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        videoId: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description OK */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Playback'];
         };
       };
       404: components['responses']['NotFound'];

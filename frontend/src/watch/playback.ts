@@ -1,0 +1,126 @@
+import type Hls from 'hls.js/light';
+
+type Quality = { index: number; label: string };
+
+export type PlaybackState = {
+  /** Best first. Empty when the browser plays HLS by itself and hides them. */
+  qualities: Quality[];
+  /** The quality on the screen now, or -1. */
+  current: number;
+  failed: boolean;
+};
+
+export const initialState: PlaybackState = { qualities: [], current: -1, failed: false };
+
+/** Lets the player choose by the speed of the connection. */
+export const automatic = -1;
+
+export type Playback = {
+  setQuality: (index: number) => void;
+  /** Frees the element and returns the position in seconds. */
+  stop: () => number;
+};
+
+/** Enough to survive a short outage, but not to repeat a broken video forever. */
+const maxRecoveries = 2;
+
+/**
+ * Plays an HLS video in the element. The links in a playlist expire, so after a
+ * failed request the playlist is loaded again and playback goes on.
+ */
+export function play(
+  element: HTMLVideoElement,
+  source: string,
+  startSeconds: number,
+  onChange: (state: PlaybackState) => void,
+): Playback {
+  let player: Hls | undefined;
+  let state = initialState;
+  let stopped = false;
+  let recoveries = 0;
+  let quality = automatic;
+
+  function update(change: Partial<PlaybackState>) {
+    if (stopped) return;
+    state = { ...state, ...change };
+    onChange(state);
+  }
+  const fail = () => update({ ...initialState, failed: true });
+
+  async function start() {
+    // The library is large and only the video page needs it.
+    const { default: Hls } = await import('hls.js/light');
+    if (stopped) return;
+    if (!Hls.isSupported()) {
+      element.onerror = fail;
+      element.src = source; // Safari on older iPhones
+      element.currentTime = startSeconds;
+      return;
+    }
+
+    const hls = new Hls({
+      startPosition: startSeconds || -1,
+      // By default the player waits up to a minute before it reports a problem.
+      fragLoadPolicy: {
+        default: {
+          maxTimeToFirstByteMs: 10_000,
+          maxLoadTimeMs: 60_000,
+          timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+          errorRetry: { maxNumRetry: 3, retryDelayMs: 500, maxRetryDelayMs: 2000 },
+        },
+      },
+    });
+    player = hls;
+
+    /** Loads the playlist with new links and goes on from the same moment. */
+    function reload() {
+      const position = element.currentTime || startSeconds;
+      const wasPlaying = !element.paused;
+      hls.once(Hls.Events.MANIFEST_PARSED, () => {
+        // The browser pauses the element when its source changes.
+        if (wasPlaying) element.play().catch(() => undefined);
+      });
+      hls.loadSource(source);
+      hls.startLoad(position);
+    }
+
+    hls.on(Hls.Events.MANIFEST_PARSED, (_event, { levels }) => {
+      if (quality !== automatic) hls.nextLevel = quality;
+      update({ qualities: levels.map((level, index) => ({ index, label: level.name })).reverse() });
+    });
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, { level }) => update({ current: level }));
+    hls.on(Hls.Events.FRAG_BUFFERED, () => {
+      recoveries = 0;
+    });
+    hls.on(Hls.Events.ERROR, (_event, { fatal, type, details, response }) => {
+      const expired = details === Hls.ErrorDetails.FRAG_LOAD_ERROR && response?.code === 403;
+      if (!fatal && !expired) return;
+      recoveries += 1;
+      if (recoveries > maxRecoveries) {
+        hls.stopLoad();
+        fail();
+      } else if (type === Hls.ErrorTypes.MEDIA_ERROR) {
+        hls.recoverMediaError();
+      } else {
+        reload();
+      }
+    });
+    hls.loadSource(source);
+    hls.attachMedia(element);
+  }
+  start().catch(fail);
+
+  return {
+    setQuality(index) {
+      quality = index;
+      if (player) player.nextLevel = index;
+    },
+    stop() {
+      const position = element.currentTime || startSeconds;
+      stopped = true;
+      player?.destroy();
+      element.onerror = null;
+      return position;
+    },
+  };
+}

@@ -161,6 +161,12 @@ jobs:
           done
           jq -e '.status == "moderation" and .durationMs == 10000' <<<"$video"
           curl -fsS -o /dev/null "$(jq -er .thumbnailUrl <<<"$video")"
+          hls="$site/api/v1/videos/$id/hls"
+          grep -q '^360.m3u8$' <<<"$(call "$hls/master.m3u8")"
+          segment=$(grep -m 1 '^http' <<<"$(call "$hls/360.m3u8")")
+          curl -fsS -o /tmp/segment.ts "$segment"
+          test "$(head -c 1 /tmp/segment.ts)" = G # MPEG-TS starts with 0x47
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$hls/360.m3u8")" = 404 # not published
       - name: Worker log
         if: always()
         run: docker compose -f infra/compose.yaml logs worker

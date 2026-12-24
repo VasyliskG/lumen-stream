@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -99,6 +100,29 @@ func (s *Storage) Download(ctx context.Context, key, path string) error {
 		return fmt.Errorf("download %s: %w", key, err)
 	}
 	return nil
+}
+
+// maxReadSize bounds the objects that Read keeps in memory.
+const maxReadSize = 1 << 20
+
+// Read returns the content of a small object.
+func (s *Storage) Read(ctx context.Context, key string) ([]byte, error) {
+	object, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", key, err)
+	}
+	defer func() { _ = object.Close() }()
+	content, err := io.ReadAll(io.LimitReader(object, maxReadSize+1))
+	if minio.ToErrorResponse(err).StatusCode == http.StatusNotFound {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", key, err)
+	}
+	if len(content) > maxReadSize {
+		return nil, fmt.Errorf("read %s: the object is too large", key)
+	}
+	return content, nil
 }
 
 // Upload stores a local file.

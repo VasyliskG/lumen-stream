@@ -1,0 +1,182 @@
+package video
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/video/videodb"
+)
+
+// segmentTTL is how long the links in a playlist work. The player asks for a
+// new playlist when they expire, for example after a long pause.
+const segmentTTL = 2 * time.Hour
+
+// audioKbps is added to the picture bitrate in the master playlist.
+const audioKbps = 128
+
+// Viewer is who asks for a video. The zero value is a guest.
+type Viewer struct {
+	ID          *uuid.UUID
+	IsModerator bool
+}
+
+// Channel is the author of a video as viewers see it.
+type Channel struct {
+	ID     uuid.UUID
+	Handle string
+	Title  string
+}
+
+// Category is the topic of a video.
+type Category struct {
+	ID   int16
+	Slug string
+	Name string
+}
+
+// Page is everything the page of a video shows.
+type Page struct {
+	ID           uuid.UUID
+	Title        string
+	Description  string
+	Status       Status
+	Channel      Channel
+	Category     Category
+	Tags         []string
+	ThumbnailURL *string
+	DurationMs   int32
+	ViewCount    int64
+	LikeCount    int64
+	IsLiked      bool
+	ResumeAtMs   *int32
+	PublishedAt  *time.Time
+}
+
+// Watch returns a video that the viewer may see, or ErrNotFound. A hidden video
+// looks the same as a missing one.
+func (s *Service) Watch(ctx context.Context, viewer Viewer, id uuid.UUID) (Page, error) {
+	r, err := s.watchable(ctx, viewer, id)
+	if err != nil {
+		return Page{}, err
+	}
+	p := Page{
+		ID: r.ID, Title: r.Title, Description: r.Description, Status: Status(r.Status),
+		Channel:  Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
+		Category: Category{ID: r.CategoryID, Slug: r.CategorySlug, Name: r.CategoryName},
+		Tags:     r.Tags, ViewCount: r.ViewCount, LikeCount: r.LikeCount, IsLiked: r.IsLiked,
+		PublishedAt: r.PublishedAt,
+	}
+	if r.ResumeAtMs > 0 {
+		p.ResumeAtMs = &r.ResumeAtMs
+	}
+	if r.DurationMs != nil {
+		p.DurationMs = *r.DurationMs
+	}
+	if r.ThumbnailKey != nil {
+		url, err := s.files.DownloadURL(ctx, *r.ThumbnailKey, thumbnailTTL)
+		if err != nil {
+			return Page{}, err
+		}
+		p.ThumbnailURL = &url
+	}
+	return p, nil
+}
+
+func (s *Service) watchable(ctx context.Context, viewer Viewer, id uuid.UUID) (videodb.GetWatchableRow, error) {
+	row, err := s.q.GetWatchable(ctx, videodb.GetWatchableParams{
+		ID: id, ViewerID: viewer.ID, IsModerator: viewer.IsModerator,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, ErrNotFound
+	}
+	if err != nil {
+		return row, fmt.Errorf("get video: %w", err)
+	}
+	return row, nil
+}
+
+// MasterPlaylist lists the qualities of a video, best first. The addresses are
+// relative, so the playlists of the qualities are served by the same handler.
+func (s *Service) MasterPlaylist(ctx context.Context, viewer Viewer, id uuid.UUID) (string, error) {
+	renditions, err := s.renditions(ctx, viewer, id)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n")
+	for _, r := range renditions {
+		// The bitrate is a limit for a two-second window, so the peak is close to it.
+		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,NAME=\"%dp\"\n%d.m3u8\n",
+			(r.BitrateKbps+audioKbps)*1000, r.Height, r.Height)
+	}
+	return b.String(), nil
+}
+
+// Playlist returns the segments of one quality with signed links.
+func (s *Service) Playlist(ctx context.Context, viewer Viewer, id uuid.UUID, quality int16) (string, error) {
+	renditions, err := s.renditions(ctx, viewer, id)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range renditions {
+		if r.Height == quality {
+			return s.signPlaylist(ctx, r.PlaylistKey)
+		}
+	}
+	return "", ErrNotFound
+}
+
+func (s *Service) renditions(ctx context.Context, viewer Viewer, id uuid.UUID) ([]videodb.ListRenditionsRow, error) {
+	if _, err := s.watchable(ctx, viewer, id); err != nil {
+		return nil, err
+	}
+	renditions, err := s.q.ListRenditions(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("list renditions: %w", err)
+	}
+	if len(renditions) == 0 {
+		return nil, ErrNotFound
+	}
+	return renditions, nil
+}
+
+// signPlaylist replaces the file names in a stored playlist with signed links.
+func (s *Service) signPlaylist(ctx context.Context, key string) (string, error) {
+	stored, err := s.files.Read(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	folder := key[:strings.LastIndex(key, "/")+1]
+	lines := strings.Split(string(stored), "\n")
+	for i, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if lines[i], err = s.files.DownloadURL(ctx, folder+line, segmentTTL); err != nil {
+			return "", err
+		}
+	}
+	return strings.Join(lines, "\n"), nil
+}
+
+// ParsePlaylistName reads names like "720.m3u8". The master playlist has the
+// quality 0.
+func ParsePlaylistName(name string) (quality int16, ok bool) {
+	base, found := strings.CutSuffix(name, ".m3u8")
+	if !found {
+		return 0, false
+	}
+	if base == "master" {
+		return 0, true
+	}
+	n, err := strconv.ParseInt(base, 10, 16)
+	return int16(n), err == nil && n > 0
+}

@@ -172,6 +172,82 @@ func (q *Queries) GetOwnVideo(ctx context.Context, arg GetOwnVideoParams) (GetOw
 	return i, err
 }
 
+const getWatchable = `-- name: GetWatchable :one
+SELECT v.id, v.title, v.description, v.status, v.thumbnail_key, v.duration_ms, v.view_count,
+       v.like_count, v.published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
+       k.id AS category_id, k.slug AS category_slug, k.name AS category_name,
+       ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
+       EXISTS (SELECT 1 FROM likes l
+               WHERE l.video_id = v.id AND l.user_id = $1) AS is_liked,
+       COALESCE((SELECT p.position_ms FROM watch_progress p
+                 WHERE p.video_id = v.id AND p.user_id = $1
+                   AND NOT p.is_finished), 0)::integer AS resume_at_ms
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+JOIN categories k ON k.id = v.category_id
+WHERE v.id = $2
+  AND (v.status = 'published'
+       OR (v.status IN ('moderation', 'review', 'rejected')
+           AND (c.owner_id = $1 OR $3::boolean)))
+`
+
+type GetWatchableParams struct {
+	ViewerID    *uuid.UUID
+	ID          uuid.UUID
+	IsModerator bool
+}
+
+type GetWatchableRow struct {
+	ID            uuid.UUID
+	Title         string
+	Description   string
+	Status        string
+	ThumbnailKey  *string
+	DurationMs    *int32
+	ViewCount     int64
+	LikeCount     int64
+	PublishedAt   *time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+	CategoryID    int16
+	CategorySlug  string
+	CategoryName  string
+	Tags          []string
+	IsLiked       bool
+	ResumeAtMs    int32
+}
+
+// Everyone sees published videos. Their author and moderators also see the ones
+// whose files are ready.
+func (q *Queries) GetWatchable(ctx context.Context, arg GetWatchableParams) (GetWatchableRow, error) {
+	row := q.db.QueryRow(ctx, getWatchable, arg.ViewerID, arg.ID, arg.IsModerator)
+	var i GetWatchableRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.ThumbnailKey,
+		&i.DurationMs,
+		&i.ViewCount,
+		&i.LikeCount,
+		&i.PublishedAt,
+		&i.ChannelID,
+		&i.ChannelHandle,
+		&i.ChannelTitle,
+		&i.CategoryID,
+		&i.CategorySlug,
+		&i.CategoryName,
+		&i.Tags,
+		&i.IsLiked,
+		&i.ResumeAtMs,
+	)
+	return i, err
+}
+
 const listOwnVideos = `-- name: ListOwnVideos :many
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
        v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
@@ -249,6 +325,38 @@ func (q *Queries) ListOwnVideos(ctx context.Context, arg ListOwnVideosParams) ([
 			&i.Tags,
 			&i.Reason,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRenditions = `-- name: ListRenditions :many
+SELECT height, bitrate_kbps, playlist_key FROM video_renditions
+WHERE video_id = $1
+ORDER BY height DESC
+`
+
+type ListRenditionsRow struct {
+	Height      int16
+	BitrateKbps int32
+	PlaylistKey string
+}
+
+func (q *Queries) ListRenditions(ctx context.Context, videoID uuid.UUID) ([]ListRenditionsRow, error) {
+	rows, err := q.db.Query(ctx, listRenditions, videoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRenditionsRow
+	for rows.Next() {
+		var i ListRenditionsRow
+		if err := rows.Scan(&i.Height, &i.BitrateKbps, &i.PlaylistKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

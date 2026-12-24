@@ -3,6 +3,18 @@ const locale = 'uk';
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
 const megabytes = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
 
+type Forms = { one: string; few: string; many: string };
+
+const plural = new Intl.PluralRules(locale);
+const integer = new Intl.NumberFormat(locale);
+
+/** "1 перегляд", "2 перегляди", "5 переглядів". */
+export function count(n: number, forms: Forms): string {
+  const form = plural.select(n);
+  const word = form === 'one' || form === 'few' ? forms[form] : forms.many;
+  return `${integer.format(n)} ${word}`;
+}
+
 export function formatDate(iso: string): string {
   return dateFormat.format(new Date(iso));
 }
