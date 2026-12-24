@@ -1,12 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { RouteObject } from 'react-router';
-import { requireChannel, requireGuest, requireUser } from './auth/guards.ts';
+import { requireChannel, requireGuest, requireModerator, requireUser } from './auth/guards.ts';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { RegisterPage } from './auth/RegisterPage.tsx';
 import { WelcomePage } from './auth/WelcomePage.tsx';
 import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
+import { ModerationPage } from './moderation/ModerationPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
 import { PlaylistPage } from './playlists/PlaylistPage.tsx';
 import { PlaylistsPage } from './playlists/PlaylistsPage.tsx';
@@ -49,6 +50,11 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               element: <EditVideoPage />,
             },
             { path: 'studio/channel', loader: requireUser(queryClient), element: <ChannelPage /> },
+            {
+              path: 'moderation',
+              loader: requireModerator(queryClient),
+              element: <ModerationPage />,
+            },
             { path: '*', element: <NotFoundPage /> },
           ],
         },

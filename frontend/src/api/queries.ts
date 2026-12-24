@@ -184,3 +184,32 @@ export const studioVideoQuery = (videoId: string) =>
     queryFn: () => unwrap(api.GET('/studio/videos/{videoId}', { params: { path: { videoId } } })),
     refetchInterval: ({ state }) => (inProgress(state.data) ? pollInterval : false),
   });
+
+/** Everything on the page of moderators. */
+export const moderationKey = ['moderation'];
+export const moderationQueueKey = [...moderationKey, 'queue'];
+
+/** Content that waits for a moderator. An empty category means any. */
+export const moderationQueueQuery = (category: string) =>
+  infiniteQueryOptions({
+    queryKey: [...moderationQueueKey, category],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/moderation/queue', {
+          params: {
+            query: { category: category || undefined, cursor: pageParam ?? undefined, limit: 20 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    // Moderators often come back from a video in another tab. Loading all pages
+    // again would replace the frames and spend the limit of the moderation service.
+    refetchOnWindowFocus: false,
+  });
+
+export const moderationStatsQuery = (days: 7 | 30) =>
+  queryOptions({
+    queryKey: [...moderationKey, 'stats', days],
+    queryFn: () => unwrap(api.GET('/moderation/stats', { params: { query: { days } } })),
+  });

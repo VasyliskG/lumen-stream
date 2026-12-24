@@ -42,7 +42,7 @@ func (c *Checker) HandleComment(ctx context.Context, payload json.RawMessage) er
 	if errors.Is(err, ErrContent) {
 		log.Error("the comment needs a moderator", "error", err)
 		reason := reasonCommentNotChecked
-		result = outcome{verdict: VerdictReview, reason: &reason}
+		result = outcome{verdict: VerdictReview, reason: &reason, categories: []string{}, escalated: true}
 	} else if err != nil {
 		return fmt.Errorf("check comment %s: %w", event.CommentID, err)
 	}
@@ -91,6 +91,7 @@ func (c *Checker) finishComment(ctx context.Context, event outbox.CommentEvent, 
 		if err := q.FinishCommentCheck(ctx, moderationdb.FinishCommentCheckParams{
 			CommentID: event.CommentID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
+			Categories: result.categories, IsEscalated: result.escalated,
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}

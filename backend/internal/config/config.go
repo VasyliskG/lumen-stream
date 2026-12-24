@@ -30,7 +30,7 @@ type Config struct {
 	// Storage is the object storage for media files.
 	Storage storage.Config
 	// ModerationURL is the address of the moderation service. Without it videos
-	// wait and are not published.
+	// wait and are not published, and moderators have no queue.
 	ModerationURL string
 	// ModerationAPIKey is the key of the platform in the moderation service.
 	ModerationAPIKey string

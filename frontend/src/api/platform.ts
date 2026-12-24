@@ -682,7 +682,7 @@ export interface paths {
     };
     /**
      * Content waiting for a moderator
-     * @description Requires the `moderator` role.
+     * @description The oldest first, only current versions of the content. Requires the `moderator` or `admin` role.
      */
     get: operations['listQueue'];
     put?: never;
@@ -704,9 +704,29 @@ export interface paths {
     put?: never;
     /**
      * Publish or reject content
-     * @description The decision and its reason go to the audit log, the author is notified. Requires the `moderator` role.
+     * @description The decision and its reason go to the audit log, the author is notified. After 502 the same request can be repeated. 409 means that this decision is not applied, because the content has changed or another decision is already made. Requires the `moderator` or `admin` role.
      */
     post: operations['decide'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/moderation/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Results of moderation
+     * @description Checks are counted by the time of the check and decisions by the time of the decision. Deleted content is not counted. Requires the `moderator` or `admin` role.
+     */
+    get: operations['getModerationStats'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1185,21 +1205,53 @@ export interface components {
       contentType: 'video' | 'comment';
       /** Format: uuid */
       contentId: string;
+      /**
+       * Format: uuid
+       * @description The video itself or the video of the comment
+       */
+      videoId: string;
       author: {
         /** Format: uuid */
         id: string;
         displayName: string;
       };
-      text: string;
+      /** @description The checked texts */
+      texts: {
+        /** @description `title`, `description`, `tags` or `comment` */
+        label: string;
+        text: string;
+      }[];
+      /** @description Signed links that work for one hour; empty if the frames were approved earlier */
       frameUrls: string[];
       findings: components['schemas']['Finding'][];
+      /** @description Why there was no automatic check */
+      note: string | null;
       /** Format: date-time */
       createdAt: string;
     };
     DecisionInput: {
       /** @enum {string} */
       outcome: 'allow' | 'reject';
-      reason: string;
+      /** @description Required for `reject`; the author of a video sees it */
+      reason?: string;
+    };
+    ModerationStats: {
+      days: number;
+      /** @description Allowed automatically */
+      allowed: number;
+      /** @description Rejected automatically */
+      rejected: number;
+      /** @description Passed to a moderator, with or without a decision */
+      escalated: number;
+      /** @description Moderators agreed with the suspicion and rejected the content */
+      confirmed: number;
+      /** @description Moderators published the content */
+      dismissed: number;
+      /** @description Checks with a finding of the category, the most frequent first */
+      categories: {
+        category: string;
+        checks: number;
+      }[];
     };
     AdminUser: components['schemas']['User'] & {
       isBlocked: boolean;
@@ -2635,6 +2687,32 @@ export interface operations {
       404: components['responses']['NotFound'];
       409: components['responses']['Conflict'];
       502: components['responses']['BadGateway'];
+    };
+  };
+  getModerationStats: {
+    parameters: {
+      query?: {
+        /** @description Length of the period that ends now */
+        days?: 7 | 30;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ModerationStats'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
     };
   };
   listUsers: {

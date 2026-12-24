@@ -11,6 +11,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -35,7 +36,9 @@ type Deps struct {
 	Comments  *comment.Service
 	History   *history.Service
 	Playlists *playlist.Service
-	Limiter   *ratelimit.Limiter
+	// Moderation is the queue of moderators.
+	Moderation *moderation.Queue
+	Limiter    *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
 	// TrustedProxies is the number of reverse proxies in front of the server.
@@ -104,6 +107,10 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/v1/studio/videos/{videoId}", s.withRole(s.deleteVideo, identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload", s.withRole(s.startUpload, identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload/complete", s.withRole(s.completeUpload, identity.RoleAuthor))
+
+	mux.HandleFunc("GET /api/v1/moderation/queue", s.withRole(s.listModerationQueue, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/moderation/queue/{checkId}/decision", s.withRole(s.decideModeration, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/moderation/stats", s.withRole(s.getModerationStats, identity.RoleModerator, identity.RoleAdmin))
 
 	mux.HandleFunc("GET /api/v1/admin/users", s.withRole(s.listUsers, identity.RoleAdmin))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{userId}", s.withRole(s.updateUser, identity.RoleAdmin))

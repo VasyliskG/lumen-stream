@@ -262,6 +262,41 @@ func TestVerdicts(t *testing.T) {
 	}
 }
 
+// The queue and the statistics read these fields without the service.
+func TestCheckKeepsCategories(t *testing.T) {
+	e := newEnv(t)
+	for _, tc := range []struct {
+		name       string
+		answer     answer
+		categories string
+		escalated  bool
+	}{
+		{"allow", answer{verdict: "allow"}, "", false},
+		{"review", answer{verdict: "review", findings: `[
+			{"itemPosition":3,"category":"unchecked","confidence":0},
+			{"itemPosition":4,"category":"unchecked","confidence":0},
+			{"itemPosition":0,"category":"max_links","confidence":1}]`}, "max_links unchecked", true},
+		{"decided by a moderator", answer{verdict: "review", decision: `{"outcome":"allow","reason":"a"}`}, "", true},
+		{"reject", answer{verdict: "reject", findings: `[{"itemPosition":0,"category":"stop_word","confidence":1}]`}, "stop_word", false},
+		{"refused by the service", answer{status: http.StatusBadRequest}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := e.processed()
+			e.check(id, 1, tc.answer)
+			var categories string
+			var escalated bool
+			if err := e.pool.QueryRow(e.ctx,
+				"SELECT array_to_string(categories, ' '), is_escalated FROM content_checks WHERE video_id = $1", id).
+				Scan(&categories, &escalated); err != nil {
+				t.Fatal(err)
+			}
+			if categories != tc.categories || escalated != tc.escalated {
+				t.Errorf("categories = %q, escalated = %t, want %q, %t", categories, escalated, tc.categories, tc.escalated)
+			}
+		})
+	}
+}
+
 func TestRequestHasTextsAndFrames(t *testing.T) {
 	e := newEnv(t)
 	id := e.processed()

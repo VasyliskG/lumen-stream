@@ -97,8 +97,8 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
-| `MODERATION_URL` | not set | worker only: address of the moderation service; without it new videos and comments wait and are not published |
-| `MODERATION_API_KEY` | required with `MODERATION_URL` | worker only: API key with the `check` scope |
+| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos and comments wait and are not published, and the moderator queue answers `502` |
+| `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review`; the worker alone needs only `check` |
 
 `make api` fills in the connection strings for the local Docker services.
 
@@ -154,7 +154,7 @@ How the verdict is made:
 
 A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and stores a decision, which overrides the verdict. Images are kept in the service's own bucket; the queue gives signed links that work for one hour.
 
-To let the platform use the service in Docker, create a client, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
+To let the platform use the service in Docker, create a client with `--scopes check,review`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
 
 A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to the list in `moderation/cmd/moderation/main.go`.
 
@@ -200,6 +200,8 @@ After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or
 Then the worker sends the title, description, tags and frames to the moderation service. The video becomes public, is rejected with a reason, or waits for a moderator. New texts are checked again, and the frames are sent only until they are approved once. While the service does not answer, the video stays hidden and the check is repeated every minute.
 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
+
+Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 

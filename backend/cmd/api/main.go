@@ -27,6 +27,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -93,6 +94,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 
+	var moderationClient *moderation.Client
+	if cfg.ModerationURL == "" {
+		logger.Warn("MODERATION_URL is not set: moderators cannot open the queue")
+	} else if moderationClient, err = moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey); err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.NewRouter(httpapi.Deps{
@@ -106,6 +114,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Comments:       comment.NewService(pool),
 			History:        history.NewService(pool, files),
 			Playlists:      playlist.NewService(pool, files),
+			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
 			Limiter:        ratelimit.New(rdb),
 			SecureCookies:  cfg.Production(),
 			TrustedProxies: cfg.TrustedProxies,

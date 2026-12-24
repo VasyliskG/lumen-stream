@@ -15,6 +15,8 @@ x-backend-environment: &backend-environment
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
   S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
   S3_BUCKET: media
+  MODERATION_URL: ${MODERATION_URL:-}
+  MODERATION_API_KEY: ${MODERATION_API_KEY:-}
 
 services:
   postgres:
@@ -93,8 +95,6 @@ services:
     restart: unless-stopped
     environment:
       <<: *backend-environment
-      MODERATION_URL: ${MODERATION_URL:-}
-      MODERATION_API_KEY: ${MODERATION_API_KEY:-}
     # The worker opens files from users, so it gets no extra rights.
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

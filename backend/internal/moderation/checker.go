@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -80,7 +81,7 @@ func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) erro
 	if errors.Is(err, ErrContent) {
 		log.Error("the video needs a moderator", "error", err)
 		reason := reasonNotChecked
-		result = outcome{verdict: VerdictReview, reason: &reason}
+		result = outcome{verdict: VerdictReview, reason: &reason, categories: []string{}, escalated: true}
 	} else if err != nil {
 		return fmt.Errorf("check video %s: %w", event.VideoID, err)
 	}
@@ -107,7 +108,8 @@ type outcome struct {
 	verdict    Verdict
 	checkID    *uuid.UUID
 	reason     *string
-	categories []string
+	categories []string // sorted, each one once
+	escalated  bool     // the service left the decision to a moderator
 }
 
 // begin stores a pending check and returns what to send.
@@ -169,10 +171,15 @@ func (c *Checker) send(
 	if err != nil {
 		return outcome{}, err
 	}
-	result := outcome{verdict: check.Verdict, checkID: &check.ID}
+	result := outcome{
+		verdict: check.Verdict, checkID: &check.ID,
+		categories: make([]string, 0, len(check.Findings)), escalated: check.Verdict == VerdictReview,
+	}
 	for _, f := range check.Findings {
 		result.categories = append(result.categories, f.Category)
 	}
+	slices.Sort(result.categories)
+	result.categories = slices.Compact(result.categories)
 	if check.Decision != nil {
 		result.verdict = check.Decision.Outcome
 	}
@@ -232,6 +239,7 @@ func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result ou
 		if err := q.FinishCheck(ctx, moderationdb.FinishCheckParams{
 			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
+			Categories: result.categories, IsEscalated: result.escalated,
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}
