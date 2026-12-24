@@ -124,7 +124,7 @@ func TestClientChecksTheLimitsFirst(t *testing.T) {
 }
 
 func TestNewClientRejectsBadAddress(t *testing.T) {
-	for _, address := range []string{"moderation:8081", "ftp://moderation", "http://", "http://a b"} {
+	for _, address := range []string{"moderation:8090", "ftp://moderation", "http://", "http://a b"} {
 		if _, err := NewClient(address, "k"); err == nil {
 			t.Errorf("%q is accepted", address)
 		}

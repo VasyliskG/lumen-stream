@@ -115,7 +115,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 ### Moderation service
 
-The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. So far it manages clients, API keys and thresholds; the checks follow.
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. So far it manages clients, API keys and thresholds; the checks follow. Until then leave `MODERATION_URL` of the worker unset.
 
 Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
 
