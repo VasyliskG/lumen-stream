@@ -47,6 +47,17 @@ func (c *Checker) Line(field, value string, minLength, maxLength int) {
 	}
 }
 
+// Text checks a text that may have several lines: its length in characters and
+// its content. PostgreSQL cannot store the zero character.
+func (c *Checker) Text(field, value string, minLength, maxLength int) {
+	if n := utf8.RuneCountInString(value); n < minLength || n > maxLength {
+		c.Fail(field, fmt.Sprintf("must be %d to %d characters long", minLength, maxLength))
+	}
+	if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+		c.Fail(field, "must not contain zero characters")
+	}
+}
+
 // Err returns the collected messages, or nil.
 func (c *Checker) Err() error {
 	if len(c.fields) == 0 {

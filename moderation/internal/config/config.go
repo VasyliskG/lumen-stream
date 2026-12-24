@@ -7,6 +7,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 )
 
 // Config holds the service settings.
@@ -21,6 +23,11 @@ type Config struct {
 	DatabaseURL string
 	// RedisURL is the Redis connection string.
 	RedisURL string
+	// Storage keeps the images that clients send.
+	Storage storage.Config
+	// SkipImages lets images pass while no analyzer understands them. It is not
+	// allowed in production.
+	SkipImages bool
 }
 
 // Logger returns a logger with a format that fits the environment.
@@ -39,6 +46,14 @@ func Load() (Config, error) {
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		RedisURL:        os.Getenv("REDIS_URL"),
+		Storage: storage.Config{
+			Endpoint:  os.Getenv("S3_ENDPOINT"),
+			PublicURL: os.Getenv("S3_PUBLIC_URL"),
+			AccessKey: os.Getenv("S3_ACCESS_KEY"),
+			SecretKey: os.Getenv("S3_SECRET_KEY"),
+			Bucket:    getEnv("S3_BUCKET", "moderation"),
+			Region:    getEnv("S3_REGION", "us-east-1"),
+		},
 	}
 
 	if raw := os.Getenv("MODERATION_SHUTDOWN_TIMEOUT_SECONDS"); raw != "" {
@@ -49,14 +64,31 @@ func Load() (Config, error) {
 		cfg.ShutdownTimeout = time.Duration(secs) * time.Second
 	}
 
-	if cfg.DatabaseURL == "" {
-		return Config{}, fmt.Errorf("DATABASE_URL is not set")
+	if raw := os.Getenv("MODERATION_SKIP_IMAGES"); raw != "" {
+		skip, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES must be true or false, got %q", raw)
+		}
+		cfg.SkipImages = skip
 	}
-	if cfg.RedisURL == "" {
-		return Config{}, fmt.Errorf("REDIS_URL is not set")
+
+	for _, required := range []struct{ name, value string }{
+		{"DATABASE_URL", cfg.DatabaseURL},
+		{"REDIS_URL", cfg.RedisURL},
+		{"S3_ENDPOINT", cfg.Storage.Endpoint},
+		{"S3_PUBLIC_URL", cfg.Storage.PublicURL},
+		{"S3_ACCESS_KEY", cfg.Storage.AccessKey},
+		{"S3_SECRET_KEY", cfg.Storage.SecretKey},
+	} {
+		if required.value == "" {
+			return Config{}, fmt.Errorf("%s is not set", required.name)
+		}
 	}
 	if cfg.Env != "development" && cfg.Env != "production" {
 		return Config{}, fmt.Errorf("APP_ENV must be development or production, got %q", cfg.Env)
+	}
+	if cfg.SkipImages && cfg.Env == "production" {
+		return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES is not allowed in production")
 	}
 	return cfg, nil
 }

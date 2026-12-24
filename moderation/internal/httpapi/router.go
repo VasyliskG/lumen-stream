@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/VasyliskG/lumen-stream/moderation/internal/check"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
@@ -16,6 +17,7 @@ type Deps struct {
 	Logger  *slog.Logger
 	Clients *client.Service
 	Policy  *policy.Service
+	Checks  *check.Service
 	Limiter *ratelimit.Limiter
 }
 
@@ -32,8 +34,17 @@ func NewRouter(deps Deps) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
+	mux.HandleFunc("POST /v1/checks", s.withScope(client.ScopeCheck, s.createCheck))
+	mux.HandleFunc("GET /v1/checks", s.withScope(client.ScopeReview, s.listChecks))
+	mux.HandleFunc("GET /v1/checks/{checkId}", s.withScope(client.ScopeCheck, s.getCheck))
+	mux.HandleFunc("PUT /v1/checks/{checkId}/decision", s.withScope(client.ScopeReview, s.setDecision))
+
 	mux.HandleFunc("GET /v1/thresholds", s.withScope(client.ScopeConfigure, s.listThresholds))
 	mux.HandleFunc("PUT /v1/thresholds", s.withScope(client.ScopeConfigure, s.setThresholds))
+	mux.HandleFunc("GET /v1/rules", s.withScope(client.ScopeConfigure, s.listRules))
+	mux.HandleFunc("POST /v1/rules", s.withScope(client.ScopeConfigure, s.createRule))
+	mux.HandleFunc("PUT /v1/rules/{ruleId}", s.withScope(client.ScopeConfigure, s.updateRule))
+	mux.HandleFunc("DELETE /v1/rules/{ruleId}", s.withScope(client.ScopeConfigure, s.deleteRule))
 
 	mux.HandleFunc("GET /v1/clients", s.withScope(client.ScopeAdmin, s.listClients))
 	mux.HandleFunc("POST /v1/clients", s.withScope(client.ScopeAdmin, s.createClient))

@@ -14,14 +14,18 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/check"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/testenv"
 )
 
@@ -49,22 +53,29 @@ type testApp struct {
 	url     string
 	pool    *pgxpool.Pool
 	clients *client.Service
+	files   *storage.Storage
 	log     *syncBuffer
 }
 
 func newTestApp(t *testing.T) *testApp {
 	t.Helper()
-	return newTestAppWith(t, testenv.Redis(t))
+	return newTestAppWith(t, testenv.Redis(t), false)
 }
 
-func newTestAppWith(t *testing.T, rdb *redis.Client) *testApp {
+func newTestAppWith(t *testing.T, rdb *redis.Client, skipImages bool, analyzers ...analysis.Analyzer) *testApp {
 	t.Helper()
 	pool := testenv.Database(t)
-	app := &testApp{pool: pool, clients: client.NewService(pool), log: &syncBuffer{}}
+	app := &testApp{pool: pool, clients: client.NewService(pool), files: testenv.Storage(t), log: &syncBuffer{}}
+	logger := slog.New(slog.NewTextHandler(app.log, nil))
+	settings := policy.NewService(pool)
 	srv := httptest.NewServer(NewRouter(Deps{
-		Logger:  slog.New(slog.NewTextHandler(app.log, nil)),
+		Logger:  logger,
 		Clients: app.clients,
-		Policy:  policy.NewService(pool),
+		Policy:  settings,
+		Checks: check.NewService(check.Deps{
+			Pool: pool, Files: app.files, Policy: settings,
+			Dispatcher: analysis.NewDispatcher(time.Second, analyzers...), SkipImages: skipImages, Logger: logger,
+		}),
 		Limiter: ratelimit.New(rdb),
 	}))
 	t.Cleanup(srv.Close)
@@ -87,12 +98,35 @@ func (a *testApp) caller(t *testing.T, perMinute int32, scopes ...client.Scope) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		for _, key := range a.images(t, created.ID) {
+			if err := a.files.Delete(context.Background(), key); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	return &caller{t: t, url: a.url, key: key, clientID: created.ID}
+}
+
+// images returns the keys of the stored images of a client.
+func (a *testApp) images(t *testing.T, clientID uuid.UUID) []string {
+	t.Helper()
+	keys, err := a.files.Keys(context.Background(), clientID.String()+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return keys
 }
 
 // want sends a request, checks the status and decodes the answer into out. A
 // string body is sent as it is.
 func (c *caller) want(status int, method, path string, body, out any) *http.Response {
+	c.t.Helper()
+	return c.wantWithKey(status, "", method, path, body, out)
+}
+
+// wantWithKey is want with an idempotency key.
+func (c *caller) wantWithKey(status int, idempotencyKey, method, path string, body, out any) *http.Response {
 	c.t.Helper()
 	payload, isRaw := body.(string)
 	if !isRaw && body != nil {
@@ -107,6 +141,9 @@ func (c *caller) want(status int, method, path string, body, out any) *http.Resp
 		c.t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", idempotencyKey)
+	}
 	if c.key != "" {
 		req.Header.Set("Authorization", "Bearer "+c.key)
 	}
@@ -161,6 +198,14 @@ func TestScopes(t *testing.T) {
 		method, path string
 		scope        client.Scope
 	}{
+		{"POST", "/v1/checks", client.ScopeCheck},
+		{"GET", "/v1/checks", client.ScopeReview},
+		{"GET", "/v1/checks/" + id, client.ScopeCheck},
+		{"PUT", "/v1/checks/" + id + "/decision", client.ScopeReview},
+		{"GET", "/v1/rules", client.ScopeConfigure},
+		{"POST", "/v1/rules", client.ScopeConfigure},
+		{"PUT", "/v1/rules/" + id, client.ScopeConfigure},
+		{"DELETE", "/v1/rules/" + id, client.ScopeConfigure},
 		{"GET", "/v1/thresholds", client.ScopeConfigure},
 		{"PUT", "/v1/thresholds", client.ScopeConfigure},
 		{"GET", "/v1/clients", client.ScopeAdmin},
@@ -396,7 +441,7 @@ func TestRateLimit(t *testing.T) {
 func TestRedisIsDown(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", MaxRetries: -1})
 	defer func() { _ = rdb.Close() }()
-	app := newTestAppWith(t, rdb)
+	app := newTestAppWith(t, rdb, false)
 	app.caller(t, 1, client.ScopeConfigure).want(http.StatusOK, "GET", "/v1/thresholds", nil, nil)
 	if !strings.Contains(app.log.String(), "rate limiter is unavailable") {
 		t.Error("the log does not mention the rate limiter")

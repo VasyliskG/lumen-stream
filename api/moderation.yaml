@@ -29,7 +29,9 @@ paths:
       - checks
       summary: Check content
       description: All items are analysed together and get one verdict. The answer is synchronous; on `review` read
-        the check later to get the moderator decision. Requires the `check` scope.
+        the check later to get the moderator decision. The strictest result of the rules and thresholds becomes the
+        verdict; a category without thresholds goes to `review` from 0.5 and to `reject` from 0.9. An item that no
+        analyzer understands gives at least `review`. Requires the `check` scope.
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -61,6 +63,8 @@ paths:
           $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/Unavailable'
     get:
       operationId: listChecks
       tags:
@@ -134,8 +138,8 @@ paths:
       tags:
       - checks
       summary: Store a moderator decision
-      description: Allowed only for checks with the `review` verdict; repeating the same decision is safe. Requires
-        the `review` scope.
+      description: Allowed only for checks with the `review` verdict; repeating the same decision is safe, another one
+        gives 409. Requires the `review` scope.
       parameters:
       - name: checkId
         in: path
@@ -166,6 +170,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /thresholds:
@@ -220,6 +226,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /rules:
@@ -249,7 +257,7 @@ paths:
       tags:
       - settings
       summary: Add a rule
-      description: Requires the `configure` scope.
+      description: A client can have up to 1000 rules. Requires the `configure` scope.
       requestBody:
         required: true
         content:
@@ -271,6 +279,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /rules/{ruleId}:
@@ -310,6 +320,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
     delete:
@@ -385,6 +397,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /clients/{clientId}:
@@ -424,6 +438,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /clients/{clientId}/keys:
@@ -500,6 +516,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/TooLarge'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /clients/{clientId}/keys/{keyId}:
@@ -611,6 +629,12 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    Unavailable:
+      description: An analyzer failed or was too slow. Nothing is stored, repeat the request with the same key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     Error:
       type: object
@@ -683,10 +707,15 @@ components:
       properties:
         itemPosition:
           type: integer
+          minimum: 0
+          maximum: 19
+          description: Index of the item in the request, starting from 0
         analyzer:
           type: string
         category:
           type: string
+          description: The kind of the rule for the analyzer `rules`; `unchecked` with the confidence 0 for an item
+            that no analyzer understands
         confidence:
           type: number
           minimum: 0
@@ -761,6 +790,8 @@ components:
       properties:
         position:
           type: integer
+          minimum: 0
+          description: Index of the item in the request, starting from 0
         label:
           type: string
         kind:
@@ -776,6 +807,7 @@ components:
           type:
           - string
           - 'null'
+          description: Signed link that works for one hour
       required:
       - position
       - label
@@ -853,6 +885,9 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          description: 'A word or a phrase for `stop_word`: whole words are compared, without regard to case, repeated
+            letters and Latin letters that look like Cyrillic ones. A whole number for the other kinds: from 0 to 1000
+            links or from 1 to 20000 characters in one text'
         action:
           type: string
           enum:

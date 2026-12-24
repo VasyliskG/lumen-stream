@@ -7,6 +7,7 @@ package policydb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -18,6 +19,77 @@ type AddThresholdsParams struct {
 	RejectAt float32
 }
 
+const countRules = `-- name: CountRules :one
+SELECT count(*) FROM rules WHERE client_id = $1
+`
+
+func (q *Queries) CountRules(ctx context.Context, clientID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countRules, clientID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createRule = `-- name: CreateRule :one
+INSERT INTO rules (client_id, kind, value, action, is_enabled)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, kind, value, action, is_enabled, created_at
+`
+
+type CreateRuleParams struct {
+	ClientID  uuid.UUID
+	Kind      string
+	Value     string
+	Action    string
+	IsEnabled bool
+}
+
+type CreateRuleRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Value     string
+	Action    string
+	IsEnabled bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateRule(ctx context.Context, arg CreateRuleParams) (CreateRuleRow, error) {
+	row := q.db.QueryRow(ctx, createRule,
+		arg.ClientID,
+		arg.Kind,
+		arg.Value,
+		arg.Action,
+		arg.IsEnabled,
+	)
+	var i CreateRuleRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Value,
+		&i.Action,
+		&i.IsEnabled,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const deleteRule = `-- name: DeleteRule :execrows
+DELETE FROM rules WHERE id = $1 AND client_id = $2
+`
+
+type DeleteRuleParams struct {
+	ID       uuid.UUID
+	ClientID uuid.UUID
+}
+
+func (q *Queries) DeleteRule(ctx context.Context, arg DeleteRuleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRule, arg.ID, arg.ClientID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteThresholds = `-- name: DeleteThresholds :exec
 DELETE FROM thresholds WHERE client_id = $1
 `
@@ -25,6 +97,48 @@ DELETE FROM thresholds WHERE client_id = $1
 func (q *Queries) DeleteThresholds(ctx context.Context, clientID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteThresholds, clientID)
 	return err
+}
+
+const listRules = `-- name: ListRules :many
+SELECT id, kind, value, action, is_enabled, created_at FROM rules
+WHERE client_id = $1
+ORDER BY created_at, id
+`
+
+type ListRulesRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Value     string
+	Action    string
+	IsEnabled bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListRules(ctx context.Context, clientID uuid.UUID) ([]ListRulesRow, error) {
+	rows, err := q.db.Query(ctx, listRules, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRulesRow
+	for rows.Next() {
+		var i ListRulesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.Value,
+			&i.Action,
+			&i.IsEnabled,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listThresholds = `-- name: ListThresholds :many
@@ -66,4 +180,49 @@ SELECT 1 FROM clients WHERE id = $1 FOR NO KEY UPDATE
 func (q *Queries) LockClient(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, lockClient, id)
 	return err
+}
+
+const updateRule = `-- name: UpdateRule :one
+UPDATE rules SET kind = $3, value = $4, action = $5, is_enabled = $6
+WHERE id = $1 AND client_id = $2
+RETURNING id, kind, value, action, is_enabled, created_at
+`
+
+type UpdateRuleParams struct {
+	ID        uuid.UUID
+	ClientID  uuid.UUID
+	Kind      string
+	Value     string
+	Action    string
+	IsEnabled bool
+}
+
+type UpdateRuleRow struct {
+	ID        uuid.UUID
+	Kind      string
+	Value     string
+	Action    string
+	IsEnabled bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) UpdateRule(ctx context.Context, arg UpdateRuleParams) (UpdateRuleRow, error) {
+	row := q.db.QueryRow(ctx, updateRule,
+		arg.ID,
+		arg.ClientID,
+		arg.Kind,
+		arg.Value,
+		arg.Action,
+		arg.IsEnabled,
+	)
+	var i UpdateRuleRow
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.Value,
+		&i.Action,
+		&i.IsEnabled,
+		&i.CreatedAt,
+	)
+	return i, err
 }

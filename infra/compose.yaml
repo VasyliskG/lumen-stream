@@ -107,7 +107,8 @@ services:
       s3:
         condition: service_started
 
-  # Content moderation for any application. It creates its own database at start.
+  # Content moderation for any application. It creates its own database and
+  # bucket at start.
   moderation:
     build:
       context: ../moderation
@@ -117,6 +118,13 @@ services:
       APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/moderation?sslmode=disable
       REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT: http://s3:8333
+      # Moderators open images by signed links to this address.
+      S3_PUBLIC_URL: ${MODERATION_S3_PUBLIC_URL:-http://localhost:${S3_PORT:-8333}}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
+      S3_BUCKET: moderation
+      MODERATION_SKIP_IMAGES: ${MODERATION_SKIP_IMAGES:-false}
     cap_drop: [ALL]
     stop_grace_period: 15s
     depends_on:
@@ -124,6 +132,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      s3:
+        condition: service_started
     ports:
       - "127.0.0.1:${MODERATION_PORT:-8090}:8090"
     healthcheck:

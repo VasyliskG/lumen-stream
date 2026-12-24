@@ -37,10 +37,10 @@ grant-role: ## Give a role: make grant-role EMAIL=me@example.com ROLE=admin
 	cd backend && go run ./cmd/api grant-role "$(EMAIL)" "$(ROLE)"
 
 moderation: ## Run the moderation service on :8090 (needs make services)
-	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' go run ./cmd/moderation
+	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation
 
 moderation-client: ## Add a moderation client: make moderation-client NAME=platform SCOPES=check,review
-	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' go run ./cmd/moderation create-client "$(NAME)" --scopes "$(SCOPES)"
+	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation create-client "$(NAME)" --scopes "$(SCOPES)"
 
 web: ## Run the frontend dev server (proxies /api to :8080)
 	cd frontend && pnpm dev
