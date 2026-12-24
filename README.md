@@ -213,7 +213,7 @@ The catalog uses the full-text search of PostgreSQL. It has no Ukrainian diction
 
 ### Demo data
 
-`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. It needs FFmpeg, about 500 MB of downloads and a few minutes.
+`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
 
 The platform must be connected to the moderation service, and here the key also needs the scope `configure`, because the command adds two rules. For the Docker stack:
 

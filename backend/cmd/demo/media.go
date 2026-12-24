@@ -21,8 +21,8 @@ import (
 const (
 	downloadTimeout = 30 * time.Minute
 	cutTimeout      = 10 * time.Minute
-	// downloadPause separates downloads. Without it Wikimedia blocks the address
-	// for ten minutes after a few files.
+	// downloadPause separates downloads. Wikimedia blocks an address for ten
+	// minutes after several files in a row; the pause makes it less frequent.
 	downloadPause = 15 * time.Second
 )
 
