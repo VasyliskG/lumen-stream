@@ -1261,7 +1261,7 @@ paths:
       tags:
       - moderation
       summary: Content waiting for a moderator
-      description: Requires the `moderator` role.
+      description: The oldest first, only current versions of the content. Requires the `moderator` or `admin` role.
       parameters:
       - name: category
         in: query
@@ -1291,8 +1291,9 @@ paths:
       tags:
       - moderation
       summary: Publish or reject content
-      description: The decision and its reason go to the audit log, the author is notified. Requires the `moderator`
-        role.
+      description: The decision and its reason go to the audit log, the author is notified. After 502 the same request
+        can be repeated. 409 means that this decision is not applied, because the content has changed or another
+        decision is already made. Requires the `moderator` or `admin` role.
       parameters:
       - name: checkId
         in: path
@@ -1321,6 +1322,37 @@ paths:
           $ref: '#/components/responses/Conflict'
         '502':
           $ref: '#/components/responses/BadGateway'
+  /moderation/stats:
+    get:
+      operationId: getModerationStats
+      tags:
+      - moderation
+      summary: Results of moderation
+      description: Checks are counted by the time of the check and decisions by the time of the decision. Deleted
+        content is not counted. Requires the `moderator` or `admin` role.
+      parameters:
+      - name: days
+        in: query
+        description: Length of the period that ends now
+        schema:
+          type: integer
+          enum:
+          - 7
+          - 30
+          default: 7
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModerationStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /admin/users:
     get:
       operationId: listUsers
@@ -2452,6 +2484,10 @@ components:
         contentId:
           type: string
           format: uuid
+        videoId:
+          type: string
+          format: uuid
+          description: The video itself or the video of the comment
         author:
           type: object
           properties:
@@ -2463,16 +2499,34 @@ components:
           required:
           - id
           - displayName
-        text:
-          type: string
+        texts:
+          type: array
+          description: The checked texts
+          items:
+            type: object
+            properties:
+              label:
+                type: string
+                description: '`title`, `description`, `tags` or `comment`'
+              text:
+                type: string
+            required:
+            - label
+            - text
         frameUrls:
           type: array
           items:
             type: string
+          description: Signed links that work for one hour; empty if the frames were approved earlier
         findings:
           type: array
           items:
             $ref: '#/components/schemas/Finding'
+        note:
+          type:
+          - string
+          - 'null'
+          description: Why there was no automatic check
         createdAt:
           type: string
           format: date-time
@@ -2480,10 +2534,12 @@ components:
       - id
       - contentType
       - contentId
+      - videoId
       - author
-      - text
+      - texts
       - frameUrls
       - findings
+      - note
       - createdAt
     DecisionInput:
       type: object
@@ -2495,11 +2551,51 @@ components:
           - reject
         reason:
           type: string
-          minLength: 1
           maxLength: 1000
+          description: Required for `reject`; the author of a video sees it
       required:
       - outcome
-      - reason
+    ModerationStats:
+      type: object
+      properties:
+        days:
+          type: integer
+        allowed:
+          type: integer
+          description: Allowed automatically
+        rejected:
+          type: integer
+          description: Rejected automatically
+        escalated:
+          type: integer
+          description: Passed to a moderator, with or without a decision
+        confirmed:
+          type: integer
+          description: Moderators agreed with the suspicion and rejected the content
+        dismissed:
+          type: integer
+          description: Moderators published the content
+        categories:
+          type: array
+          description: Checks with a finding of the category, the most frequent first
+          items:
+            type: object
+            properties:
+              category:
+                type: string
+              checks:
+                type: integer
+            required:
+            - category
+            - checks
+      required:
+      - days
+      - allowed
+      - rejected
+      - escalated
+      - confirmed
+      - dismissed
+      - categories
     AdminUser:
       allOf:
       - $ref: '#/components/schemas/User'

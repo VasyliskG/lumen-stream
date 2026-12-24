@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { redirect, type LoaderFunctionArgs } from 'react-router';
+import type { User } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
 
 const signInPages = ['/login', '/register'];
@@ -40,6 +41,21 @@ export function requireChannel(queryClient: QueryClient) {
     await signedIn(args);
     const user = await queryClient.ensureQueryData(meQuery);
     if (!user?.channelId) throw redirect('/studio/channel');
+    return null;
+  };
+}
+
+export function isModerator(user: User): boolean {
+  return user.roles.includes('moderator') || user.roles.includes('admin');
+}
+
+/** Route loader: for other users the page of moderators does not exist. */
+export function requireModerator(queryClient: QueryClient) {
+  const signedIn = requireUser(queryClient);
+  return async (args: LoaderFunctionArgs) => {
+    await signedIn(args);
+    const user = await queryClient.ensureQueryData(meQuery);
+    if (!user || !isModerator(user)) throw new Response(null, { status: 404 });
     return null;
   };
 }

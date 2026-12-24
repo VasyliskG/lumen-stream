@@ -37,9 +37,11 @@ type Filter struct {
 	// AwaitingDecision leaves only the queue of moderators, the oldest first.
 	// Otherwise the newest checks come first.
 	AwaitingDecision bool
-	Category         string
-	Cursor           string
-	Limit            int32
+	// IDs leaves only these checks; nil means any.
+	IDs      []uuid.UUID
+	Category string
+	Cursor   string
+	Limit    int32
 }
 
 // Page is a part of the list. NextCursor is nil on the last page.
@@ -62,7 +64,7 @@ func (s *Service) List(ctx context.Context, clientID uuid.UUID, filter Filter) (
 
 	// One more row tells whether there is a next page.
 	params := checkdb.ListChecksParams{
-		ClientID: clientID, Category: filter.Category, AfterTime: afterTime, AfterID: afterID, MaxRows: filter.Limit + 1,
+		ClientID: clientID, Ids: filter.IDs, Category: filter.Category, AfterTime: afterTime, AfterID: afterID, MaxRows: filter.Limit + 1,
 	}
 	var rows []checkdb.GetCheckRow
 	if filter.AwaitingDecision {

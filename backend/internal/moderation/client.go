@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 	"unicode/utf8"
 
@@ -28,11 +29,19 @@ const (
 	// The answer is synchronous and the service analyses every image.
 	requestTimeout  = time.Minute
 	maxResponseSize = 1 << 20
+	// A page of the queue has up to 100 checks with their texts and links.
+	maxListSize = 16 << 20
 )
 
 // ErrContent means that the service cannot check this content, so sending it
 // again does not help.
 var ErrContent = errors.New("the content cannot be checked")
+
+// errConflict means that the check has another decision or takes none.
+var errConflict = errors.New("the decision was not accepted")
+
+// errUnknownCheck means that the service works but does not have this check.
+var errUnknownCheck = errors.New("the moderation service does not know the check")
 
 // Verdict is the answer of the service.
 type Verdict string
@@ -65,14 +74,17 @@ func Image(label string, data []byte) Item {
 // Finding is a problem that the service sees in one item.
 type Finding struct {
 	ItemPosition int     `json:"itemPosition"`
+	Analyzer     string  `json:"analyzer"`
 	Category     string  `json:"category"`
 	Confidence   float64 `json:"confidence"`
+	Explanation  string  `json:"explanation"`
 }
 
 // Decision is what a moderator decided. It overrides the verdict.
 type Decision struct {
-	Outcome Verdict `json:"outcome"`
-	Reason  string  `json:"reason"`
+	Outcome      Verdict `json:"outcome"`
+	Reason       string  `json:"reason"`
+	ModeratorRef string  `json:"moderatorRef"`
 }
 
 // Check is the result of a check.
@@ -81,6 +93,21 @@ type Check struct {
 	Verdict  Verdict   `json:"verdict"`
 	Findings []Finding `json:"findings"`
 	Decision *Decision `json:"decision"`
+}
+
+// CheckedItem is a part of the content as the service has stored it. Text is
+// set for texts and ImageURL, a signed link, for images.
+type CheckedItem struct {
+	Position int     `json:"position"`
+	Label    string  `json:"label"`
+	Text     *string `json:"text"`
+	ImageURL *string `json:"imageUrl"`
+}
+
+// CheckDetails is a check together with its content.
+type CheckDetails struct {
+	Check
+	Items []CheckedItem `json:"items"`
 }
 
 // Client calls the moderation service.
@@ -121,35 +148,103 @@ func (c *Client) Check(ctx context.Context, idempotencyKey, reference string, it
 	if err != nil {
 		return Check{}, fmt.Errorf("encode check: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.checksURL, bytes.NewReader(body))
-	if err != nil {
-		return Check{}, fmt.Errorf("create check request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Idempotency-Key", idempotencyKey)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return Check{}, fmt.Errorf("call the moderation service: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize))
-	if err != nil {
-		return Check{}, fmt.Errorf("read the moderation answer: %w", err)
-	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return Check{}, statusError(resp.StatusCode, answer)
-	}
-
+	header := http.Header{"Content-Type": {"application/json"}, "Idempotency-Key": {idempotencyKey}}
 	var check Check
-	if err := json.Unmarshal(answer, &check); err != nil {
-		return Check{}, fmt.Errorf("decode the moderation answer: %w", err)
+	if err := c.call(ctx, http.MethodPost, c.checksURL, header, body, maxResponseSize, &check); err != nil {
+		return Check{}, contentError(err)
 	}
 	if err := check.valid(); err != nil {
 		return Check{}, fmt.Errorf("moderation answer: %w", err)
 	}
 	return check, nil
+}
+
+// List returns the checks with the given IDs, at most 100, and their content in
+// one request. Checks that the service does not have are left out.
+func (c *Client) List(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]CheckDetails, error) {
+	query := url.Values{"limit": {strconv.Itoa(len(ids))}}
+	for _, id := range ids {
+		query.Add("id", id.String())
+	}
+	var page struct {
+		Items []CheckDetails `json:"items"`
+	}
+	if err := c.call(ctx, http.MethodGet, c.checksURL+"?"+query.Encode(), nil, nil, maxListSize, &page); err != nil {
+		return nil, err
+	}
+	checks := make(map[uuid.UUID]CheckDetails, len(page.Items))
+	for _, check := range page.Items {
+		if err := check.valid(); err != nil {
+			return nil, fmt.Errorf("moderation answer: %w", err)
+		}
+		checks[check.ID] = check
+	}
+	return checks, nil
+}
+
+// Decide stores the decision of a moderator and returns the one that the
+// service has. It is another one if somebody has decided earlier. The error is
+// errUnknownCheck when the service has lost the check.
+func (c *Client) Decide(ctx context.Context, id uuid.UUID, decision Decision) (Decision, error) {
+	body, err := json.Marshal(decision)
+	if err != nil {
+		return Decision{}, fmt.Errorf("encode decision: %w", err)
+	}
+	checkURL := c.checksURL + "/" + id.String()
+	header := http.Header{"Content-Type": {"application/json"}}
+	var check Check
+	err = c.call(ctx, http.MethodPut, checkURL+"/decision", header, body, maxResponseSize, &check)
+	if errors.Is(err, errConflict) {
+		err = c.call(ctx, http.MethodGet, checkURL, nil, nil, maxResponseSize, &check)
+	}
+	var answer *statusError
+	if errors.As(err, &answer) && answer.status == http.StatusNotFound {
+		// A wrong address answers 404 too, but the list does not work there.
+		if known, listErr := c.List(ctx, []uuid.UUID{id}); listErr == nil && len(known) == 0 {
+			return Decision{}, errUnknownCheck
+		}
+	}
+	if err != nil {
+		return Decision{}, err
+	}
+	if err := check.valid(); err != nil {
+		return Decision{}, fmt.Errorf("moderation answer: %w", err)
+	}
+	if check.ID != id || check.Decision == nil {
+		return Decision{}, fmt.Errorf("the moderation service has no decision for the check %s", id)
+	}
+	return *check.Decision, nil
+}
+
+// call sends a request and decodes a successful answer into dst.
+func (c *Client) call(
+	ctx context.Context, method, address string, header http.Header, body []byte, maxSize int64, dst any,
+) error {
+	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("create moderation request: %w", err)
+	}
+	if header != nil {
+		req.Header = header
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("call the moderation service: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxSize))
+	if err != nil {
+		return fmt.Errorf("read the moderation answer: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return newStatusError(resp.StatusCode, answer)
+	}
+	if err := json.Unmarshal(answer, dst); err != nil {
+		return fmt.Errorf("decode the moderation answer: %w", err)
+	}
+	return nil
 }
 
 func validate(items []Item) error {
@@ -167,21 +262,41 @@ func validate(items []Item) error {
 	return nil
 }
 
-func statusError(status int, answer []byte) error {
+// statusError is an answer of the service with an error status.
+type statusError struct {
+	status  int
+	message string
+}
+
+func newStatusError(status int, answer []byte) *statusError {
 	var body struct {
 		Error string `json:"error"`
 	}
 	_ = json.Unmarshal(answer, &body) // a proxy may answer with a page instead of JSON
-	err := fmt.Errorf("the moderation service answered %d %q", status, body.Error)
-	switch status {
+	return &statusError{status: status, message: body.Error}
+}
+
+func (e *statusError) Error() string {
+	return fmt.Sprintf("the moderation service answered %d %q", e.status, e.message)
+}
+
+// Is makes a conflict easy to recognise.
+func (e *statusError) Is(target error) bool {
+	return target == errConflict && e.status == http.StatusConflict
+}
+
+// contentError adds ErrContent if the service has refused the content itself.
+func contentError(err error) error {
+	var answer *statusError
+	if !errors.As(err, &answer) || answer.status < 400 || answer.status >= 500 {
+		return err
+	}
+	switch answer.status {
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, // wrong key or address
 		http.StatusRequestTimeout, http.StatusTooManyRequests:
 		return err
 	}
-	if status >= 400 && status < 500 {
-		return fmt.Errorf("%w: %w", ErrContent, err)
-	}
-	return err
+	return fmt.Errorf("%w: %w", ErrContent, err)
 }
 
 func (c Check) valid() error {

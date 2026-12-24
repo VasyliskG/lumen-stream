@@ -28,6 +28,7 @@ WHERE id = $1 AND client_id = $2;
 -- name: ListChecks :many
 SELECT id, reference, verdict, created_at FROM checks c
 WHERE c.client_id = @client_id
+  AND (sqlc.narg(ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(ids)::uuid[]))
   AND (@category::text = '' OR EXISTS (
         SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = @category))
   AND (sqlc.narg(after_time)::timestamptz IS NULL
@@ -39,6 +40,7 @@ LIMIT @max_rows;
 SELECT id, reference, verdict, created_at FROM checks c
 WHERE c.client_id = @client_id
   AND c.verdict = 'review'
+  AND (sqlc.narg(ids)::uuid[] IS NULL OR c.id = ANY(sqlc.narg(ids)::uuid[]))
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.check_id = c.id)
   AND (@category::text = '' OR EXISTS (
         SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = @category))

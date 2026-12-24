@@ -14,6 +14,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -81,6 +82,9 @@ var errorStatuses = []struct {
 	{social.ErrOwnChannel, http.StatusForbidden},
 	{comment.ErrNotFound, http.StatusNotFound},
 	{history.ErrNotFound, http.StatusNotFound},
+	{moderation.ErrCheckNotFound, http.StatusNotFound},
+	{moderation.ErrNotInQueue, http.StatusConflict},
+	{moderation.ErrUnavailable, http.StatusBadGateway},
 	{playlist.ErrNotFound, http.StatusNotFound},
 	{playlist.ErrTooMany, http.StatusConflict},
 	{playlist.ErrFull, http.StatusConflict},

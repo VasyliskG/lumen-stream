@@ -433,6 +433,27 @@ func TestQueue(t *testing.T) {
 			t.Errorf("checks with %q = %q, want %q", query, got, want)
 		}
 	}
+
+	// A client asks for the checks it knows with one request.
+	byNumber := map[string]string{}
+	for id, number := range ids {
+		byNumber[number] = id
+	}
+	chosen := "&id=" + byNumber["1"] + "&id=" + byNumber["3"] + "&id=" + byNumber["4"] + "&id=" + uuid.NewString()
+	for query, want := range map[string]string{
+		chosen: "431", chosen + "&state=awaiting_decision": "34", chosen + "&category=max_links": "3",
+		"&id=" + uuid.NewString(): "",
+	} {
+		if got := read(c, query); got != want {
+			t.Errorf("checks with %q = %q, want %q", query, got, want)
+		}
+	}
+	if got := read(other, chosen); got != "" {
+		t.Errorf("another client sees %q by ID", got)
+	}
+	c.wantField("id", "GET", "/v1/checks?id=7", nil)
+	c.wantField("id", "GET", "/v1/checks?"+strings.Repeat("id="+uuid.NewString()+"&", 101), nil)
+
 	if got := read(other, ""); got != "" {
 		t.Errorf("another client sees %q", got)
 	}

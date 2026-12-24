@@ -7,9 +7,114 @@ package moderationdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
+
+const addAuditEntry = `-- name: AddAuditEntry :exec
+INSERT INTO audit_log (actor_id, action, target_type, target_id, details)
+VALUES ((SELECT id FROM users WHERE id = $1::uuid), $2,
+        $3, $4, $5)
+`
+
+type AddAuditEntryParams struct {
+	ActorID    *uuid.UUID
+	Action     string
+	TargetType string
+	TargetID   string
+	Details    []byte
+}
+
+// The moderator may be deleted between the decision and this entry.
+func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) error {
+	_, err := q.db.Exec(ctx, addAuditEntry,
+		arg.ActorID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Details,
+	)
+	return err
+}
+
+const countCategories = `-- name: CountCategories :many
+SELECT category::text AS category, count(*) AS checks
+FROM content_checks, unnest(categories) AS category
+WHERE created_at >= $1
+GROUP BY category
+ORDER BY checks DESC, category
+`
+
+type CountCategoriesRow struct {
+	Category string
+	Checks   int64
+}
+
+func (q *Queries) CountCategories(ctx context.Context, since time.Time) ([]CountCategoriesRow, error) {
+	rows, err := q.db.Query(ctx, countCategories, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountCategoriesRow
+	for rows.Next() {
+		var i CountCategoriesRow
+		if err := rows.Scan(&i.Category, &i.Checks); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countChecks = `-- name: CountChecks :one
+SELECT count(*) FILTER (WHERE created_at >= $1 AND status = 'allowed' AND NOT is_escalated) AS allowed,
+       count(*) FILTER (WHERE created_at >= $1 AND status = 'rejected' AND NOT is_escalated) AS rejected,
+       count(*) FILTER (WHERE created_at >= $1 AND is_escalated) AS escalated,
+       count(*) FILTER (WHERE decided_at >= $1 AND status = 'rejected' AND is_escalated) AS confirmed,
+       count(*) FILTER (WHERE decided_at >= $1 AND status = 'allowed' AND is_escalated) AS dismissed
+FROM content_checks
+`
+
+type CountChecksRow struct {
+	Allowed   int64
+	Rejected  int64
+	Escalated int64
+	Confirmed int64
+	Dismissed int64
+}
+
+func (q *Queries) CountChecks(ctx context.Context, since time.Time) (CountChecksRow, error) {
+	row := q.db.QueryRow(ctx, countChecks, since)
+	var i CountChecksRow
+	err := row.Scan(
+		&i.Allowed,
+		&i.Rejected,
+		&i.Escalated,
+		&i.Confirmed,
+		&i.Dismissed,
+	)
+	return i, err
+}
+
+const decideCheck = `-- name: DecideCheck :exec
+UPDATE content_checks SET status = $2, reason = $3, decided_at = now() WHERE id = $1
+`
+
+type DecideCheckParams struct {
+	ID     uuid.UUID
+	Status string
+	Reason *string
+}
+
+func (q *Queries) DecideCheck(ctx context.Context, arg DecideCheckParams) error {
+	_, err := q.db.Exec(ctx, decideCheck, arg.ID, arg.Status, arg.Reason)
+	return err
+}
 
 const dropOutdatedChecks = `-- name: DropOutdatedChecks :exec
 DELETE FROM content_checks
@@ -45,14 +150,17 @@ func (q *Queries) DropOutdatedCommentChecks(ctx context.Context, arg DropOutdate
 const finishCheck = `-- name: FinishCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
+    categories = $4::text[], is_escalated = $5,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
-WHERE video_id = $4::uuid AND content_version = $5
+WHERE video_id = $6::uuid AND content_version = $7
 `
 
 type FinishCheckParams struct {
 	Status         string
 	ExternalID     *uuid.UUID
 	Reason         *string
+	Categories     []string
+	IsEscalated    bool
 	VideoID        uuid.UUID
 	ContentVersion int32
 }
@@ -62,6 +170,8 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 		arg.Status,
 		arg.ExternalID,
 		arg.Reason,
+		arg.Categories,
+		arg.IsEscalated,
 		arg.VideoID,
 		arg.ContentVersion,
 	)
@@ -71,14 +181,17 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 const finishCommentCheck = `-- name: FinishCommentCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
+    categories = $4::text[], is_escalated = $5,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
-WHERE comment_id = $4::uuid AND content_version = $5
+WHERE comment_id = $6::uuid AND content_version = $7
 `
 
 type FinishCommentCheckParams struct {
 	Status         string
 	ExternalID     *uuid.UUID
 	Reason         *string
+	Categories     []string
+	IsEscalated    bool
 	CommentID      uuid.UUID
 	ContentVersion int32
 }
@@ -88,10 +201,37 @@ func (q *Queries) FinishCommentCheck(ctx context.Context, arg FinishCommentCheck
 		arg.Status,
 		arg.ExternalID,
 		arg.Reason,
+		arg.Categories,
+		arg.IsEscalated,
 		arg.CommentID,
 		arg.ContentVersion,
 	)
 	return err
+}
+
+const getCheck = `-- name: GetCheck :one
+SELECT video_id, comment_id, content_version, external_id, status FROM content_checks WHERE id = $1
+`
+
+type GetCheckRow struct {
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ContentVersion int32
+	ExternalID     *uuid.UUID
+	Status         string
+}
+
+func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, error) {
+	row := q.db.QueryRow(ctx, getCheck, id)
+	var i GetCheckRow
+	err := row.Scan(
+		&i.VideoID,
+		&i.CommentID,
+		&i.ContentVersion,
+		&i.ExternalID,
+		&i.Status,
+	)
+	return i, err
 }
 
 const getContext = `-- name: GetContext :one
@@ -113,6 +253,89 @@ func (q *Queries) GetContext(ctx context.Context, videoID uuid.UUID) (GetContext
 	var i GetContextRow
 	err := row.Scan(&i.Tags, &i.WasAllowed)
 	return i, err
+}
+
+const listQueue = `-- name: ListQueue :many
+SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, v.id AS video_id,
+       u.id AS author_id, u.display_name AS author_name,
+       v.title, v.description, COALESCE(c.body, '')::text AS body,
+       ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags
+FROM content_checks k
+LEFT JOIN comments c ON c.id = k.comment_id
+JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
+JOIN channels h ON h.id = v.channel_id
+JOIN users u ON u.id = COALESCE(c.author_id, h.owner_id)
+WHERE k.status = 'review'
+  AND CASE WHEN k.comment_id IS NULL
+           THEN v.status = 'review' AND v.content_version = k.content_version
+           ELSE c.status = 'review' AND c.content_version = k.content_version END
+  AND ($1::text = '' OR $1 = ANY (k.categories))
+  AND ($2::uuid IS NULL
+       OR (k.created_at, k.id) > ($3::timestamptz, $2::uuid))
+ORDER BY k.created_at, k.id
+LIMIT $4
+`
+
+type ListQueueParams struct {
+	Category  string
+	AfterID   *uuid.UUID
+	AfterTime *time.Time
+	MaxRows   int32
+}
+
+type ListQueueRow struct {
+	ID          uuid.UUID
+	ExternalID  *uuid.UUID
+	Reason      *string
+	CreatedAt   time.Time
+	CommentID   *uuid.UUID
+	VideoID     uuid.UUID
+	AuthorID    uuid.UUID
+	AuthorName  string
+	Title       string
+	Description string
+	Body        string
+	Tags        []string
+}
+
+// Checks of old versions keep the status review, so the versions are compared.
+func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
+	rows, err := q.db.Query(ctx, listQueue,
+		arg.Category,
+		arg.AfterID,
+		arg.AfterTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQueueRow
+	for rows.Next() {
+		var i ListQueueRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ExternalID,
+			&i.Reason,
+			&i.CreatedAt,
+			&i.CommentID,
+			&i.VideoID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.Title,
+			&i.Description,
+			&i.Body,
+			&i.Tags,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockComment = `-- name: LockComment :one

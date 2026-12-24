@@ -144,16 +144,18 @@ func (q *Queries) GetCheck(ctx context.Context, arg GetCheckParams) (GetCheckRow
 const listChecks = `-- name: ListChecks :many
 SELECT id, reference, verdict, created_at FROM checks c
 WHERE c.client_id = $1
-  AND ($2::text = '' OR EXISTS (
-        SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = $2))
-  AND ($3::timestamptz IS NULL
-        OR (c.created_at, c.id) < ($3::timestamptz, $4::uuid))
+  AND ($2::uuid[] IS NULL OR c.id = ANY($2::uuid[]))
+  AND ($3::text = '' OR EXISTS (
+        SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = $3))
+  AND ($4::timestamptz IS NULL
+        OR (c.created_at, c.id) < ($4::timestamptz, $5::uuid))
 ORDER BY c.created_at DESC, c.id DESC
-LIMIT $5
+LIMIT $6
 `
 
 type ListChecksParams struct {
 	ClientID  uuid.UUID
+	Ids       []uuid.UUID
 	Category  string
 	AfterTime *time.Time
 	AfterID   *uuid.UUID
@@ -170,6 +172,7 @@ type ListChecksRow struct {
 func (q *Queries) ListChecks(ctx context.Context, arg ListChecksParams) ([]ListChecksRow, error) {
 	rows, err := q.db.Query(ctx, listChecks,
 		arg.ClientID,
+		arg.Ids,
 		arg.Category,
 		arg.AfterTime,
 		arg.AfterID,
@@ -310,17 +313,19 @@ const listQueue = `-- name: ListQueue :many
 SELECT id, reference, verdict, created_at FROM checks c
 WHERE c.client_id = $1
   AND c.verdict = 'review'
+  AND ($2::uuid[] IS NULL OR c.id = ANY($2::uuid[]))
   AND NOT EXISTS (SELECT 1 FROM decisions d WHERE d.check_id = c.id)
-  AND ($2::text = '' OR EXISTS (
-        SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = $2))
-  AND ($3::timestamptz IS NULL
-        OR (c.created_at, c.id) > ($3::timestamptz, $4::uuid))
+  AND ($3::text = '' OR EXISTS (
+        SELECT 1 FROM findings f WHERE f.check_id = c.id AND f.category = $3))
+  AND ($4::timestamptz IS NULL
+        OR (c.created_at, c.id) > ($4::timestamptz, $5::uuid))
 ORDER BY c.created_at, c.id
-LIMIT $5
+LIMIT $6
 `
 
 type ListQueueParams struct {
 	ClientID  uuid.UUID
+	Ids       []uuid.UUID
 	Category  string
 	AfterTime *time.Time
 	AfterID   *uuid.UUID
@@ -337,6 +342,7 @@ type ListQueueRow struct {
 func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
 	rows, err := q.db.Query(ctx, listQueue,
 		arg.ClientID,
+		arg.Ids,
 		arg.Category,
 		arg.AfterTime,
 		arg.AfterID,

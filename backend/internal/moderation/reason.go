@@ -8,6 +8,10 @@ const (
 	reasonNotChecked        = "Автоматична перевірка не змогла обробити це відео."
 	reasonCommentNotChecked = "Автоматична перевірка не змогла обробити цей коментар."
 
+	// The service asks for a reason of every decision, and moderators may publish
+	// without one.
+	reasonAllowed = "Порушень не знайдено."
+
 	reasonComment = "Коментар порушує правила платформи. Змініть текст, і коментар перевірять ще раз."
 )
 

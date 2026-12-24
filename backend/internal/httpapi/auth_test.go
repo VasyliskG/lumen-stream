@@ -36,14 +36,21 @@ type testApp struct {
 	pool     *pgxpool.Pool
 	identity *identity.Service
 	files    *storage.Storage
+	limiter  *ratelimit.Limiter
+	logger   *slog.Logger
+	// moderation is a stand-in for the moderation service.
+	moderation *fakeModeration
 }
 
 func newTestApp(t *testing.T) *testApp {
 	t.Helper()
 	pool := testenv.Database(t)
-	app := &testApp{pool: pool, identity: identity.NewService(pool), files: testenv.Storage(t)}
+	app := &testApp{
+		pool: pool, identity: identity.NewService(pool), files: testenv.Storage(t),
+		limiter: ratelimit.New(testenv.Redis(t)), logger: slog.New(slog.DiscardHandler), moderation: newFakeModeration(t),
+	}
 	srv := httptest.NewServer(NewRouter(Deps{
-		Logger:         slog.New(slog.DiscardHandler),
+		Logger:         app.logger,
 		Identity:       app.identity,
 		Catalog:        catalog.NewService(pool, app.files),
 		Channels:       channel.NewService(pool),
@@ -52,7 +59,8 @@ func newTestApp(t *testing.T) *testApp {
 		Comments:       comment.NewService(pool),
 		History:        history.NewService(pool, app.files),
 		Playlists:      playlist.NewService(pool, app.files),
-		Limiter:        ratelimit.New(testenv.Redis(t)),
+		Moderation:     app.moderation.queue(t, app),
+		Limiter:        app.limiter,
 		TrustedProxies: 1,
 	}))
 	t.Cleanup(srv.Close)
