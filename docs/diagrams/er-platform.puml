@@ -110,6 +110,7 @@ entity watch_events {
   * view_id : uuid
   * kind : text
   * position_ms : integer
+  * is_counted : boolean
   * created_at : timestamptz
 }
 entity watch_progress {

@@ -24,6 +24,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
+	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
@@ -102,6 +103,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Videos:         video.NewService(pool, files),
 			Social:         social.NewService(pool),
 			Comments:       comment.NewService(pool),
+			History:        history.NewService(pool, files),
 			Limiter:        ratelimit.New(rdb),
 			SecureCookies:  cfg.Production(),
 			TrustedProxies: cfg.TrustedProxies,

@@ -82,6 +82,16 @@ sql:
         emit_pointers_for_null_types: true
   - engine: postgresql
     schema: migrations
+    queries: internal/history/queries.sql
+    gen:
+      go:
+        package: historydb
+        out: internal/history/historydb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
     queries: internal/moderation/queries.sql
     gen:
       go:

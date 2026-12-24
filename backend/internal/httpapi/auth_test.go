@@ -19,6 +19,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -48,6 +49,7 @@ func newTestApp(t *testing.T) *testApp {
 		Videos:         video.NewService(pool, app.files),
 		Social:         social.NewService(pool),
 		Comments:       comment.NewService(pool),
+		History:        history.NewService(pool, app.files),
 		Limiter:        ratelimit.New(testenv.Redis(t)),
 		TrustedProxies: 1,
 	}))

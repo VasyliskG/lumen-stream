@@ -12,6 +12,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -78,6 +79,7 @@ var errorStatuses = []struct {
 	{social.ErrChannelNotFound, http.StatusNotFound},
 	{social.ErrOwnChannel, http.StatusForbidden},
 	{comment.ErrNotFound, http.StatusNotFound},
+	{history.ErrNotFound, http.StatusNotFound},
 }
 
 // fail maps service errors to responses. Unknown errors are logged and hidden

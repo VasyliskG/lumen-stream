@@ -696,6 +696,9 @@ paths:
       tags:
       - engagement
       summary: Record a watch event
+      description: >-
+        A view counts after 10 seconds or at the end, once a day for a user and a
+        video. A position after the end of the video is saved as the end.
       parameters:
       - name: videoId
         in: path
@@ -718,6 +721,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /history:
     get:
       operationId: listHistory
@@ -736,6 +741,16 @@ paths:
                 $ref: '#/components/schemas/HistoryItemPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      operationId: clearHistory
+      tags:
+      - engagement
+      summary: Remove all videos from the history
+      responses:
+        '204':
+          description: Done
         '401':
           $ref: '#/components/responses/Unauthorized'
   /history/{videoId}:

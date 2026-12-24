@@ -9,6 +9,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -31,6 +32,7 @@ type Deps struct {
 	Videos   *video.Service
 	Social   *social.Service
 	Comments *comment.Service
+	History  *history.Service
 	Limiter  *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
@@ -80,6 +82,10 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/comments", s.signedIn(s.addComment))
 	mux.HandleFunc("PUT /api/v1/comments/{commentId}", s.signedIn(s.updateComment))
 	mux.HandleFunc("DELETE /api/v1/comments/{commentId}", s.signedIn(s.deleteComment))
+	mux.HandleFunc("POST /api/v1/videos/{videoId}/watch-events", s.signedIn(s.addWatchEvent))
+	mux.HandleFunc("GET /api/v1/history", s.signedIn(s.listHistory))
+	mux.HandleFunc("DELETE /api/v1/history", s.signedIn(s.clearHistory))
+	mux.HandleFunc("DELETE /api/v1/history/{videoId}", s.signedIn(s.deleteHistoryItem))
 
 	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.createVideo, identity.RoleAuthor))
 	mux.HandleFunc("GET /api/v1/studio/videos", s.withRole(s.listMyVideos, identity.RoleAuthor))
