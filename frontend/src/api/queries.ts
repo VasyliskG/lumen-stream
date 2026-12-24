@@ -1,5 +1,5 @@
-import { QueryClient, queryOptions } from '@tanstack/react-query';
-import { api, ApiError, unwrap } from './client.ts';
+import { infiniteQueryOptions, QueryClient, queryOptions } from '@tanstack/react-query';
+import { api, ApiError, unwrap, type StudioVideo, type VideoStatus } from './client.ts';
 
 export function newQueryClient() {
   return new QueryClient({
@@ -31,3 +31,41 @@ export const categoriesQuery = queryOptions({
   queryFn: () => unwrap(api.GET('/categories')),
   staleTime: Infinity,
 });
+
+export const channelQuery = (channelId: string) =>
+  queryOptions({
+    queryKey: ['channel', channelId],
+    queryFn: () => unwrap(api.GET('/channels/{channelId}', { params: { path: { channelId } } })),
+  });
+
+/** Everything the author sees in the studio. */
+export const studioKey = ['studio'];
+
+const pollInterval = 3000;
+
+/** The server works on the file, so the status will change by itself. */
+function inProgress(video: StudioVideo | undefined): boolean {
+  return video?.status === 'uploaded' || video?.status === 'processing';
+}
+
+export const studioVideosQuery = (status?: VideoStatus) =>
+  infiniteQueryOptions({
+    queryKey: [...studioKey, 'videos', status ?? 'all'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/studio/videos', {
+          params: { query: { status, cursor: pageParam ?? undefined, limit: 20 } },
+        }),
+      ),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
+    refetchInterval: ({ state }) =>
+      state.data?.pages.some((page) => page.items.some(inProgress)) ? pollInterval : false,
+  });
+
+export const studioVideoQuery = (videoId: string) =>
+  queryOptions({
+    queryKey: [...studioKey, 'video', videoId],
+    queryFn: () => unwrap(api.GET('/studio/videos/{videoId}', { params: { path: { videoId } } })),
+    refetchInterval: ({ state }) => (inProgress(state.data) ? pollInterval : false),
+  });

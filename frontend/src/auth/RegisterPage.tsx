@@ -4,8 +4,9 @@ import { api, ApiError, unwrap, type Registration } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
-import { AuthForm, type FormFailure } from './AuthForm.tsx';
-import { passwordLength, validateRegistration, type FieldErrors } from './validation.ts';
+import type { FieldErrors, FormFailure } from '../ui/Form.tsx';
+import { AuthForm } from './AuthForm.tsx';
+import { passwordLength, validateRegistration } from './validation.ts';
 
 export function RegisterPage() {
   const queryClient = useQueryClient();

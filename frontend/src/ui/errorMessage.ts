@@ -19,6 +19,7 @@ export function errorMessage(error: unknown): string {
     const minutes = Math.ceil((error.retryAfterSeconds ?? 60) / 60);
     return `Забагато спроб. Спробуйте через ${minutes} ${minuteForms[plural.select(minutes)]}.`;
   }
+  if (error.status === 401) return 'Сеанс завершився. Увійдіть ще раз.';
   if (error.status >= 500) return 'Сервер тимчасово не працює. Спробуйте трохи пізніше.';
   return 'Не вдалося виконати дію. Оновіть сторінку і спробуйте ще раз.';
 }

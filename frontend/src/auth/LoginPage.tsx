@@ -4,7 +4,8 @@ import { api, ApiError, unwrap, type Credentials } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
-import { AuthForm, type FormFailure } from './AuthForm.tsx';
+import type { FormFailure } from '../ui/Form.tsx';
+import { AuthForm } from './AuthForm.tsx';
 import { nextPath } from './guards.ts';
 import { validateCredentials } from './validation.ts';
 

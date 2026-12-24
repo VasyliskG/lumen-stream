@@ -15,7 +15,7 @@ export function HomePage() {
       {user && (
         <p className="lead">
           Каталог з’явиться згодом. А поки <Link to="/welcome">виберіть теми</Link> для своєї
-          стрічки.
+          стрічки або <Link to="/studio">додайте власне відео</Link>.
         </p>
       )}
       {user === null && (

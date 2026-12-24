@@ -33,6 +33,17 @@ export function requireUser(queryClient: QueryClient) {
   };
 }
 
+/** Route loader: the studio needs a channel, so new authors create one first. */
+export function requireChannel(queryClient: QueryClient) {
+  const signedIn = requireUser(queryClient);
+  return async (args: LoaderFunctionArgs) => {
+    await signedIn(args);
+    const user = await queryClient.ensureQueryData(meQuery);
+    if (!user?.channelId) throw redirect('/studio/channel');
+    return null;
+  };
+}
+
 /** Route loader: signed-in users have nothing to do on the sign-in pages. */
 export function requireGuest(queryClient: QueryClient) {
   return async ({ request }: LoaderFunctionArgs) => {

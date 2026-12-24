@@ -1,14 +1,11 @@
 import type { Credentials, Registration } from '../api/client.ts';
+import type { FieldErrors } from '../ui/Form.tsx';
+import { characters, onlyErrors } from '../ui/validate.ts';
 
 // The limits repeat the API contract, the server checks them again.
 export const passwordLength = { min: 10, max: 128 };
 const nameLength = { min: 2, max: 50 };
 const maxEmailLength = 254;
-
-export type FieldErrors<T> = Partial<Record<keyof T, string>>;
-
-// People see characters, not UTF-16 units, so an emoji counts as one.
-const length = (value: string) => [...value].length;
 
 function checkEmail(email: string): string | undefined {
   if (!email) return 'Введіть електронну пошту';
@@ -18,14 +15,10 @@ function checkEmail(email: string): string | undefined {
   return undefined;
 }
 
-function clean<T extends object>(errors: T): T {
-  return Object.fromEntries(Object.entries(errors).filter(([, message]) => message)) as T;
-}
-
 export function validateRegistration(form: Registration): FieldErrors<Registration> {
-  const name = length(form.displayName);
-  const password = length(form.password);
-  return clean({
+  const name = characters(form.displayName);
+  const password = characters(form.password);
+  return onlyErrors({
     displayName:
       name < nameLength.min || name > nameLength.max
         ? `Ім’я має містити від ${nameLength.min} до ${nameLength.max} символів`
@@ -41,7 +34,7 @@ export function validateRegistration(form: Registration): FieldErrors<Registrati
 }
 
 export function validateCredentials(form: Credentials): FieldErrors<Credentials> {
-  return clean({
+  return onlyErrors({
     email: checkEmail(form.email),
     password: form.password ? undefined : 'Введіть пароль',
   });
