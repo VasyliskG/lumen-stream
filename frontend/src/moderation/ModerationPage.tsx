@@ -9,6 +9,7 @@ import {
 } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { categoryLabel, categoryLabels } from './findings.ts';
+import { ModerationNav } from './ModerationNav.tsx';
 import { QueueCard } from './QueueCard.tsx';
 import { Stats } from './Stats.tsx';
 
@@ -43,6 +44,7 @@ export function ModerationPage() {
           Оновити чергу
         </button>
       </div>
+      <ModerationNav />
       <Stats />
       <div className="filter queue-filter">
         <label htmlFor="category">Причина</label>
