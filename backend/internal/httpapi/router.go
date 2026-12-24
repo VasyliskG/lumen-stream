@@ -38,7 +38,9 @@ type Deps struct {
 	Playlists *playlist.Service
 	// Moderation is the queue of moderators.
 	Moderation *moderation.Queue
-	Limiter    *ratelimit.Limiter
+	// Rules changes the rules and thresholds of moderation.
+	Rules   *moderation.Settings
+	Limiter *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
 	// TrustedProxies is the number of reverse proxies in front of the server.
@@ -111,6 +113,12 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/moderation/queue", s.withRole(s.listModerationQueue, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/moderation/queue/{checkId}/decision", s.withRole(s.decideModeration, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("GET /api/v1/moderation/stats", s.withRole(s.getModerationStats, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/moderation/thresholds", s.withRole(s.listThresholds, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("PUT /api/v1/moderation/thresholds", s.withRole(s.setThresholds, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/moderation/rules", s.withRole(s.listRules, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/moderation/rules", s.withRole(s.createRule, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("PUT /api/v1/moderation/rules/{ruleId}", s.withRole(s.updateRule, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("DELETE /api/v1/moderation/rules/{ruleId}", s.withRole(s.deleteRule, identity.RoleModerator, identity.RoleAdmin))
 
 	mux.HandleFunc("GET /api/v1/admin/users", s.withRole(s.listUsers, identity.RoleAdmin))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{userId}", s.withRole(s.updateUser, identity.RoleAdmin))

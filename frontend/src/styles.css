@@ -1395,3 +1395,110 @@ textarea {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.settings-section {
+  margin-top: 2.5rem;
+}
+
+.latin-warning {
+  margin-top: 0.75rem;
+}
+
+.settings-section h2,
+.settings-section h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.settings-section h2 {
+  font-size: 1.375rem;
+}
+
+.settings-section h3 {
+  margin-top: 2rem;
+  font-size: 1.125rem;
+}
+
+.settings-section > p {
+  max-width: 44rem;
+  margin-top: 0.5rem;
+}
+
+.settings-section > .form-group {
+  max-width: 34rem;
+  margin-top: 1.25rem;
+}
+
+.settings-section > .form-group .form {
+  margin-top: 0;
+}
+
+.rules {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule {
+  display: grid;
+  gap: 0.125rem;
+  padding-block: 0.75rem;
+}
+
+.rules .rule + .rule {
+  border-top: 1px solid #cdd3e4;
+}
+
+.rule-value {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rule-off .rule-value {
+  font-weight: inherit;
+  color: var(--muted);
+}
+
+.rule .form {
+  margin-top: 0.5rem;
+}
+
+.thresholds {
+  display: grid;
+  gap: 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thresholds:empty {
+  display: none;
+}
+
+.threshold {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  align-items: start;
+  gap: 0.75rem 1rem;
+}
+
+.threshold .link-button {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding-top: 0;
+}
+
+.settings-section .form:has(.thresholds) {
+  max-width: 44rem;
+}
+
+@media (width < 40rem) {
+  .threshold {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .threshold .field:first-child {
+    grid-column: 1 / -1;
+  }
+}

@@ -84,6 +84,8 @@ var errorStatuses = []struct {
 	{history.ErrNotFound, http.StatusNotFound},
 	{moderation.ErrCheckNotFound, http.StatusNotFound},
 	{moderation.ErrNotInQueue, http.StatusConflict},
+	{moderation.ErrRuleNotFound, http.StatusNotFound},
+	{moderation.ErrRuleConflict, http.StatusConflict},
 	{moderation.ErrUnavailable, http.StatusBadGateway},
 	{playlist.ErrNotFound, http.StatusNotFound},
 	{playlist.ErrTooMany, http.StatusConflict},

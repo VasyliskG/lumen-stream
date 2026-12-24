@@ -8,6 +8,7 @@ import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
 import { ModerationPage } from './moderation/ModerationPage.tsx';
+import { RulesPage } from './moderation/RulesPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
 import { PlaylistPage } from './playlists/PlaylistPage.tsx';
 import { PlaylistsPage } from './playlists/PlaylistsPage.tsx';
@@ -54,6 +55,11 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'moderation',
               loader: requireModerator(queryClient),
               element: <ModerationPage />,
+            },
+            {
+              path: 'moderation/rules',
+              loader: requireModerator(queryClient),
+              element: <RulesPage />,
             },
             { path: '*', element: <NotFoundPage /> },
           ],

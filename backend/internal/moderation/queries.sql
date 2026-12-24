@@ -89,6 +89,9 @@ INSERT INTO audit_log (actor_id, action, target_type, target_id, details)
 VALUES ((SELECT id FROM users WHERE id = sqlc.narg(actor_id)::uuid), sqlc.arg(action),
         sqlc.arg(target_type), sqlc.arg(target_id), sqlc.arg(details));
 
+-- name: LockSettings :exec
+SELECT pg_advisory_xact_lock(hashtext('moderation.settings'));
+
 -- name: CountChecks :one
 SELECT count(*) FILTER (WHERE created_at >= sqlc.arg(since) AND status = 'allowed' AND NOT is_escalated) AS allowed,
        count(*) FILTER (WHERE created_at >= sqlc.arg(since) AND status = 'rejected' AND NOT is_escalated) AS rejected,

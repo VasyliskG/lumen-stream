@@ -1486,7 +1486,8 @@ paths:
       tags:
       - moderation
       summary: Thresholds by category
-      description: Requires the `moderator` role.
+      description: A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9. Requires the
+        `moderator` or `admin` role.
       responses:
         '200':
           description: OK
@@ -1507,8 +1508,8 @@ paths:
       tags:
       - moderation
       summary: Replace thresholds
-      description: '`reviewAt` must not exceed `rejectAt`. New values apply to the next check. Requires the `moderator`
-        role.'
+      description: 'The new list replaces the old one. `reviewAt` must not exceed `rejectAt`. New values apply to the
+        next check, the change goes to the audit log. Requires the `moderator` or `admin` role.'
       requestBody:
         required: true
         content:
@@ -1541,7 +1542,7 @@ paths:
       tags:
       - moderation
       summary: Rules
-      description: Requires the `moderator` role.
+      description: Requires the `moderator` or `admin` role.
       responses:
         '200':
           description: OK
@@ -1562,7 +1563,8 @@ paths:
       tags:
       - moderation
       summary: Add a rule
-      description: Requires the `moderator` role.
+      description: Applies to the next check, the change goes to the audit log. 409 means that the same rule exists or
+        there are already 1000 rules. Requires the `moderator` or `admin` role.
       requestBody:
         required: true
         content:
@@ -1592,7 +1594,8 @@ paths:
       tags:
       - moderation
       summary: Change a rule
-      description: Requires the `moderator` role.
+      description: Applies to the next check, the change goes to the audit log. Requires the `moderator` or `admin`
+        role.
       parameters:
       - name: ruleId
         in: path
@@ -1630,7 +1633,8 @@ paths:
       tags:
       - moderation
       summary: Delete a rule
-      description: Requires the `moderator` role.
+      description: Applies to the next check, the change goes to the audit log. Requires the `moderator` or `admin`
+        role.
       parameters:
       - name: ruleId
         in: path
@@ -2663,6 +2667,8 @@ components:
       properties:
         category:
           type: string
+          minLength: 1
+          maxLength: 50
         reviewAt:
           type: number
           minimum: 0
@@ -2688,6 +2694,9 @@ components:
           type: string
           minLength: 1
           maxLength: 200
+          description: 'A word or a phrase for `stop_word`: whole words are compared, without regard to case, repeated
+            letters and Latin letters that look like Cyrillic ones. A whole number for the other kinds: from 0 to 1000
+            links or from 1 to 20000 characters in one text'
         action:
           type: string
           enum:

@@ -112,9 +112,11 @@ type CheckDetails struct {
 
 // Client calls the moderation service.
 type Client struct {
-	checksURL string
-	key       string
-	http      *http.Client
+	checksURL     string
+	rulesURL      string
+	thresholdsURL string
+	key           string
+	http          *http.Client
 }
 
 // NewClient returns a client for the service at baseURL, e.g.
@@ -128,9 +130,11 @@ func NewClient(baseURL, key string) (*Client, error) {
 		return nil, fmt.Errorf("moderation URL: %q must look like https://host or http://host:port", baseURL)
 	}
 	return &Client{
-		checksURL: u.JoinPath("v1", "checks").String(),
-		key:       key,
-		http:      &http.Client{Timeout: requestTimeout},
+		checksURL:     u.JoinPath("v1", "checks").String(),
+		rulesURL:      u.JoinPath("v1", "rules").String(),
+		thresholdsURL: u.JoinPath("v1", "thresholds").String(),
+		key:           key,
+		http:          &http.Client{Timeout: requestTimeout},
 	}, nil
 }
 
@@ -238,7 +242,11 @@ func (c *Client) call(
 	if err != nil {
 		return fmt.Errorf("read the moderation answer: %w", err)
 	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusCreated:
+	case http.StatusNoContent:
+		return nil
+	default:
 		return newStatusError(resp.StatusCode, answer)
 	}
 	if err := json.Unmarshal(answer, dst); err != nil {
@@ -266,14 +274,16 @@ func validate(items []Item) error {
 type statusError struct {
 	status  int
 	message string
+	fields  map[string]string // invalid input by field name
 }
 
 func newStatusError(status int, answer []byte) *statusError {
 	var body struct {
-		Error string `json:"error"`
+		Error  string            `json:"error"`
+		Fields map[string]string `json:"fields"`
 	}
 	_ = json.Unmarshal(answer, &body) // a proxy may answer with a page instead of JSON
-	return &statusError{status: status, message: body.Error}
+	return &statusError{status: status, message: body.Error, fields: body.Fields}
 }
 
 func (e *statusError) Error() string {

@@ -60,6 +60,7 @@ func newTestApp(t *testing.T) *testApp {
 		History:        history.NewService(pool, app.files),
 		Playlists:      playlist.NewService(pool, app.files),
 		Moderation:     app.moderation.queue(t, app),
+		Rules:          app.moderation.settings(t, app),
 		Limiter:        app.limiter,
 		TrustedProxies: 1,
 	}))

@@ -41,6 +41,7 @@ type fakeModeration struct {
 	calls   []string
 	status  int    // when set, every answer has this status
 	decided func() // runs after a decision is stored and before the answer
+	fakeSettings
 }
 
 func newFakeModeration(t *testing.T) *fakeModeration {
@@ -103,6 +104,7 @@ func newFakeModeration(t *testing.T) *fakeModeration {
 		}
 		writeJSON(w, http.StatusOK, answer)
 	})
+	f.handleSettings(t, handle)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	f.url = srv.URL

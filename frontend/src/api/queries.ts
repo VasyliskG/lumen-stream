@@ -213,3 +213,14 @@ export const moderationStatsQuery = (days: 7 | 30) =>
     queryKey: [...moderationKey, 'stats', days],
     queryFn: () => unwrap(api.GET('/moderation/stats', { params: { query: { days } } })),
   });
+
+/** Rules of the moderation service, the oldest first. */
+export const rulesQuery = queryOptions({
+  queryKey: [...moderationKey, 'rules'],
+  queryFn: () => unwrap(api.GET('/moderation/rules')),
+});
+
+export const thresholdsQuery = queryOptions({
+  queryKey: [...moderationKey, 'thresholds'],
+  queryFn: () => unwrap(api.GET('/moderation/thresholds')),
+});

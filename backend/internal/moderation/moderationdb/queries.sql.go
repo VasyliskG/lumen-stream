@@ -355,6 +355,15 @@ func (q *Queries) LockComment(ctx context.Context, id uuid.UUID) (LockCommentRow
 	return i, err
 }
 
+const lockSettings = `-- name: LockSettings :exec
+SELECT pg_advisory_xact_lock(hashtext('moderation.settings'))
+`
+
+func (q *Queries) LockSettings(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockSettings)
+	return err
+}
+
 const lockVideo = `-- name: LockVideo :one
 SELECT status, content_version, title, description FROM videos WHERE id = $1 FOR UPDATE
 `
