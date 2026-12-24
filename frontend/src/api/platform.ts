@@ -822,12 +822,12 @@ export interface paths {
     };
     /**
      * Thresholds by category
-     * @description Requires the `moderator` role.
+     * @description A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9. Requires the `moderator` or `admin` role.
      */
     get: operations['listThresholds'];
     /**
      * Replace thresholds
-     * @description `reviewAt` must not exceed `rejectAt`. New values apply to the next check. Requires the `moderator` role.
+     * @description The new list replaces the old one. `reviewAt` must not exceed `rejectAt`. New values apply to the next check, the change goes to the audit log. Requires the `moderator` or `admin` role.
      */
     put: operations['setThresholds'];
     post?: never;
@@ -846,13 +846,13 @@ export interface paths {
     };
     /**
      * Rules
-     * @description Requires the `moderator` role.
+     * @description Requires the `moderator` or `admin` role.
      */
     get: operations['listRules'];
     put?: never;
     /**
      * Add a rule
-     * @description Requires the `moderator` role.
+     * @description Applies to the next check, the change goes to the audit log. 409 means that the same rule exists or there are already 1000 rules. Requires the `moderator` or `admin` role.
      */
     post: operations['createRule'];
     delete?: never;
@@ -871,13 +871,13 @@ export interface paths {
     get?: never;
     /**
      * Change a rule
-     * @description Requires the `moderator` role.
+     * @description Applies to the next check, the change goes to the audit log. Requires the `moderator` or `admin` role.
      */
     put: operations['updateRule'];
     post?: never;
     /**
      * Delete a rule
-     * @description Requires the `moderator` role.
+     * @description Applies to the next check, the change goes to the audit log. Requires the `moderator` or `admin` role.
      */
     delete: operations['deleteRule'];
     options?: never;
@@ -1285,6 +1285,7 @@ export interface components {
     RuleInput: {
       /** @enum {string} */
       kind: 'stop_word' | 'max_links' | 'max_length';
+      /** @description A word or a phrase for `stop_word`: whole words are compared, without regard to case, repeated letters and Latin letters that look like Cyrillic ones. A whole number for the other kinds: from 0 to 1000 links or from 1 to 20000 characters in one text */
       value: string;
       /** @enum {string} */
       action: 'review' | 'reject';

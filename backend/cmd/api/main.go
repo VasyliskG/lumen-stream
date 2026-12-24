@@ -96,7 +96,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	var moderationClient *moderation.Client
 	if cfg.ModerationURL == "" {
-		logger.Warn("MODERATION_URL is not set: moderators cannot open the queue")
+		logger.Warn("MODERATION_URL is not set: moderators cannot open the queue and the rules")
 	} else if moderationClient, err = moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey); err != nil {
 		return err
 	}
@@ -115,6 +115,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			History:        history.NewService(pool, files),
 			Playlists:      playlist.NewService(pool, files),
 			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
+			Rules:          moderation.NewSettings(pool, moderationClient, logger),
 			Limiter:        ratelimit.New(rdb),
 			SecureCookies:  cfg.Production(),
 			TrustedProxies: cfg.TrustedProxies,

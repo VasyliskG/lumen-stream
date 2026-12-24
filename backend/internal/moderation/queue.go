@@ -153,15 +153,15 @@ func (s *Queue) details(ctx context.Context, rows []moderationdb.ListQueueRow) (
 	defer cancel()
 	checks, err := s.client.List(ctx, ids)
 	if err != nil {
-		return nil, s.unavailable(ctx, err)
+		return nil, unavailable(ctx, s.logger, err)
 	}
 	return checks, nil
 }
 
 // unavailable hides the reason from the moderator and keeps it in the log.
-func (s *Queue) unavailable(ctx context.Context, err error) error {
+func unavailable(ctx context.Context, logger *slog.Logger, err error) error {
 	if !errors.Is(ctx.Err(), context.Canceled) { // otherwise the moderator has left, and nothing is broken
-		s.logger.Error("moderation request failed", "error", err)
+		logger.Error("moderation request failed", "error", err)
 	}
 	return ErrUnavailable
 }
@@ -245,7 +245,7 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 			s.logger.Warn("the decision is not saved in the moderation service", "check", id, "error", err)
 			stored = wanted
 		} else if err != nil {
-			return s.unavailable(ctx, err)
+			return unavailable(ctx, s.logger, err)
 		}
 	}
 	// The service has the decision, so a closed browser must not stop the rest.

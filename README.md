@@ -98,7 +98,7 @@ The API server reads its settings from environment variables:
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
 | `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos and comments wait and are not published, and the moderator queue answers `502` |
-| `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review`; the worker alone needs only `check` |
+| `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, which answers `502` |
 
 `make api` fills in the connection strings for the local Docker services.
 
@@ -154,7 +154,7 @@ How the verdict is made:
 
 A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and stores a decision, which overrides the verdict. Images are kept in the service's own bucket; the queue gives signed links that work for one hour.
 
-To let the platform use the service in Docker, create a client with `--scopes check,review`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
+To let the platform use the service in Docker, create a client with `--scopes check,review,configure`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
 
 A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to the list in `moderation/cmd/moderation/main.go`.
 
@@ -202,6 +202,8 @@ Then the worker sends the title, description, tags and frames to the moderation 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
 Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
+
+On the page `/moderation/rules` they change the rules and thresholds that the service applies to the platform. New values work from the next check; published content is not checked again. Every change goes to the audit log with the old and the new values. The key of the platform needs the scope `configure` for this. The scopes of a key do not change, so a platform with an older key needs a new one: add a key to the same client with `POST /v1/clients/{clientId}/keys`, which needs an `admin` key. A new client would start without the rules and the checks of the old one.
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 
