@@ -6,6 +6,7 @@ import { catalogUrl } from '../catalog/filter.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { formatDate, formatViews } from '../ui/format.ts';
+import { AddToPlaylist } from '../playlists/AddToPlaylist.tsx';
 import { Comments } from '../social/Comments.tsx';
 import { LikeButton } from '../social/LikeButton.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
@@ -52,6 +53,7 @@ function Watch({ video }: { video: Video }) {
           <div className="watch-actions">
             <SubscribeButton channelId={video.channel.id} />
             <LikeButton video={video} />
+            <AddToPlaylist videoId={video.id} />
           </div>
         </div>
         <p className="watch-facts">

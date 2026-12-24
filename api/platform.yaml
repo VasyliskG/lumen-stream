@@ -922,6 +922,14 @@ paths:
       tags:
       - playlists
       summary: Own playlists
+      description: Newest first. A user has at most 200 playlists, so they come in one answer.
+      parameters:
+      - name: videoId
+        in: query
+        description: Tell for every playlist whether it contains this video
+        schema:
+          type: string
+          format: uuid
       responses:
         '200':
           description: OK
@@ -931,6 +939,8 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Playlist'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
     post:
@@ -938,6 +948,7 @@ paths:
       tags:
       - playlists
       summary: Create a playlist
+      description: The answer is 409 when the user already has 200 playlists.
       requestBody:
         required: true
         content:
@@ -955,12 +966,19 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /playlists/{playlistId}:
     get:
       operationId: getPlaylist
       tags:
       - playlists
       summary: Playlist with videos
+      description: |-
+        Only published videos are listed. A video that is hidden now stays in the playlist and returns to its place
+        when it is published again. A private playlist exists only for its owner.
       security:
       - {}
       - session: []
@@ -1011,6 +1029,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     delete:
       operationId: deletePlaylist
       tags:
@@ -1030,12 +1050,17 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /playlists/{playlistId}/videos:
     put:
       operationId: setPlaylistVideos
       tags:
       - playlists
-      summary: Replace the ordered list of videos
+      summary: Change the order of videos
+      description: |-
+        The list must contain exactly the videos that `getPlaylist` returns, in the new order. If the playlist has
+        changed since then, the answer is 409 and nothing is saved. Hidden videos keep their places.
       parameters:
       - name: playlistId
         in: path
@@ -1068,6 +1093,71 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /playlists/{playlistId}/videos/{videoId}:
+    put:
+      operationId: addPlaylistVideo
+      tags:
+      - playlists
+      summary: Add a video to the end of a playlist
+      description: |-
+        The user must be allowed to watch the video. A repeated request changes nothing. The answer is 409 when the
+        playlist already has 500 videos.
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: removePlaylistVideo
+      tags:
+      - playlists
+      summary: Remove a video from a playlist
+      description: A repeated request changes nothing.
+      parameters:
+      - name: playlistId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /feed:
     get:
       operationId: getFeed
@@ -2274,6 +2364,10 @@ components:
           type: boolean
         itemCount:
           type: integer
+          description: Number of published videos
+        containsVideo:
+          type: boolean
+          description: Only in the list of own playlists that was requested with `videoId`
       required:
       - id
       - ownerId

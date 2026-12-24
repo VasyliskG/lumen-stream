@@ -121,6 +121,22 @@ export const historyQuery = infiniteQueryOptions({
   getNextPageParam: (page) => page.nextCursor,
 });
 
+/** All lists of own playlists, with and without a video. */
+export const playlistsKey = ['playlists'];
+
+/** Own playlists. With a video, each one also tells whether it contains that video. */
+export const playlistsQuery = (videoId?: string) =>
+  queryOptions({
+    queryKey: videoId ? [...playlistsKey, videoId] : playlistsKey,
+    queryFn: () => unwrap(api.GET('/playlists', { params: { query: { videoId } } })),
+  });
+
+export const playlistQuery = (playlistId: string) =>
+  queryOptions({
+    queryKey: ['playlist', playlistId],
+    queryFn: () => unwrap(api.GET('/playlists/{playlistId}', { params: { path: { playlistId } } })),
+  });
+
 export const commentsQuery = (videoId: string) =>
   infiniteQueryOptions({
     queryKey: ['video', videoId, 'comments'],

@@ -220,8 +220,25 @@ textarea {
 
   /* The links of a signed-in user do not fit next to the logo. */
   .account-user {
+    flex-wrap: wrap;
     flex-basis: 100%;
     justify-content: space-between;
+    gap: 0 0.5rem;
+    font-size: 0.875rem;
+  }
+}
+
+/* The links of a signed-in user leave no room for the search on a tablet. */
+@media (48rem <= width < 60rem) {
+  .header:has(.account-user):not(:has(+ .stage)) {
+    flex-wrap: wrap;
+    padding-bottom: 0.875rem;
+  }
+
+  .header:has(.account-user) .search {
+    flex-basis: 100%;
+    order: 1;
+    max-width: none;
   }
 }
 
@@ -1106,4 +1123,81 @@ textarea {
   flex-wrap: wrap;
   gap: 0 1.25rem;
   font-size: 0.9375rem;
+}
+
+/* Playlists */
+
+.playlists,
+.playlist-choice {
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.playlist {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 1rem;
+}
+
+.playlists .playlist + .playlist {
+  border-top: 1px solid #cdd3e4;
+}
+
+.playlist h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.playlist h2 a {
+  color: inherit;
+}
+
+.playlist-title,
+.playlist-name {
+  overflow-wrap: anywhere;
+}
+
+.playlist-facts {
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.playlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.25rem;
+}
+
+.playlist-actions [aria-disabled='true'] {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* Many playlists scroll inside the dialog, so the form stays in reach. */
+.playlist-choice {
+  display: grid;
+  gap: 0.875rem;
+  max-height: 40dvh;
+  /* Room for the focus outline of the marks. */
+  padding: 0.375rem;
+  overflow-y: auto;
+}
+
+.playlist-choice .playlist-facts {
+  display: block;
+}
+
+.dialog .playlist-choice p,
+.dialog .form p {
+  margin-block: 0.375rem 0;
+}
+
+.dialog .form + .link-button {
+  margin-top: 1rem;
 }

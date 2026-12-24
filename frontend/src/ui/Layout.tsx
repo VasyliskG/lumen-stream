@@ -53,6 +53,7 @@ function Account() {
     <div className="account account-user">
       <Link to="/subscriptions">Підписки</Link>
       <Link to="/history">Історія</Link>
+      <Link to="/playlists">Плейлисти</Link>
       <Link to="/studio">Студія</Link>
       <span className="account-name">{user.displayName}</span>
       <button

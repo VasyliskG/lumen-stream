@@ -11,6 +11,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
@@ -24,16 +25,17 @@ type BuildInfo struct {
 
 // Deps are the services and settings the HTTP layer needs.
 type Deps struct {
-	Logger   *slog.Logger
-	Info     BuildInfo
-	Identity *identity.Service
-	Catalog  *catalog.Service
-	Channels *channel.Service
-	Videos   *video.Service
-	Social   *social.Service
-	Comments *comment.Service
-	History  *history.Service
-	Limiter  *ratelimit.Limiter
+	Logger    *slog.Logger
+	Info      BuildInfo
+	Identity  *identity.Service
+	Catalog   *catalog.Service
+	Channels  *channel.Service
+	Videos    *video.Service
+	Social    *social.Service
+	Comments  *comment.Service
+	History   *history.Service
+	Playlists *playlist.Service
+	Limiter   *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
 	// TrustedProxies is the number of reverse proxies in front of the server.
@@ -86,6 +88,14 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/history", s.signedIn(s.listHistory))
 	mux.HandleFunc("DELETE /api/v1/history", s.signedIn(s.clearHistory))
 	mux.HandleFunc("DELETE /api/v1/history/{videoId}", s.signedIn(s.deleteHistoryItem))
+	mux.HandleFunc("GET /api/v1/playlists", s.signedIn(s.listMyPlaylists))
+	mux.HandleFunc("POST /api/v1/playlists", s.signedIn(s.createPlaylist))
+	mux.HandleFunc("GET /api/v1/playlists/{playlistId}", s.maybeSignedIn(s.getPlaylistDetails))
+	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}", s.signedIn(s.updatePlaylist))
+	mux.HandleFunc("DELETE /api/v1/playlists/{playlistId}", s.signedIn(s.deletePlaylist))
+	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}/videos", s.signedIn(s.setPlaylistVideos))
+	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.addPlaylistVideo))
+	mux.HandleFunc("DELETE /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.removePlaylistVideo))
 
 	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.createVideo, identity.RoleAuthor))
 	mux.HandleFunc("GET /api/v1/studio/videos", s.withRole(s.listMyVideos, identity.RoleAuthor))

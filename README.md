@@ -205,6 +205,8 @@ The player gets its playlists from the API, which checks access every time and s
 
 While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video. Clearing the history does not change the number of views.
 
+Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
+
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
 
 ## License
