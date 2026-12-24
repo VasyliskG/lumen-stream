@@ -496,10 +496,16 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Own playlists */
+    /**
+     * Own playlists
+     * @description Newest first. A user has at most 200 playlists, so they come in one answer.
+     */
     get: operations['listMyPlaylists'];
     put?: never;
-    /** Create a playlist */
+    /**
+     * Create a playlist
+     * @description The answer is 409 when the user already has 200 playlists.
+     */
     post: operations['createPlaylist'];
     delete?: never;
     options?: never;
@@ -514,7 +520,11 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Playlist with videos */
+    /**
+     * Playlist with videos
+     * @description Only published videos are listed. A video that is hidden now stays in the playlist and returns to its place
+     *     when it is published again. A private playlist exists only for its owner.
+     */
     get: operations['getPlaylist'];
     /** Rename or change visibility */
     put: operations['updatePlaylist'];
@@ -534,10 +544,39 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** Replace the ordered list of videos */
+    /**
+     * Change the order of videos
+     * @description The list must contain exactly the videos that `getPlaylist` returns, in the new order. If the playlist has
+     *     changed since then, the answer is 409 and nothing is saved. Hidden videos keep their places.
+     */
     put: operations['setPlaylistVideos'];
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/playlists/{playlistId}/videos/{videoId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Add a video to the end of a playlist
+     * @description The user must be allowed to watch the video. A repeated request changes nothing. The answer is 409 when the
+     *     playlist already has 500 videos.
+     */
+    put: operations['addPlaylistVideo'];
+    post?: never;
+    /**
+     * Remove a video from a playlist
+     * @description A repeated request changes nothing.
+     */
+    delete: operations['removePlaylistVideo'];
     options?: never;
     head?: never;
     patch?: never;
@@ -1105,7 +1144,10 @@ export interface components {
       ownerId: string;
       title: string;
       isPublic: boolean;
+      /** @description Number of published videos */
       itemCount: number;
+      /** @description Only in the list of own playlists that was requested with `videoId` */
+      containsVideo?: boolean;
     };
     PlaylistDetails: components['schemas']['Playlist'] & {
       videos: components['schemas']['VideoCard'][];
@@ -2214,7 +2256,10 @@ export interface operations {
   };
   listMyPlaylists: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Tell for every playlist whether it contains this video */
+        videoId?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -2230,6 +2275,7 @@ export interface operations {
           'application/json': components['schemas']['Playlist'][];
         };
       };
+      400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
     };
   };
@@ -2257,6 +2303,8 @@ export interface operations {
       };
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   getPlaylist: {
@@ -2309,6 +2357,7 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   deletePlaylist: {
@@ -2331,6 +2380,7 @@ export interface operations {
       };
       401: components['responses']['Unauthorized'];
       404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   setPlaylistVideos: {
@@ -2360,6 +2410,57 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  addPlaylistVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        playlistId: string;
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  removePlaylistVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        playlistId: string;
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   getFeed: {
