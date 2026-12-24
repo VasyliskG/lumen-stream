@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role moderation moderation-client web install hooks tools sqlc test lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role demo moderation moderation-client web install hooks tools sqlc test lint audit fmt build up down logs ps
 
 -include .env
 
@@ -35,6 +35,16 @@ worker: ## Run the background worker (needs make services and FFmpeg)
 
 grant-role: ## Give a role: make grant-role EMAIL=me@example.com ROLE=admin
 	cd backend && go run ./cmd/api grant-role "$(EMAIL)" "$(ROLE)"
+
+# "export" and "value" keep the password out of the printed command and leave a $ in it alone.
+demo: export DEMO_PASSWORD := $(value DEMO_PASSWORD)
+demo: export MODERATION_API_KEY := $(value MODERATION_API_KEY)
+demo: export APP_ENV := $(APP_ENV)
+demo: export DEMO_API_URL ?= http://localhost:$(or $(API_PORT),8080)
+# In .env the address may be the one inside Docker, but the command runs outside.
+demo: export MODERATION_URL := $(patsubst http://moderation:%,http://localhost:$(or $(MODERATION_PORT),8090),$(MODERATION_URL))
+demo: ## Fill an empty platform with demo data: make demo DEMO_PASSWORD=... (needs FFmpeg)
+	@cd backend && go run ./cmd/demo
 
 moderation: ## Run the moderation service on :8090 (needs make services)
 	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation

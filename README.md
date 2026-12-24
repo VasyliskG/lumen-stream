@@ -79,7 +79,7 @@ make web       # web client on http://localhost:5173, /api is proxied to the API
 
 Run `make help` for all targets, `make test` and `make lint` before pushing.
 
-`make tools` downloads actionlint, hadolint, Gitleaks, sqlc and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits.
+`make tools` downloads actionlint, hadolint, Gitleaks, sqlc, Squawk and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits. `scripts/lint-migrations.sh` checks new migrations with Squawk; the rules are in `.squawk.toml`.
 
 Commit subjects follow `DYP-<number>: <summary>`, where the number is the task in the tracker.
 
@@ -212,6 +212,50 @@ While a signed-in user watches, the player sends events: the start, the position
 Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
+
+### Demo data
+
+`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
+
+The platform must be connected to the moderation service, and here the key also needs the scope `configure`, because the command adds two rules. For the Docker stack:
+
+```bash
+make up
+docker compose -f infra/compose.yaml exec moderation \
+  /moderation create-client platform --scopes check,review,configure
+# put MODERATION_URL=http://moderation:8090 and the key as MODERATION_API_KEY into .env
+make up
+read -rs DEMO_PASSWORD && export DEMO_PASSWORD   # at least 10 characters
+make demo
+```
+
+If the platform already has a client, add a key with these scopes to it (`POST /v1/clients/{clientId}/keys`): rules belong to a client, not to a key.
+
+All accounts use this password, and it is not stored anywhere else. Authors are `demo-olena`, `demo-taras`, `demo-marko` and `demo-sofiia`, viewers are `demo-ivan`, `demo-nadiia` and `demo-petro`, and there are `demo-moderator` and `demo-admin`; the addresses end with `@example.com`.
+
+One video and one comment stay in the moderator queue on purpose, and one comment is rejected by a rule. A repeated run adds only what is missing, so after a failure just start it again. With `APP_ENV=production` the command refuses to work. For servers started with `make api`, `make worker`, `make moderation` and `make web`, set `MODERATION_URL=http://localhost:8090`; `make web` is needed because uploads go through the site. `DEMO_API_URL` changes the address of the API.
+
+The files are not in the repository. The command takes them from the addresses in `backend/cmd/demo/catalog.go`, checks their SHA-256 and keeps them in the cache folder of the user (`~/.cache/lumen-stream-demo`). The excerpts are shortened, scaled down to 720p and converted, and the description of every video names the author and the licence:
+
+| Film | Author | License |
+| --- | --- | --- |
+| [Sintel, trailer](https://durian.blender.org/sharing/) | © copyright Blender Foundation, durian.blender.org | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Elephants Dream](https://orange.blender.org/blog/creative-commons-license-2/) | © copyright 2006, Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/) |
+| [Zooming onto the galaxies NGC 1512 and NGC 1510](https://esahubble.org/videos/heic1712a/) | ESA/Hubble, Digitized Sky Survey, Nick Risinger (skysurvey.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Dancing Raisins](https://commons.wikimedia.org/wiki/File:Dancing_Raisins.webm) | Martin.Zapletal | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Frozen drop](https://commons.wikimedia.org/wiki/File:Frozen_drop.webm) | Maxim Bilovitskiy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Additive colors](https://commons.wikimedia.org/wiki/File:Additive_colors.ogv) | Zátonyi Sándor (Fizped) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Tomato Juice Rainbow](https://commons.wikimedia.org/wiki/File:Tomato_Juice_Rainbow.webm) | Martin.Zapletal | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [2015-09-25-Fähre-Bamberg](https://commons.wikimedia.org/wiki/File:2015-09-25-F%C3%A4hre-Bamberg.webm) | Ermell | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| [Great Seto Bridge - Aug 17 2017](https://commons.wikimedia.org/wiki/File:Great_Seto_Bridge_-_Aug_17_2017.webm) | Nesnad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Sagano Scenic Railway - Aug 2017](https://commons.wikimedia.org/wiki/File:Sagano_Scenic_Railway_-_Aug_2017.webm) | Nesnad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Tour de France 2023 - franchissement de la Garonne à Langon - Peloton](https://commons.wikimedia.org/wiki/File:Tour_de_France_2023_-_franchissement_de_la_Garonne_%C3%A0_Langon_-_Peloton.webm) | Philh-591 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [How to crochet sl st turning into ch](https://commons.wikimedia.org/wiki/File:How_to_crochet_sl_st_turning_into_ch.webm) | Bastique | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Cooking Salmon 20200410 141528](https://commons.wikimedia.org/wiki/File:Cooking_Salmon_20200410_141528.webm) | Edvaldo LL Souza | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [Cuisine au wok au Sun Sep (Beynost)](https://commons.wikimedia.org/wiki/File:Cuisine_au_wok_au_Sun_Sep_%28Beynost%29.webm) | Benoît Prieur | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [A grazing horse at the Écomusée de la Bintinais](https://commons.wikimedia.org/wiki/File:A_grazing_horse_at_the_%C3%89comus%C3%A9e_de_la_Bintinais.webm) | Seb35 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [Cat behaviour - self-grooming](https://commons.wikimedia.org/wiki/File:Cat_behaviour_-_self-grooming.webm) | Learnerktm | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [German shepherd eating apple (1)](https://commons.wikimedia.org/wiki/File:German_shepherd_eating_apple_%281%29.webm) | Shadster | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
 ## License
 
