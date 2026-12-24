@@ -117,16 +117,17 @@ func (s *server) setMyCategories(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type categoryBody struct {
+	ID   int16  `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
 func (s *server) listCategories(w http.ResponseWriter, r *http.Request) {
 	categories, err := s.Catalog.Categories(r.Context())
 	if err != nil {
 		s.fail(w, r, err)
 		return
-	}
-	type categoryBody struct {
-		ID   int16  `json:"id"`
-		Slug string `json:"slug"`
-		Name string `json:"name"`
 	}
 	body := make([]categoryBody, 0, len(categories))
 	for _, c := range categories {

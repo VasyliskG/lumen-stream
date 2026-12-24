@@ -38,6 +38,12 @@ export const channelQuery = (channelId: string) =>
     queryFn: () => unwrap(api.GET('/channels/{channelId}', { params: { path: { channelId } } })),
   });
 
+export const videoQuery = (videoId: string) =>
+  queryOptions({
+    queryKey: ['video', videoId],
+    queryFn: () => unwrap(api.GET('/videos/{videoId}', { params: { path: { videoId } } })),
+  });
+
 /** Everything the author sees in the studio. */
 export const studioKey = ['studio'];
 

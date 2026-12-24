@@ -105,3 +105,30 @@ DELETE FROM video_renditions WHERE video_id = $1;
 
 -- name: AddRendition :exec
 INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALUES ($1, $2, $3, $4);
+
+-- name: GetWatchable :one
+-- Everyone sees published videos. Their author and moderators also see the ones
+-- whose files are ready.
+SELECT v.id, v.title, v.description, v.status, v.thumbnail_key, v.duration_ms, v.view_count,
+       v.like_count, v.published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
+       k.id AS category_id, k.slug AS category_slug, k.name AS category_name,
+       ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
+       EXISTS (SELECT 1 FROM likes l
+               WHERE l.video_id = v.id AND l.user_id = sqlc.narg(viewer_id)) AS is_liked,
+       COALESCE((SELECT p.position_ms FROM watch_progress p
+                 WHERE p.video_id = v.id AND p.user_id = sqlc.narg(viewer_id)
+                   AND NOT p.is_finished), 0)::integer AS resume_at_ms
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+JOIN categories k ON k.id = v.category_id
+WHERE v.id = sqlc.arg(id)
+  AND (v.status = 'published'
+       OR (v.status IN ('moderation', 'review', 'rejected')
+           AND (c.owner_id = sqlc.narg(viewer_id) OR sqlc.arg(is_moderator)::boolean)));
+
+-- name: ListRenditions :many
+SELECT height, bitrate_kbps, playlist_key FROM video_renditions
+WHERE video_id = $1
+ORDER BY height DESC;

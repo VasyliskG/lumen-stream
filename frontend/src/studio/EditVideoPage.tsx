@@ -7,7 +7,7 @@ import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
-import { needsFile } from './status.ts';
+import { canWatch, needsFile } from './status.ts';
 import { Thumbnail } from './Thumbnail.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
 import { acceptedFiles, checkFile, uploads, useUpload } from './uploads.ts';
@@ -63,6 +63,11 @@ function Editor({ video }: { video: StudioVideo }) {
         <div className="video-text">
           <VideoStatus video={video} />
           <UploadProgress videoId={video.id} />
+          {canWatch(video.status) && (
+            <p>
+              <Link to={`/videos/${video.id}`}>Дивитися</Link>
+            </p>
+          )}
         </div>
       </div>
       <NewFile video={video} />
@@ -77,7 +82,7 @@ function Editor({ video }: { video: StudioVideo }) {
         {(errors) => (
           <>
             <VideoFields errors={errors} video={video} />
-            {['moderation', 'review', 'published', 'rejected'].includes(video.status) && (
+            {canWatch(video.status) && (
               <p className="field-hint">
                 Якщо змінити назву, опис або теги, відео знову пройде перевірку. До її завершення
                 його бачите лише ви.

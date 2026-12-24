@@ -6,6 +6,7 @@ export type Credentials = components['schemas']['Credentials'];
 export type Channel = components['schemas']['Channel'];
 export type ChannelInput = components['schemas']['ChannelInput'];
 export type StudioVideo = components['schemas']['StudioVideo'];
+export type Video = components['schemas']['Video'];
 export type VideoInput = components['schemas']['VideoInput'];
 export type VideoStatus = components['schemas']['VideoStatus'];
 export type SourceType = components['schemas']['UploadRequest']['contentType'];

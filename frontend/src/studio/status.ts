@@ -29,6 +29,11 @@ export function explainReason({ status, reason }: StudioVideo): string | null {
   return null;
 }
 
+/** The files are ready, so the author can watch the video before others do. */
+export function canWatch(status: VideoStatus): boolean {
+  return ['moderation', 'review', 'published', 'rejected'].includes(status);
+}
+
 /** The author can send a file only while the video has none. */
 export function needsFile(status: VideoStatus): boolean {
   return status === 'awaiting_upload' || status === 'failed';

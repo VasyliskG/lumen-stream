@@ -11,6 +11,7 @@ import { EditVideoPage } from './studio/EditVideoPage.tsx';
 import { NewVideoPage } from './studio/NewVideoPage.tsx';
 import { StudioPage } from './studio/StudioPage.tsx';
 import { Layout } from './ui/Layout.tsx';
+import { WatchPage } from './watch/WatchPage.tsx';
 
 export function createRoutes(queryClient: QueryClient): RouteObject[] {
   return [
@@ -25,6 +26,7 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'login', loader: requireGuest(queryClient), element: <LoginPage /> },
             { path: 'register', loader: requireGuest(queryClient), element: <RegisterPage /> },
             { path: 'welcome', loader: requireUser(queryClient), element: <WelcomePage /> },
+            { path: 'videos/:videoId', element: <WatchPage /> },
             { path: 'studio', loader: requireChannel(queryClient), element: <StudioPage /> },
             { path: 'studio/new', loader: requireChannel(queryClient), element: <NewVideoPage /> },
             {
