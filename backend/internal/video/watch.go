@@ -90,7 +90,19 @@ func (s *Service) Watch(ctx context.Context, viewer Viewer, id uuid.UUID) (Page,
 }
 
 func (s *Service) watchable(ctx context.Context, viewer Viewer, id uuid.UUID) (videodb.GetWatchableRow, error) {
-	row, err := s.q.GetWatchable(ctx, videodb.GetWatchableParams{
+	return getWatchable(ctx, s.q, viewer, id)
+}
+
+// CheckWatchable returns ErrNotFound unless the viewer may see the video. Other
+// modules call it in their own transactions before they act on a video, so the
+// rule of who sees what stays in one place.
+func CheckWatchable(ctx context.Context, db videodb.DBTX, viewer Viewer, id uuid.UUID) error {
+	_, err := getWatchable(ctx, videodb.New(db), viewer, id)
+	return err
+}
+
+func getWatchable(ctx context.Context, q *videodb.Queries, viewer Viewer, id uuid.UUID) (videodb.GetWatchableRow, error) {
+	row, err := q.GetWatchable(ctx, videodb.GetWatchableParams{
 		ID: id, ViewerID: viewer.ID, IsModerator: viewer.IsModerator,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

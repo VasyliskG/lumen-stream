@@ -1,10 +1,13 @@
 import createClient from 'openapi-fetch';
 import type { components, paths } from './platform.ts';
 
+export type User = components['schemas']['User'];
 export type Registration = components['schemas']['Registration'];
 export type Credentials = components['schemas']['Credentials'];
 export type Channel = components['schemas']['Channel'];
 export type ChannelInput = components['schemas']['ChannelInput'];
+export type Comment = components['schemas']['Comment'];
+export type CommentInput = components['schemas']['CommentInput'];
 export type StudioVideo = components['schemas']['StudioVideo'];
 export type Video = components['schemas']['Video'];
 export type VideoCard = components['schemas']['VideoCard'];

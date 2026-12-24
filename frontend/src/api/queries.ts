@@ -9,6 +9,7 @@ import {
   ApiError,
   unwrap,
   type StudioVideo,
+  type User,
   type VideoFilter,
   type VideoStatus,
 } from './client.ts';
@@ -37,6 +38,13 @@ export const meQuery = queryOptions({
     }
   },
 });
+
+/** What a guest saw has no likes, subscriptions or hidden comments of the user. */
+export function startSession(queryClient: QueryClient, user: User) {
+  // The header follows the user query, so that one stays.
+  queryClient.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== meQuery.queryKey[0] });
+  queryClient.setQueryData(meQuery.queryKey, user);
+}
 
 export const categoriesQuery = queryOptions({
   queryKey: ['categories'],
@@ -87,6 +95,34 @@ export const videoQuery = (videoId: string) =>
   queryOptions({
     queryKey: ['video', videoId],
     queryFn: () => unwrap(api.GET('/videos/{videoId}', { params: { path: { videoId } } })),
+  });
+
+export const subscriptionsQuery = infiniteQueryOptions({
+  queryKey: ['subscriptions'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/subscriptions', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
+export const commentsQuery = (videoId: string) =>
+  infiniteQueryOptions({
+    queryKey: ['video', videoId, 'comments'],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/videos/{videoId}/comments', {
+          params: {
+            path: { videoId },
+            query: { cursor: pageParam ?? undefined, limit: 20 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
   });
 
 /** Everything the author sees in the studio. */

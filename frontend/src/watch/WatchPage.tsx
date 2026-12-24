@@ -6,6 +6,9 @@ import { catalogUrl } from '../catalog/filter.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { formatDate, formatViews } from '../ui/format.ts';
+import { Comments } from '../social/Comments.tsx';
+import { LikeButton } from '../social/LikeButton.tsx';
+import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { Player } from './Player.tsx';
 
 export function WatchPage() {
@@ -42,9 +45,15 @@ function Watch({ video }: { video: Video }) {
           <p className="notice">Відео ще не опубліковане: його бачать лише автор і модератори.</p>
         )}
         <h1>{video.title}</h1>
-        <p className="watch-channel">
-          <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
-        </p>
+        <div className="watch-bar">
+          <p className="watch-channel">
+            <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
+          </p>
+          <div className="watch-actions">
+            <SubscribeButton channelId={video.channel.id} />
+            <LikeButton video={video} />
+          </div>
+        </div>
         <p className="watch-facts">
           {video.publishedAt && (
             <>
@@ -65,6 +74,7 @@ function Watch({ video }: { video: Video }) {
             ))}
           </ul>
         )}
+        <Comments videoId={video.id} />
       </div>
     </>
   );
