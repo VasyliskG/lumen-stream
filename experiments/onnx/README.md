@@ -82,7 +82,26 @@ probe quality -model text -labels /data/labelling.csv    # both precisions, from
 probe quality -model text2 -labels /data/labelling.csv
 ```
 
-**The table for these texts waits for the labels.** Until then the service uses `text2` in int8: `text` is ruled out by its recall, and int8 is almost as good as float32 on the crowdsourced set, two to three times faster and needs less than half of the memory.
+One person labelled all 400 texts, 79 as toxic:
+
+| Model | From | Precision | Recall | F1 | Macro F1 | False alarms | Missed |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `text` float32 | 0.5 | 0.750 | 0.076 | 0.138 | 0.516 | 2 | 73 |
+| `text` float32 | 0.9 | 0.750 | 0.076 | 0.138 | 0.516 | 2 | 73 |
+| `text` int8 | 0.5 | 0.714 | 0.063 | 0.116 | 0.505 | 2 | 74 |
+| `text` int8 | 0.9 | 0.714 | 0.063 | 0.116 | 0.505 | 2 | 74 |
+| `text2` float32 | 0.5 | 0.594 | 0.759 | 0.667 | 0.785 | 41 | 19 |
+| `text2` float32 | 0.9 | 0.615 | 0.747 | 0.674 | 0.792 | 37 | 20 |
+| `text2` int8 | 0.5 | 0.679 | 0.722 | 0.699 | 0.811 | 27 | 22 |
+| `text2` int8 | 0.9 | 0.692 | 0.684 | 0.688 | 0.806 | 24 | 25 |
+
+- The service uses `text2` in int8. `text` finds only 5 or 6 of 79 toxic texts. On this set int8 is not worse than float32, and it is faster and smaller, but the two disagree on 25 of 400 verdicts.
+- F1 of `text2` falls from 0.96 on its training set to 0.70 here.
+- The set is small. The 95 % intervals (Wilson) for `text2` int8 from 0.5 are 0.57-0.77 for precision and 0.61-0.81 for recall, so the difference between int8 and float32 is not proven. With one person there is no measure of agreement.
+- The precision holds only for this set: rough words are over-represented in it.
+- The threshold 0.9 changes little, because the model is almost always sure. A higher threshold does not remove the false alarms.
+- **False alarms** of `text2`: swearing at nobody (surprise, complaints about life), rough words about the enemy in war news, and a rude word inside a neutral one, such as a kind of berry.
+- **Missed** by `text2`: insults without profanity, such as "дебіл", "виродки", "сволота" or "тварюки" next to a complaint, sarcasm, and distorted words.
 
 ## Insults in long texts
 
