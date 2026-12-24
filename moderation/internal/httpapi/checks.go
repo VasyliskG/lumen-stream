@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -74,15 +77,44 @@ func newCheckBody(c check.Check) checkBody {
 	return body
 }
 
+type checkItem struct {
+	Kind  analysis.Kind `json:"kind"`
+	Label string        `json:"label"`
+	Text  *string       `json:"text"`
+	Data  []byte        `json:"data"`
+}
+
+// checkItems reads at most one item over the limit, which is enough to refuse
+// the request. A body of the allowed size could hold millions of empty items.
+type checkItems []checkItem
+
+func (c *checkItems) UnmarshalJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	start, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if start == nil { // null is the same as no items
+		return nil
+	}
+	if start != json.Delim('[') {
+		return errors.New("items must be an array")
+	}
+	for dec.More() && len(*c) <= check.MaxItems {
+		var item checkItem
+		if err := dec.Decode(&item); err != nil {
+			return err
+		}
+		*c = append(*c, item)
+	}
+	return nil
+}
+
 func (s *server) createCheck(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Items []struct {
-			Kind  analysis.Kind `json:"kind"`
-			Label string        `json:"label"`
-			Text  *string       `json:"text"`
-			Data  []byte        `json:"data"`
-		} `json:"items"`
-		Reference *string `json:"reference"`
+		Items     checkItems `json:"items"`
+		Reference *string    `json:"reference"`
 	}
 	if !readJSONUpTo(w, r, &in, maxCheckBytes) {
 		return

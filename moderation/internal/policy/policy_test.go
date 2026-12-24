@@ -39,6 +39,10 @@ func TestStopWords(t *testing.T) {
 		{"привіт", "при\u200bвіт", true},
 		{"привіт", "при\u00adвіт", true},
 		{"привіт", "п\u0336ривіт", true},
+		{"казино", "к\u00e1зин\u00f3", true}, // Latin a and o with accents, one character each
+		{"казино", "ка\u0301зино", true},
+		{"привіт", "пр\u045dвіт", true}, // Cyrillic и with a grave accent
+		{"мій", "мии", false},
 		{"привіт", "привітання", false},
 		{"привіт", "неприві т", false},
 		{"їжак", "ïжак", true},        // Latin i with two dots

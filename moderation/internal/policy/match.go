@@ -18,6 +18,10 @@ var lookalikes = map[rune]rune{
 	'o': 'о', 'p': 'р', 't': 'т', 'x': 'х', 'y': 'у', 'ï': 'ї', 'ë': 'ё',
 }
 
+// ownMarks are the Cyrillic letters whose mark makes another letter. All other
+// accents are decoration.
+const ownMarks = "йїё"
+
 // letterRun is a letter that stands count times in a row.
 type letterRun struct {
 	letter rune
@@ -65,13 +69,10 @@ func words(text string) []word {
 
 	var all []word
 	var current word
-	for _, r := range text {
-		if letter, ok := lookalikes[r]; ok {
-			r = letter
-		}
+	for _, r := range plainLetters(text) {
 		switch {
-		case unicode.IsMark(r) || strings.ContainsRune("'’‘ʼ`´′", r):
-			// Accents are decoration, and an apostrophe is typed in many ways.
+		case strings.ContainsRune("'’‘ʼ`´′", r):
+			// An apostrophe is typed in many ways.
 		case unicode.IsLetter(r) || unicode.IsDigit(r):
 			if n := len(current); n > 0 && current[n-1].letter == r {
 				current[n-1].count++
@@ -87,6 +88,31 @@ func words(text string) []word {
 		all = append(all, current)
 	}
 	return all
+}
+
+// plainLetters removes accents and replaces the lookalikes. The accents go
+// first, because a Latin letter with an accent imitates a Cyrillic one too.
+func plainLetters(text string) string {
+	var b strings.Builder
+	for _, r := range text {
+		if letter, ok := lookalikes[r]; ok {
+			b.WriteRune(letter)
+			continue
+		}
+		if r < utf8.RuneSelf || strings.ContainsRune(ownMarks, r) {
+			b.WriteRune(r)
+			continue
+		}
+		for _, part := range norm.NFD.String(string(r)) {
+			if letter, ok := lookalikes[part]; ok {
+				part = letter
+			}
+			if !unicode.IsMark(part) {
+				b.WriteRune(part)
+			}
+		}
+	}
+	return b.String()
 }
 
 // linkPattern finds addresses with a scheme or www, short links like bit.ly/abc

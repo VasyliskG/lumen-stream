@@ -350,6 +350,17 @@ func TestCheckValidation(t *testing.T) {
 		t.Errorf("21 items: fields = %v", got.Fields)
 	}
 	c.wantWithKey(http.StatusBadRequest, "k", "POST", "/v1/checks", `{"items":[{"kind":"image","data":"%%%"}]}`, nil)
+	for _, body := range []string{`{"items":{}}`, `{"items":"a"}`, `{"items":[{"kind":"text","text":"a","extra":1}]}`} {
+		c.wantWithKey(http.StatusBadRequest, "k", "POST", "/v1/checks", body, nil)
+	}
+	c.wantField("items", "POST", "/v1/checks", `{"items":null}`)
+	// Only the first items are read, so the answer stays small.
+	got = errorBody{}
+	c.wantWithKey(http.StatusBadRequest, "k", "POST", "/v1/checks",
+		`{"items":[`+strings.Repeat("{},", 1_000_000)+`{}]}`, &got)
+	if got.Fields["items"] == "" || len(got.Fields) > 100 {
+		t.Errorf("a million items: %d fields, want items and few others", len(got.Fields))
+	}
 	if n := count(t, app.pool, "checks"); n != 0 {
 		t.Errorf("%d checks are stored, want none", n)
 	}
