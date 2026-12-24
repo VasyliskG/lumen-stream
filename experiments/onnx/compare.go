@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/binary"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/VasyliskG/lumen-stream/experiments/onnx/imageprep"
@@ -195,35 +197,23 @@ func readPixels(path string) ([]float32, error) {
 	return values, binary.Read(file, binary.LittleEndian, values)
 }
 
-// quality checks the labelled dataset with both precisions of a text model.
+// quality checks labelled texts with both precisions of a text model.
 func quality(s settings) error {
-	rows, err := readReference(s)
+	rows, err := labelledRows(s)
 	if err != nil {
 		return err
 	}
-	rows = slices.DeleteFunc(rows, func(r row) bool { return r.Source != "dataset" })
 	answers := map[string][]float64{}
 	for _, precision := range []string{"float32", "int8"} {
 		if answers[precision], err = checkAll(s, precision, rows); err != nil {
 			return err
 		}
-		var truePositive, falsePositive, falseNegative, trueNegative float64
-		for i, margin := range answers[precision] {
-			switch toxic := margin >= 0; {
-			case toxic && rows[i].Toxic == 1:
-				truePositive++
-			case toxic:
-				falsePositive++
-			case rows[i].Toxic == 1:
-				falseNegative++
-			default:
-				trueNegative++
-			}
+		for _, threshold := range []float64{0.5, 0.9} {
+			fmt.Printf("%s %s from %.1f: %s\n", s.model, precision, threshold, count(rows, answers[precision], threshold))
 		}
-		f1 := 2 * truePositive / (2*truePositive + falsePositive + falseNegative)
-		f1Neutral := 2 * trueNegative / (2*trueNegative + falsePositive + falseNegative)
-		fmt.Printf("%s %s: texts %d, precision %.3f, recall %.3f, F1 %.3f, macro F1 %.3f\n", s.model, precision, len(rows),
-			truePositive/(truePositive+falsePositive), truePositive/(truePositive+falseNegative), f1, (f1+f1Neutral)/2)
+		if s.labels != "" {
+			printMistakes(rows, answers[precision])
+		}
 	}
 	var result answerDrift
 	for i, margin := range answers["float32"] {
@@ -231,6 +221,80 @@ func quality(s settings) error {
 	}
 	fmt.Printf("%s int8 against float32: %s\n", s.model, &result)
 	return nil
+}
+
+func labelledRows(s settings) ([]row, error) {
+	if s.labels != "" {
+		file, err := os.Open(s.labels)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = file.Close() }()
+		return readLabels(file)
+	}
+	rows, err := readReference(s)
+	return slices.DeleteFunc(rows, func(r row) bool { return r.Source != "dataset" }), err
+}
+
+// readLabels reads the file of python/sample.py after a person has filled it in.
+func readLabels(file io.Reader) ([]row, error) {
+	lines, err := csv.NewReader(file).ReadAll()
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) < 2 || strings.TrimPrefix(lines[0][0], "\ufeff") != "toxic" || lines[0][1] != "text" {
+		return nil, errors.New("the file must have the columns toxic and text, separated by commas")
+	}
+	rows := make([]row, 0, len(lines)-1)
+	for i, line := range lines[1:] {
+		if line[0] != "0" && line[0] != "1" {
+			return nil, fmt.Errorf("row %d: toxic is %q, want 0 or 1", i+2, line[0])
+		}
+		r := row{Text: line[1]}
+		if line[0] == "1" {
+			r.Toxic = 1
+		}
+		rows = append(rows, r)
+	}
+	return rows, nil
+}
+
+// confusion counts right and wrong answers.
+type confusion struct{ truePositive, falsePositive, falseNegative, trueNegative float64 }
+
+func count(rows []row, margins []float64, threshold float64) confusion {
+	var c confusion
+	for i, margin := range margins {
+		switch toxic := probability(margin) >= threshold; {
+		case toxic && rows[i].Toxic == 1:
+			c.truePositive++
+		case toxic:
+			c.falsePositive++
+		case rows[i].Toxic == 1:
+			c.falseNegative++
+		default:
+			c.trueNegative++
+		}
+	}
+	return c
+}
+
+func (c confusion) String() string {
+	wrong := c.falsePositive + c.falseNegative
+	f1 := 2 * c.truePositive / (2*c.truePositive + wrong)
+	f1Neutral := 2 * c.trueNegative / (2*c.trueNegative + wrong)
+	return fmt.Sprintf("precision %.3f, recall %.3f, F1 %.3f, macro F1 %.3f; right toxic %.0f, false alarms %.0f, missed %.0f, right neutral %.0f",
+		c.truePositive/(c.truePositive+c.falsePositive), c.truePositive/(c.truePositive+c.falseNegative), f1, (f1+f1Neutral)/2,
+		c.truePositive, c.falsePositive, c.falseNegative, c.trueNegative)
+}
+
+func printMistakes(rows []row, margins []float64) {
+	for i, r := range rows {
+		p := probability(margins[i])
+		if toxic := p >= 0.5; toxic != (r.Toxic == 1) {
+			fmt.Printf("  %s %.3f %s\n", map[bool]string{true: "false alarm", false: "missed"}[toxic], p, r.Text)
+		}
+	}
 }
 
 // checkAll uses one thread per check and many checks at once: this is faster

@@ -50,8 +50,53 @@ The whole crowdsourced dataset, 2500 toxic and 2500 neutral texts, toxic from 0.
 | `text2` float32 | 0.958 | 0.965 | 0.961 | 0.961 |
 | `text2` int8 | 0.966 | 0.953 | 0.959 | 0.960 |
 
+From 0.9 the numbers are nearly the same, because both models are almost always sure:
+
+| Model | Precision | Recall | F1 |
+| --- | --- | --- | --- |
+| `text` float32 | 0.971 | 0.150 | 0.259 |
+| `text` int8 | 0.969 | 0.137 | 0.240 |
+| `text2` float32 | 0.963 | 0.963 | 0.963 |
+| `text2` int8 | 0.972 | 0.945 | 0.958 |
+
 - `text` misses 85 % of the toxic texts. The 0.99 in its model card is for a test set that was collected in the same way as its training set.
 - The numbers of `text2` are **too good**: it was trained on this dataset. Its training log (563 steps per epoch, 500 texts for evaluation) fits 4500 of the 5000 texts. Its model card gives F1 0.906, but an independent set is needed to compare the two models.
+
+## Independent texts
+
+No suitable labelled Ukrainian set was found in December 2026 (Hugging Face, GitHub, Zenodo, papers):
+
+| Set | Why not |
+| --- | --- |
+| [ukr-detect/ukr-toxicity-dataset](https://huggingface.co/datasets/ukr-detect/ukr-toxicity-dataset) and the copies in `textdetox` | `text2` was trained on it |
+| [ukr-toxicity-dataset-seminatural](https://huggingface.co/datasets/ukr-detect/ukr-toxicity-dataset-seminatural) | labels by keywords; training set of `text` |
+| [Dmytrir510/ukr-tweets-sentiment-toxicity-sarcasm](https://huggingface.co/datasets/Dmytrir510/ukr-tweets-sentiment-toxicity-sarcasm), MIT, 1795 tweets | 753 texts, among them 319 of 359 toxic ones, are also in the training set of `text2`; 40 toxic texts are left, and nothing says who made the labels |
+| [Stetsenko, 2023](https://arxiv.org/abs/2311.10514), 2043 tweets | a model made a part of the labels; the paper forbids to pass the texts on |
+
+So the texts need labels made by a person. `python/sample.py` takes 400 short Ukrainian texts from [YShynkarov/COSMUS](https://huggingface.co/datasets/YShynkarov/COSMUS) (`2dceb00`, MIT): Telegram comments and reviews of 2022-2024. Texts that are also in the training sets above are left out; there were 3. To keep enough toxic texts, 150 have rough words, 150 are negative and 100 are other ones, so the share of toxic texts does not show how often they really occur, and explicit words are over-represented.
+
+```bash
+python sample.py                        # data/labelling.csv, always the same texts
+# a person writes 1 (toxic) or 0 into the first column of every row, without looking at the models
+probe quality -model text -labels /data/labelling.csv    # both precisions, from 0.5 and 0.9, and all mistakes
+probe quality -model text2 -labels /data/labelling.csv
+```
+
+**The table for these texts waits for the labels.** Until then the service uses `text2` in int8: `text` is ruled out by its recall, and int8 is almost as good as float32 on the crowdsourced set, two to three times faster and needs less than half of the memory.
+
+## Insults in long texts
+
+A window of 512 tokens is not enough to find an insult: among neutral words the model does not see it. 80 toxic comments of the dataset were added one by one to the end of neutral texts of about 500 tokens (`text2` int8, from 0.5):
+
+| How the text is checked | Found | False alarms in 60 real calm posts longer than 700 characters |
+| --- | --- | --- |
+| The comment alone, for comparison | 92 % | |
+| Windows of 512 tokens | 0 % | 0 % |
+| Windows of 128 tokens | 9 % | 0 % |
+| Windows of 64 tokens | 10 % | 0 % |
+| Windows of 512 tokens and every sentence | 90 % | 2 % |
+
+The comments come from the training set of `text2`, so only the difference between the rows matters. The price is more false alarms in short texts too: 7 % instead of 5 % of the neutral dataset texts that have several sentences. The calm posts are COSMUS texts that people called neutral or positive.
 
 ## Time and memory
 
