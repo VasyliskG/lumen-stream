@@ -347,7 +347,7 @@ paths:
       parameters:
       - name: q
         in: query
-        description: Full-text query
+        description: Every word must be in the title or description. Endings of Ukrainian words do not matter.
         schema:
           type: string
           maxLength: 200
@@ -363,7 +363,7 @@ paths:
           type: string
       - name: sort
         in: query
-        description: Order
+        description: "`relevance` needs `q`, otherwise it is the same as `newest`"
         schema:
           type: string
           enum:

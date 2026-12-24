@@ -1,0 +1,99 @@
+package httpapi
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
+)
+
+const maxSearchLength = 200
+
+type videoCardBody struct {
+	ID           uuid.UUID      `json:"id"`
+	Title        string         `json:"title"`
+	Channel      channelRefBody `json:"channel"`
+	ThumbnailURL *string        `json:"thumbnailUrl"`
+	DurationMs   int32          `json:"durationMs"`
+	ViewCount    int64          `json:"viewCount"`
+	PublishedAt  time.Time      `json:"publishedAt"`
+}
+
+func newVideoCardBody(c catalog.Card) videoCardBody {
+	return videoCardBody{
+		ID: c.ID, Title: c.Title, Channel: channelRefBody(c.Channel), ThumbnailURL: c.ThumbnailURL,
+		DurationMs: c.DurationMs, ViewCount: c.ViewCount, PublishedAt: c.PublishedAt,
+	}
+}
+
+// isText reports whether PostgreSQL accepts the value.
+func isText(value string) bool {
+	return utf8.ValidString(value) && !strings.ContainsRune(value, 0)
+}
+
+func (s *server) searchVideos(w http.ResponseWriter, r *http.Request) {
+	before, limit, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	f := catalog.Filter{
+		Text: query.Get("q"), Tag: query.Get("tag"), Sort: catalog.SortNewest, Before: before, Limit: limit,
+	}
+	if !isText(f.Text) || utf8.RuneCountInString(f.Text) > maxSearchLength {
+		writeError(w, http.StatusBadRequest, "q must be text of at most 200 characters")
+		return
+	}
+	if !isText(f.Tag) {
+		writeError(w, http.StatusBadRequest, "tag is not valid")
+		return
+	}
+	if raw := query.Get("categoryId"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 16)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "categoryId is not valid")
+			return
+		}
+		category := int16(id)
+		f.CategoryID = &category
+	}
+	if raw := query.Get("sort"); raw != "" {
+		f.Sort = catalog.Sort(raw)
+		if !f.Sort.Valid() {
+			writeError(w, http.StatusBadRequest, "sort is unknown")
+			return
+		}
+	}
+	cards, next, err := s.Catalog.Search(r.Context(), f)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newPageBody(cards, next, newVideoCardBody))
+}
+
+func (s *server) listChannelVideos(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "channelId")
+	if !ok {
+		return
+	}
+	before, limit, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.Channels.Get(r.Context(), id, nil); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cards, next, err := s.Catalog.ChannelVideos(r.Context(), id, before, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newPageBody(cards, next, newVideoCardBody))
+}

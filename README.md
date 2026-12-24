@@ -137,6 +137,8 @@ After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 
+The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
+
 ## License
 
 lumen-stream is free software, licensed under the [GNU Affero General Public License v3.0](LICENSE).

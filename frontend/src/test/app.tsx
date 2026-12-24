@@ -7,7 +7,8 @@ import { newQueryClient } from '../api/queries.ts';
 import { createRoutes } from '../routes.tsx';
 
 type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
-type Handler = Reply | ((body: unknown) => Reply);
+type Query = Record<string, string>;
+type Handler = Reply | ((body: unknown, query: Query) => Reply);
 
 export const guest: Reply = { status: 401, body: { error: 'session is missing or expired' } };
 export const user = {
@@ -20,16 +21,18 @@ export const user = {
 
 /** Replaces the server. Keys look like "POST /auth/login". */
 export function mockServer(handlers: Record<string, Handler>) {
-  const calls: { key: string; body: unknown }[] = [];
+  const calls: { key: string; body: unknown; query?: Query }[] = [];
   const all: Record<string, Handler> = { 'GET /me': guest, ...handlers };
   vi.stubGlobal('fetch', async (request: Request) => {
-    const key = `${request.method} ${new URL(request.url).pathname.replace('/api/v1', '')}`;
+    const url = new URL(request.url);
+    const key = `${request.method} ${url.pathname.replace('/api/v1', '')}`;
+    const query = Object.fromEntries(url.searchParams);
     const text = await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
-    calls.push({ key, body });
+    calls.push({ key, body, query: url.search ? query : undefined });
     const handler = all[key];
     if (!handler) throw new Error(`Unexpected request: ${key}`);
-    const reply = typeof handler === 'function' ? handler(body) : handler;
+    const reply = typeof handler === 'function' ? handler(body, query) : handler;
     return new Response(reply.body === undefined ? null : JSON.stringify(reply.body), {
       status: reply.status,
       headers: { 'Content-Type': 'application/json', ...reply.headers },

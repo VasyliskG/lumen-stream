@@ -4,8 +4,9 @@ import { requireChannel, requireGuest, requireUser } from './auth/guards.ts';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { RegisterPage } from './auth/RegisterPage.tsx';
 import { WelcomePage } from './auth/WelcomePage.tsx';
+import { CatalogPage } from './catalog/CatalogPage.tsx';
+import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
-import { HomePage } from './pages/HomePage.tsx';
 import { ChannelPage } from './studio/ChannelPage.tsx';
 import { EditVideoPage } from './studio/EditVideoPage.tsx';
 import { NewVideoPage } from './studio/NewVideoPage.tsx';
@@ -22,10 +23,11 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
         {
           errorElement: <ErrorPage />,
           children: [
-            { index: true, element: <HomePage /> },
+            { index: true, element: <CatalogPage /> },
             { path: 'login', loader: requireGuest(queryClient), element: <LoginPage /> },
             { path: 'register', loader: requireGuest(queryClient), element: <RegisterPage /> },
             { path: 'welcome', loader: requireUser(queryClient), element: <WelcomePage /> },
+            { path: 'channels/:channelId', element: <ChannelVideosPage /> },
             { path: 'videos/:videoId', element: <WatchPage /> },
             { path: 'studio', loader: requireChannel(queryClient), element: <StudioPage /> },
             { path: 'studio/new', loader: requireChannel(queryClient), element: <NewVideoPage /> },

@@ -95,7 +95,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Logger:         logger,
 			Info:           httpapi.BuildInfo{Version: version, Commit: commit},
 			Identity:       identity.NewService(pool),
-			Catalog:        catalog.NewService(pool),
+			Catalog:        catalog.NewService(pool, files),
 			Channels:       channel.NewService(pool),
 			Videos:         video.NewService(pool, files),
 			Limiter:        ratelimit.New(rdb),

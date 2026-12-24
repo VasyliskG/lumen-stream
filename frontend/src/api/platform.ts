@@ -1662,13 +1662,13 @@ export interface operations {
   searchVideos: {
     parameters: {
       query?: {
-        /** @description Full-text query */
+        /** @description Every word must be in the title or description. Endings of Ukrainian words do not matter. */
         q?: string;
         /** @description Category */
         categoryId?: number;
         /** @description Tag name */
         tag?: string;
-        /** @description Order */
+        /** @description `relevance` needs `q`, otherwise it is the same as `newest` */
         sort?: 'relevance' | 'newest' | 'popular';
         /** @description Value of `nextCursor` from the previous page */
         cursor?: components['parameters']['Cursor'];

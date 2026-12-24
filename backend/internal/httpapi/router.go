@@ -63,6 +63,8 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/channels/{channelId}", s.maybeSignedIn(s.getChannel))
 	mux.HandleFunc("PUT /api/v1/channels/{channelId}", s.withRole(s.updateChannel, identity.RoleAuthor))
 
+	mux.HandleFunc("GET /api/v1/videos", s.searchVideos)
+	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/hls/{playlist}", s.maybeSignedIn(s.getPlaylist))
 

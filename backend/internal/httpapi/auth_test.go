@@ -41,7 +41,7 @@ func newTestApp(t *testing.T) *testApp {
 	srv := httptest.NewServer(NewRouter(Deps{
 		Logger:         slog.New(slog.DiscardHandler),
 		Identity:       app.identity,
-		Catalog:        catalog.NewService(pool),
+		Catalog:        catalog.NewService(pool, app.files),
 		Channels:       channel.NewService(pool),
 		Videos:         video.NewService(pool, app.files),
 		Limiter:        ratelimit.New(testenv.Redis(t)),

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, ScrollRestoration, useNavigate } from 'react-router';
 import { api, unwrap } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
+import { SearchForm } from '../catalog/SearchForm.tsx';
 import { uploads } from '../studio/uploads.ts';
 
 export function Layout() {
@@ -12,6 +13,7 @@ export function Layout() {
           <span className="logo-lamp" aria-hidden="true" />
           lumen-stream
         </Link>
+        <SearchForm />
         <Account />
       </header>
       <Outlet />
