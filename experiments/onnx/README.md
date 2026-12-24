@@ -1,0 +1,121 @@
+# Probe: moderation models in Go
+
+Can Go run the moderation models, or does the analyzer need Python? This folder answers with numbers. It is an experiment: nothing here is a part of the services, and CI does not build it.
+
+**Conclusion: Go is suitable.** The tokens are the same as in Python, the float32 models give the same answers, and the time stays within the limits. The weak place is not Go but the quality of the first text model, see [Quality](#quality-of-the-text-models).
+
+| Reason to go back to Python | Limit | Result |
+| --- | --- | --- |
+| Tokens differ from the reference | any | 0 of 5263 texts |
+| 95 % of text checks | 300 ms | 20 ms for real comments, 227 ms for 512 tokens (float32, 4 threads) |
+| 95 % of image checks | 1 s | 116 ms (float32, 4 threads) |
+| Stable work in a container | 10 minutes | no errors, memory +5 MiB (int8) and +6 MiB (float32) after the first 30 s |
+
+One condition: with **one** thread a text of 512 tokens does not fit into 300 ms, it takes 748 ms in float32 and 306 ms in int8. Long texts need more threads; 4 are enough for both.
+
+## Models and licenses
+
+| Name here | Model | Revision | License |
+| --- | --- | --- | --- |
+| `text` | [ukr-detect/ukr-toxicity-classifier](https://huggingface.co/ukr-detect/ukr-toxicity-classifier) | `a12b21a` | OpenRAIL++ |
+| `text2` | [dardem/xlm-roberta-base-uk-toxicity](https://huggingface.co/dardem/xlm-roberta-base-uk-toxicity) | `df92262` | OpenRAIL++ |
+| `image` | [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) | `96cb0d0` | Apache-2.0 |
+
+The licenses are those that the model cards declare. Both text models are made from XLM-RoBERTa (MIT), the image model from ViT (Apache-2.0). OpenRAIL++ allows use and distribution, also commercial, but it lists forbidden uses, and these limits must be passed on together with the model. The labelled texts come from [ukr-detect/ukr-toxicity-dataset](https://huggingface.co/datasets/ukr-detect/ukr-toxicity-dataset) (`7ce81ee`, OpenRAIL). They are posts of real people, so the repository has only the script that downloads them.
+
+## Same answers as in Python
+
+The reference is PyTorch with Transformers. "Verdict" means `allow`, `review` or `reject` with the default thresholds of the moderation service, 0.5 and 0.9.
+
+| Check | Result |
+| --- | --- |
+| Tokens | the same for 263 own texts (apostrophes, emoji, mixed alphabets, invisible characters, lengths around 512 tokens) and 5000 texts of the dataset |
+| `text`, `text2` float32 | 663 texts, no verdict changed, logits differ by at most 0.0001 |
+| `text` int8 | 3 of 663 verdicts changed; int8 against float32 on the whole dataset: 50 of 5000 |
+| `text2` int8 | 36 of 663 verdicts changed; int8 against float32 on the whole dataset: 103 of 5000 |
+| Prepared pixels | PNG: identical; JPEG and WebP: 0.1 of 255 on average, at most 14, because the decoders round differently |
+| `image` float32 | 63 pictures, no verdict changed, logits differ by at most 0.11 |
+| `image` int8 | 63 pictures, no verdict changed, logits differ by at most 0.32 |
+
+All pictures are neutral and the model is sure about each of them, so "no verdict changed" says little about the image model near the thresholds. The logits say more.
+
+## Quality of the text models
+
+The whole crowdsourced dataset, 2500 toxic and 2500 neutral texts, toxic from 0.5:
+
+| Model | Precision | Recall | F1 | Macro F1 |
+| --- | --- | --- | --- | --- |
+| `text` float32 | 0.969 | 0.152 | 0.263 | 0.482 |
+| `text` int8 | 0.969 | 0.140 | 0.244 | 0.471 |
+| `text2` float32 | 0.958 | 0.965 | 0.961 | 0.961 |
+| `text2` int8 | 0.966 | 0.953 | 0.959 | 0.960 |
+
+- `text` misses 85 % of the toxic texts. The 0.99 in its model card is for a test set that was collected in the same way as its training set.
+- The numbers of `text2` are **too good**: it was trained on this dataset. Its training log (563 steps per epoch, 500 texts for evaluation) fits 4500 of the 5000 texts. Its model card gives F1 0.906, but an independent set is needed to compare the two models.
+
+## Time and memory
+
+Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, Debian 13, ONNX Runtime 1.31.0, CPU only. The virtual machine does not see which cores are fast and which are economical. One check at a time, a new container for every line, files already in the disk cache. The time includes tokenization, or decoding and resizing of a 1280x720 JPEG. "Comments" are texts of the dataset (median 21 tokens), "long" is 512 tokens, the maximum of the model.
+
+| Input | Model | 1 thread: p50 / p95, ms | 4 threads | 8 threads | Start, s | Memory, MiB | Peak, MiB |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Text, comments | float32 | 37 / 59 | 14 / 20 | 12 / 18 | 1.51 | 1727 | 2254 |
+| Text, comments | int8 | 12 / 20 | 6 / 8 | 5 / 8 | 0.92 | 753 | 920 |
+| Text, long | float32 | 719 / 748 | 224 / 227 | 182 / 194 | 1.72 | 1755 | 2245 |
+| Text, long | int8 | 302 / 306 | 98 / 99 | 80 / 86 | 0.92 | 777 | 913 |
+| Image | float32 | 273 / 298 | 92 / 116 | 88 / 99 | 0.48 | 596 | 601 |
+| Image | int8 | 100 / 121 | 42 / 56 | 47 / 57 | 0.25 | 183 | 184 |
+
+The start (time until the first answer) and the memory are for 4 threads. The peak is reached while the model loads; the container needs that much memory. `text2` has the same architecture as `text`, so it was not measured separately.
+
+Ten minutes without a pause, one text and one image at a time in the same process, texts of all lengths, 2 threads for each model:
+
+| Models | Checks | After 30 s, MiB | After 5 min | After 10 min | Peak |
+| --- | --- | --- | --- | --- | --- |
+| int8 | 37120 texts, 4929 images | 885 | 887 | 890 | 919 |
+| float32 | 16721 texts, 2503 images | 2216 | 2219 | 2222 | 2252 |
+
+The memory moves up and down by a few MiB and grows by less than 1 %. Ten minutes cannot rule out a very slow leak. The two runs went at the same time on separate cores, and other work ran on the machine, so the numbers of checks are not a measure of speed.
+
+The image has 76 MB unpacked and 29 MB to download, without the models. The models take 1112 MB (text) and 343 MB (image) in float32, 279 MB and 89 MB in int8.
+
+## What to remember for the real analyzer
+
+- **Padding.** `tokenizer.json` of both text models asks to pad every text to 512 tokens. Transformers ignores it, the Go library does not. Without `"padding": null` a short comment costs as much as the longest one, and the padding must also be masked. `convert.py` changes the file.
+- **Zero byte.** The Go library passes the text as a C string, so everything after `\x00` is lost: an insult could hide there. The probe replaces the byte before tokenization.
+- **Telemetry.** The official builds of ONNX Runtime [send usage events to Microsoft](https://github.com/microsoft/onnxruntime/blob/v1.31.0/docs/Privacy.md) by default, on Linux too. `ORT_DISABLE_TELEMETRY=1` must be set before the library starts; `DisableTelemetry()` of the Go library is too late for the first event.
+- **WebP colors.** `golang.org/x/image/webp` returns limited-range colors in a type that Go converts as full-range. Without a correction the pixels were wrong by 9 of 255 on average.
+- **Resizing.** The probe repeats the bilinear filter of Pillow, about 100 lines. EXIF rotation is not handled.
+- **Versions.** `onnxruntime_go` works with one version of the C API: 1.38.0 needs ONNX Runtime 1.31. Update them together.
+- **Build.** cgo, glibc and libstdc++ are required, so the static image of the service would change to `distroless/cc`.
+- **Int8 or float32.** Int8 is two to three times faster and needs less than half of the memory, but it flips 1-2 % of verdicts, sometimes from sure to sure. The averages in the quality table hide this.
+
+## How to repeat
+
+Linux on x86-64 with Docker, about 8 GB of disk and 5 GB of free memory. Python is only for the conversion and the reference answers.
+
+```bash
+cd experiments/onnx
+mkdir -p data
+docker build -t onnx-probe-python python
+docker build -t onnx-probe .            # also runs go vet and the tests
+
+python() { docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data:/data" onnx-probe-python "$@"; }
+probe() { docker run --rm -v "$PWD/data:/data:ro" onnx-probe "$@"; }
+
+for model in text text2 image; do
+  python convert.py "$model"            # data/<model>/float32.onnx and int8.onnx
+  python reference.py "$model"          # data/reference/<model>.jsonl
+done
+for model in text text2 image; do
+  probe parity -model "$model" -precision float32
+  probe parity -model "$model" -precision int8
+done
+probe quality -model text
+probe quality -model text2
+scripts/bench.sh                        # 1, 4 and 8 threads, about 6 minutes
+probe soak -precision int8 -threads 2   # 10 minutes
+probe soak -precision float32 -threads 2
+```
+
+To build the probe without Docker, install g++, run `scripts/fetch-libs.sh lib`, set `CGO_LDFLAGS=-L$PWD/lib` and pass `-data data -library lib/libonnxruntime.so.1.31.0`.
