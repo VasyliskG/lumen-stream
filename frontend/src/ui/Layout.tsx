@@ -50,8 +50,9 @@ function Account() {
     );
   }
   return (
-    <div className="account">
+    <div className="account account-user">
       <Link to="/subscriptions">Підписки</Link>
+      <Link to="/history">Історія</Link>
       <Link to="/studio">Студія</Link>
       <span className="account-name">{user.displayName}</span>
       <button

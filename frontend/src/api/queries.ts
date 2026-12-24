@@ -109,6 +109,18 @@ export const subscriptionsQuery = infiniteQueryOptions({
   getNextPageParam: (page) => page.nextCursor,
 });
 
+export const historyQuery = infiniteQueryOptions({
+  queryKey: ['history'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/history', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
 export const commentsQuery = (videoId: string) =>
   infiniteQueryOptions({
     queryKey: ['video', videoId, 'comments'],

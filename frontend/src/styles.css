@@ -217,6 +217,12 @@ textarea {
   .account-name {
     display: none;
   }
+
+  /* The links of a signed-in user do not fit next to the logo. */
+  .account-user {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
 }
 
 @media (width < 48rem) {
