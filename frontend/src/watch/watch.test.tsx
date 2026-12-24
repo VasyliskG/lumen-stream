@@ -71,6 +71,7 @@ async function open(change: Partial<Video> = {}, me?: object) {
   mockServer({
     ...(me && { 'GET /me': { status: 200, body: { ...user, ...me } } }),
     [`GET ${path}`]: { status: 200, body: { ...video, ...change } },
+    [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
   });
   const page = openPage(path);
   await screen.findByRole('heading', { name: video.title });

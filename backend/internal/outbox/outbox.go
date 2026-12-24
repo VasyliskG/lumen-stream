@@ -38,6 +38,16 @@ type VideoEvent struct {
 	ContentVersion int32     `json:"contentVersion"`
 }
 
+// CommentSubmitted asks to check the text of a new or edited comment.
+const CommentSubmitted Topic = "comment.submitted"
+
+// CommentEvent is the payload of the comment events. The version lets the
+// handler ignore the result for a text that was edited again.
+type CommentEvent struct {
+	CommentID      uuid.UUID `json:"commentId"`
+	ContentVersion int32     `json:"contentVersion"`
+}
+
 // Add stores an event in the transaction.
 func Add(ctx context.Context, tx pgx.Tx, topic Topic, payload any) error {
 	body, err := json.Marshal(payload)
