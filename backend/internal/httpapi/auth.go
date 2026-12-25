@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"math"
-	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -227,20 +227,32 @@ func (s *server) allow(w http.ResponseWriter, r *http.Request, rule ratelimit.Ru
 	return false
 }
 
-// clientIP returns the address of the client. Each trusted proxy appends one
-// entry to X-Forwarded-For; entries further left can be forged.
+// clientIP returns the address of the client for the limits. Each trusted proxy
+// appends one entry to X-Forwarded-For; entries further left can be forged.
 func (s *server) clientIP(r *http.Request) string {
 	if s.TrustedProxies > 0 {
 		hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if i := len(hops) - s.TrustedProxies; i >= 0 {
-			if ip := net.ParseIP(strings.TrimSpace(hops[i])); ip != nil {
-				return ip.String()
+			if ip, err := netip.ParseAddr(strings.TrimSpace(hops[i])); err == nil {
+				return network(ip)
 			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	addr, err := netip.ParseAddrPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	return host
+	return network(addr.Addr())
+}
+
+// network returns an IPv4 address as it is and only the first half of an IPv6
+// one: a home gets the whole second half, so it could take a new address for
+// every request.
+func network(ip netip.Addr) string {
+	ip = ip.Unmap().WithZone("")
+	if ip.Is4() {
+		return ip.String()
+	}
+	prefix, _ := ip.Prefix(64) // fails only for a wrong length
+	return prefix.String()
 }

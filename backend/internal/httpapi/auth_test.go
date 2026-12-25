@@ -415,6 +415,10 @@ func TestClientIP(t *testing.T) {
 		{"forged entry on the left", 1, "1.1.1.1, 203.0.113.9", "203.0.113.9"},
 		{"two proxies", 2, "1.1.1.1, 203.0.113.9, 10.0.0.2", "203.0.113.9"},
 		{"header is missing", 1, "", "192.0.2.1"},
+		{"fewer entries than proxies", 2, "203.0.113.9", "192.0.2.1"},
+		{"not an address", 1, "unknown", "192.0.2.1"},
+		{"IPv6 home network", 1, "2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"},
+		{"IPv4 inside IPv6", 1, "::ffff:203.0.113.9", "203.0.113.9"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/", nil)
