@@ -1,0 +1,40 @@
+# Security review
+
+The state of the platform before it is opened to the internet, by the [OWASP Top 10 (2025)](https://owasp.org/Top10/2025/). "Checked" names a test that runs in CI, unless it says "by hand".
+
+| Risk | What is done | Where | Checked | What is missing |
+| --- | --- | --- | --- | --- |
+| A01 Broken access control | Every route names who may use it. The owner is a condition of the SQL query, and foreign content looks like missing content: 404. Requests from other sites are refused. No feature opens an address from a user (SSRF) | `internal/httpapi/router.go`, `queries.sql` of the modules | `access_test.go`: the routes come from the code, a route without a row fails; `TestForeignContent`; `TestCrossOriginRequestIsRejected` | Administrators have no second factor |
+| A02 Misconfiguration | Production refuses the passwords from the repository. Containers: no root, no capabilities, no new rights; `api` and `moderation` cannot change their files. The web server does not reach the database, and the worker does not reach the internet | `internal/config`, `infra/compose.yaml` | `scripts/check-stack.sh`, step "Production does not start…" | Without `APP_ENV=production` nothing is refused. Redis has no password, the network protects it. The storage image also has administration ports without a password: not published, but open to containers of its networks |
+| A03 Software supply chain failures | govulncheck and Trivy on every change and once a week. Actions and tools are pinned by hash | `.github/workflows/security.yml` | the workflow itself | Base images are pinned by tag, SeaweedFS even by `latest`. Trivy reads the files of the repository, not the built images |
+| A04 Cryptographic failures | Passwords: Argon2id. Session tokens and API keys: 256 random bits, only SHA-256 is stored. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production. HSTS behind HTTPS | `internal/identity`, `moderation/internal/client`, `frontend/default.conf.template` | `TestRegisterLoginLogout`, `TestKeys`, step "Security headers" | HTTPS itself comes with the gateway. Files and backups are not encrypted on the disk. PostgreSQL, Redis and the storage talk without TLS inside one computer |
+| A05 Injection | SQL only with parameters (sqlc). React escapes texts, there is no raw HTML. CSP allows scripts only from files of the site. FFmpeg starts without a shell | `queries.sql`, `default.conf.template`, `internal/media` | CodeQL, step "Security headers"; by hand: a comment with `<img onerror>` stays text, an inline script does not run | |
+| A06 Insecure design | Limits for sign-in, sign-up, comments, reports, new videos. Content is hidden until it is checked. Nobody decides on their own content | `internal/ratelimit`, `internal/moderation` | `TestLoginFailures`, `TestModeratorDoesNotDecideOwnContent` | Search, the catalog and likes have no limit. Sign-up tells that an email is taken |
+| A07 Authentication failures | The same answer and time for a wrong password and an unknown email. A block ends all sessions, also open streams. The address for the limits comes from the trusted proxy | `internal/identity`, `internal/httpapi/auth.go` | `TestLoginFailures`, `TestClientIP`, `TestStreamEndsWithSession`, step "A forged address…" | No confirmation of email, no reset of a password, no list of sessions, no check against leaked passwords. A session lives 30 days |
+| A08 Integrity failures | The lock files of dependencies are required in CI, models and tools are compared with SHA-256. The images are built from `main` only after the tests | `go.sum`, `pnpm-lock.yaml`, `scripts/install-tools.sh` | CI | Images are not signed |
+| A09 Logging and monitoring | Actions of moderators and administrators go to the audit log. Errors go to the log without details for the client | `internal/audit`, `httpapi/json.go` | `TestAuditLog`, `TestModerationSettingsWithoutAuditLog` | Failed sign-ins are only ordinary lines of the request log, without the address. There are no alerts |
+| A10 Mishandling of exceptional conditions | A panic gives a plain 500, an unknown error hides its text. While the moderation service is down, content stays hidden. A stream closes when it cannot prove the access | `httpapi/json.go`, `internal/moderation` | `TestRecovererReturns500`, `TestModerationServiceFailure`, `TestStreamEndsWithSession` | The limits of requests are the exception: without Redis they let everyone through |
+
+## Uploads and FFmpeg
+
+- The link to upload fixes the object, the type and the exact size. By hand: another size, another type, another object and reading with the same link give 403.
+- A file cannot make FFmpeg open other files or addresses: the list of formats has no playlists. FFmpeg gets no environment variables of the server.
+- The length in the header can lie. The conversion used to believe it, so a file of "two seconds" could hold hours of video. Now it stops at the declared length (`TestConvertStopsAtDeclaredLength`).
+- By hand: 90 broken copies of an MP4 (cut or with changed bytes) gave an ordinary error or a video, none crashed or hung FFmpeg. The largest accepted picture, 7680x7680, took 2.6 GB, the limit of the container is 4 GB.
+- Missing: a conversion may take up to two hours, and there is one queue for all, so one author can delay the others. The limit is 20 new videos a day.
+
+## Links to the storage
+
+- The buckets are closed without a signature. Links to upload, previews and frames for moderators work for one hour, links to segments for two hours.
+- A link works for everyone who has it until it expires, also after the video is hidden. The API checks the access to every new playlist.
+- Until its link expires, an author can upload the source again after the conversion. Nobody sees that file, but it stays in the storage until the video is deleted.
+- Files open with `Content-Security-Policy: sandbox` and `nosniff`, so an uploaded file does not run as a page of the site.
+
+## Keys of the moderation service
+
+- A key has only the scopes it needs, is shown once and stops working at once after it is revoked. Every client has its own limit and sees only its own checks.
+- Missing: keys do not expire. Requests with a wrong key are not limited, but a key cannot be guessed. The platform has one key with all scopes, and both `api` and `worker` hold it.
+
+## Texts of users
+
+Lengths are checked on the server, and one-line fields may not have control characters (`internal/validation`), unknown JSON fields are refused, a request body is at most 1 MB. Links in texts are not made clickable.
