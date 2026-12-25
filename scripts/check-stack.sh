@@ -40,6 +40,11 @@ connects web postgres 5432 && fail "web reaches the database"
 connects web redis 6379 && fail "web reaches Redis"
 connects web moderation 8090 && fail "web reaches the moderation service"
 connects worker postgres 5432 || fail "worker does not reach the database, so the next check means nothing"
+connects worker s3 8333 || fail "worker does not reach the storage, so the next checks mean nothing"
+# The master, volume and filer servers, the web interface and WebDAV ask for no password.
+for port in 9333 19333 8080 18080 9340 19340 8888 18888 23646 12535 7333; do
+  connects worker s3 "$port" && fail "the administration port $port of the storage is open"
+done
 connects worker 1.1.1.1 443 && fail "worker reaches the internet"
 
 [[ $failed == 0 ]] && echo "The stack is closed: only web can be opened, no root, no capabilities."
