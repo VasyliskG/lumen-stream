@@ -99,7 +99,13 @@ it('shows a channel with its videos', async () => {
     'GET /me': { status: 200, body: { ...user, channelId: 'c1' } },
     'GET /channels/c1': {
       status: 200,
-      body: { ...channel, description: 'Про гори', subscriberCount: 2, isSubscribed: false },
+      body: {
+        ...channel,
+        description: 'Про гори',
+        subscriberCount: 2,
+        isSubscribed: false,
+        check: null,
+      },
     },
     'GET /channels/c1/videos': page([card('v1', 'Похід на Говерлу')]),
   });

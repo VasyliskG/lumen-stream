@@ -24,6 +24,8 @@ export function actionText(t: Messages, entry: AuditEntry): string {
   if (action === 'moderation.decide') {
     if (targetType === 'video') return t.admin.decidedVideo(target);
     if (targetType === 'comment') return t.admin.decidedComment(target);
+    if (targetType === 'channel') return t.admin.decidedChannel(target);
+    if (targetType === 'playlist') return t.admin.decidedPlaylist(target);
   }
   const actions: Record<string, (target: string) => string> = t.admin.actions;
   return Object.hasOwn(actions, action) ? (actions[action]?.(target) ?? action) : action;
@@ -41,7 +43,7 @@ function targetName(t: Messages, { details, targetType, targetName, targetId }: 
       return isKind(t, kind) ? ruleName(t, { kind, value }) : value;
     }
   }
-  const isDeleted = ['user', 'video', 'comment'].includes(targetType);
+  const isDeleted = ['user', 'video', 'comment', 'channel', 'playlist'].includes(targetType);
   return isDeleted ? t.admin.deleted(targetId) : targetId;
 }
 

@@ -461,6 +461,25 @@ it('shows the log as sentences', async () => {
   expect(await screen.findByText('Змінено користувача видалено, x1')).toBeVisible();
 });
 
+it('shows decisions on names', async () => {
+  const decided = (id: number, targetType: string, targetName: string | null) =>
+    entry(id, 'moderation.decide', { targetType, targetName, details: { outcome: 'allow' } });
+  mockServer({
+    ...signedIn,
+    'GET /admin/audit-log': page([
+      decided(3, 'channel', '@karpaty'),
+      decided(2, 'playlist', 'Тарас'),
+      decided(1, 'playlist', null),
+    ]),
+  });
+  openPage('/admin/audit');
+  expect(
+    await screen.findByText('Ухвалено рішення про назву й опис каналу @karpaty'),
+  ).toBeVisible();
+  expect(screen.getByText('Ухвалено рішення про назву плейлиста, власник Тарас')).toBeVisible();
+  expect(screen.getByText(/назву плейлиста, власник видалено, x1/)).toBeVisible();
+});
+
 it('shows the log in English', async () => {
   mockServer({ ...signedIn, 'GET /admin/audit-log': page(entries) });
   openPage('/admin/audit', 'en');

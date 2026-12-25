@@ -76,7 +76,7 @@ function useReading(items: Notification[]) {
 function NotificationRow({ item }: { item: Notification }) {
   const t = useMessages();
   const { kind, payload, readAt, createdAt } = item;
-  const isAboutFile = kind === 'video_failed' || kind === 'video_rejected';
+  const page = pageOf(item);
   const text = describe(t, item);
   const reason =
     kind === 'video_failed' ? labelOf(t.studio.failures, payload.reason ?? '') : payload.reason;
@@ -85,20 +85,25 @@ function NotificationRow({ item }: { item: Notification }) {
     <li className={`notification${readAt ? '' : ' notification-new'}`}>
       <p className="notification-text">
         {!readAt && <span className="visually-hidden">{t.notifications.isNew} </span>}
-        {payload.videoId ? (
-          <Link to={`${isAboutFile ? '/studio' : ''}/videos/${payload.videoId}`}>{text}</Link>
-        ) : (
-          text
-        )}
+        {page ? <Link to={page}>{text}</Link> : text}
       </p>
       {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
       {reason && <p>{reason}</p>}
       <p className="notification-facts">
         <span>{t.format.date(createdAt)}</span>
-        {!payload.videoId && <span>{t.notifications.unavailable}</span>}
+        {!page && <span>{t.notifications.unavailable}</span>}
       </p>
     </li>
   );
+}
+
+/** Where the news can be seen or fixed. Nothing if the video is not available. */
+function pageOf({ kind, payload: { videoId } }: Notification): string | undefined {
+  if (kind === 'channel_rejected') return '/studio/channel';
+  if (kind === 'playlist_rejected') return '/playlists';
+  if (!videoId) return undefined;
+  const isAboutFile = kind === 'video_failed' || kind === 'video_rejected';
+  return `${isAboutFile ? '/studio' : ''}/videos/${videoId}`;
 }
 
 function describe(t: Messages, { kind, payload }: Notification): string {
@@ -116,5 +121,9 @@ function describe(t: Messages, { kind, payload }: Notification): string {
       return t.notifications.newVideo(title, channelTitle);
     case 'new_comment':
       return t.notifications.newComment(title, commentAuthor);
+    case 'channel_rejected':
+      return t.notifications.channelRejected;
+    case 'playlist_rejected':
+      return t.notifications.playlistRejected(payload.playlistTitle);
   }
 }

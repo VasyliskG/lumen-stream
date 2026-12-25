@@ -42,7 +42,12 @@ export const moderation = {
   untitled: 'Без назви',
   comment: 'Коментар',
   toVideo: 'До відео',
-  videoName: (title: string) => `відео «${title}»`,
+  contentTypes: { video: 'Відео', channel: 'Канал', playlist: 'Плейлист' },
+  names: {
+    video: (title: string) => `відео «${title}»`,
+    channel: (title: string) => `канал «${title}»`,
+    playlist: (title: string) => `плейлист «${title}»`,
+  },
   commentName: (author: string) => `коментар, автор ${author}`,
   whyInQueue: 'Чому потрапило в чергу',
   frames: 'Кадри',
@@ -81,7 +86,7 @@ export const moderation = {
   rulesLead: 'Зміни діють для наступних перевірок. Уже опубліковане повторно не перевіряється.',
   textRules: 'Правила для текстів',
   textRulesLead:
-    'Перевіряють назву, опис і теги відео та коментарі. Діє найсуворіше з тих, що спрацювали.',
+    'Перевіряють назву, опис і теги відео, назву й опис каналу, назви публічних плейлистів і коментарі. Діє найсуворіше з тих, що спрацювали.',
   loadingRules: 'Завантажуємо правила…',
   noRules: 'Таких правил ще немає.',
   kind: 'Вид правила',

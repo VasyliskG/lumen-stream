@@ -7,6 +7,7 @@ import type { Text } from '../i18n/messages.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { NameStatus } from '../ui/NameStatus.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { playlistFacts } from './playlistInput.ts';
@@ -66,6 +67,10 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
       )}
       <h1 className="playlist-title">{playlist.title}</h1>
       <p className="playlist-facts">{playlistFacts(t, playlist)}</p>
+      <NameStatus
+        check={playlist.check}
+        note={playlist.isPublic ? t.playlists.hiddenUntilChecked : undefined}
+      />
       {/* The video of a failed change may be gone from the list. */}
       <div role="alert">{!videos.some(({ id }) => id === changedId) && failure}</div>
       {videos.length === 0 && (

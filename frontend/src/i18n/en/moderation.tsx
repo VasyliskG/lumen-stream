@@ -40,7 +40,12 @@ export const moderation: Messages['moderation'] = {
   untitled: 'Untitled',
   comment: 'Comment',
   toVideo: 'Go to the video',
-  videoName: (title) => `video “${title}”`,
+  contentTypes: { video: 'Video', channel: 'Channel', playlist: 'Playlist' },
+  names: {
+    video: (title) => `video “${title}”`,
+    channel: (title) => `channel “${title}”`,
+    playlist: (title) => `playlist “${title}”`,
+  },
   commentName: (author) => `comment by ${author}`,
   whyInQueue: 'Why it is in the queue',
   frames: 'Frames',
@@ -79,7 +84,7 @@ export const moderation: Messages['moderation'] = {
   rulesLead: 'Changes work from the next check. Published content is not checked again.',
   textRules: 'Rules for texts',
   textRulesLead:
-    'They check the title, description and tags of videos, and comments. The strictest rule that matches wins.',
+    'They check the title, description and tags of videos, the title and description of channels, the titles of public playlists, and comments. The strictest rule that matches wins.',
   loadingRules: 'Loading rules…',
   noRules: 'There are no such rules yet.',
   kind: 'Kind of rule',

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { StudioVideo } from '../api/client.ts';
+import type { NameCheck, StudioVideo } from '../api/client.ts';
 import { format } from '../i18n/uk/format.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
 import { uploads } from './uploads.ts';
@@ -85,7 +85,13 @@ describe('channel', () => {
         channelId = author.channelId;
         return {
           status: 201,
-          body: { ...(body as object), id: channelId, subscriberCount: 0, isSubscribed: false },
+          body: {
+            ...(body as object),
+            id: channelId,
+            subscriberCount: 0,
+            isSubscribed: false,
+            check: null,
+          },
         };
       },
       'GET /studio/videos': list(),
@@ -109,6 +115,48 @@ describe('channel', () => {
       key: 'POST /channels',
       body: { title: 'Карпати', handle: 'karpaty-ua', description: '' },
     });
+  });
+});
+
+describe('name of the channel', () => {
+  const channel = {
+    id: author.channelId,
+    handle: 'karpaty',
+    title: 'Карпати',
+    description: '',
+    subscriberCount: 0,
+    isSubscribed: false,
+  };
+
+  it('is marked until it is approved', async () => {
+    let check: NameCheck = { status: 'rejected', reason: 'Реклама в назві' };
+    mockServer({
+      'GET /me': { status: 200, body: author },
+      [`GET /channels/${channel.id}`]: () => ({ status: 200, body: { ...channel, check } }),
+      [`PUT /channels/${channel.id}`]: (body) => {
+        check = { status: 'moderation', reason: null };
+        return { status: 200, body: { ...channel, ...(body as object), check } };
+      },
+    });
+    const { actions } = openPage('/studio/channel');
+    expect(await screen.findByText('Відхилено')).toBeVisible();
+    expect(screen.getByText('Реклама в назві')).toBeVisible();
+
+    const title = screen.getByLabelText('Назва каналу');
+    await actions.clear(title);
+    await actions.type(title, 'Гори');
+    await actions.click(screen.getByRole('button', { name: 'Зберегти зміни' }));
+    expect(await screen.findByText('На перевірці')).toBeVisible();
+    expect(screen.queryByText('Реклама в назві')).not.toBeInTheDocument();
+    expect(screen.getByText(/інші бачать попередні/)).toBeVisible();
+
+    // The page asks again by itself and keeps what the author types meanwhile.
+    await actions.type(title, ' і море');
+    check = { status: 'published', reason: null };
+    await waitFor(() => expect(screen.queryByText('На перевірці')).not.toBeInTheDocument(), {
+      timeout: 4500,
+    });
+    expect(title).toHaveValue('Гори і море');
   });
 });
 

@@ -7,6 +7,7 @@ export const playlists: Messages['playlists'] = {
   create: 'Create playlist',
   title: 'Playlist title',
   isPublic: 'Public: everyone who has the link can open it',
+  hiddenUntilChecked: 'Others can open the playlist when its title is approved.',
   titleRequired: 'Enter a title',
   titleLong: (max) => `The title must have at most ${max} characters`,
   titleRefused: 'This title cannot be used, check its length and characters',
