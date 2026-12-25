@@ -354,6 +354,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/studio/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * How the own channel is watched
+     * @description Only signed-in viewers are counted. A user without a channel gets 404.
+     */
+    get: operations['getChannelStats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/videos/{videoId}/stats': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * How an own video is watched
+     * @description Only signed-in viewers are counted. For everyone but the author, moderators included, the answer is 404.
+     */
+    get: operations['getVideoStats'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/videos/{videoId}/like': {
     parameters: {
       query?: never;
@@ -1548,6 +1588,65 @@ export interface components {
       items: components['schemas']['VideoCard'][];
       nextCursor: string | null;
     };
+    ViewTotals: {
+      /** @description Views by the same rule as the counter under a video */
+      views: number;
+      /** @description Different viewers */
+      viewers: number;
+      /** @description Watch time of the counted views without skipped parts; null for fewer than 5 viewers besides the author */
+      watchedMinutes: number | null;
+    };
+    ChannelTotals: components['schemas']['ViewTotals'] & {
+      /** @description Subscribed in the period and still subscribed */
+      newSubscribers: number;
+    };
+    VideoTotals: components['schemas']['ViewTotals'] & {
+      /** @description Average watched part of the video from 0 to 1; null for fewer than 5 viewers besides the author */
+      averageShare: number | null;
+      /** @description Likes of the period that are still there */
+      likes: number;
+      /** @description Published comments of the period */
+      comments: number;
+    };
+    DayViews: {
+      /** Format: date */
+      date: string;
+      views: number;
+    };
+    ChannelStats: {
+      /** @description Views of all videos of the channel for all time */
+      viewCount: number;
+      current: components['schemas']['ChannelTotals'];
+      /** @description The same number of days before, until the same time of the day */
+      previous: components['schemas']['ChannelTotals'];
+      /** @description Every day of the period, the oldest first */
+      daily: components['schemas']['DayViews'][];
+      /** @description Up to 5 videos with the most views in the period */
+      topVideos: {
+        /** Format: uuid */
+        id: string;
+        title: string;
+        views: number;
+      }[];
+    };
+    VideoStats: {
+      title: string;
+      /** @description Views for all time, the same number as under the video */
+      viewCount: number;
+      current: components['schemas']['VideoTotals'];
+      /** @description The same number of days before, until the same time of the day */
+      previous: components['schemas']['VideoTotals'];
+      /** @description Every day of the period, the oldest first */
+      daily: components['schemas']['DayViews'][];
+      /** @description Share of the views that reached each position or a later one; null for fewer than 5 viewers besides the author. The player reports its position every 10 seconds, so the points are never closer, except for the end of the video. */
+      retention:
+        | {
+            positionMs: number;
+            /** @description From 0 to 1 */
+            share: number;
+          }[]
+        | null;
+    };
     StudioVideoPage: {
       items: components['schemas']['StudioVideo'][];
       nextCursor: string | null;
@@ -1671,6 +1770,13 @@ export interface components {
     };
   };
   parameters: {
+    /** @description Length of the period that ends now, today included */
+    StatsDays: 7 | 28 | 90;
+    /**
+     * @description Name from the IANA time zone database. Days start at midnight there.
+     * @example Europe/Kyiv
+     */
+    Timezone: string;
     ContentType: components['schemas']['ContentType'];
     ContentId: string;
     /** @description Value of `nextCursor` from the previous page */
@@ -2275,6 +2381,70 @@ export interface operations {
       403: components['responses']['Forbidden'];
       404: components['responses']['NotFound'];
       409: components['responses']['Conflict'];
+    };
+  };
+  getChannelStats: {
+    parameters: {
+      query: {
+        /** @description Length of the period that ends now, today included */
+        days?: components['parameters']['StatsDays'];
+        /**
+         * @description Name from the IANA time zone database. Days start at midnight there.
+         * @example Europe/Kyiv
+         */
+        timezone: components['parameters']['Timezone'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChannelStats'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  getVideoStats: {
+    parameters: {
+      query: {
+        /** @description Length of the period that ends now, today included */
+        days?: components['parameters']['StatsDays'];
+        /**
+         * @description Name from the IANA time zone database. Days start at midnight there.
+         * @example Europe/Kyiv
+         */
+        timezone: components['parameters']['Timezone'];
+      };
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VideoStats'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
     };
   };
   likeVideo: {

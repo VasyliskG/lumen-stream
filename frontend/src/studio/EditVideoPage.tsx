@@ -85,6 +85,11 @@ function Editor({ video }: { video: StudioVideo }) {
               <Link to={`/videos/${video.id}`}>{t.studio.watch}</Link>
             </p>
           )}
+          {canWatch(video.status) && (
+            <p>
+              <Link to={`/studio/videos/${video.id}/stats`}>{t.studio.stats.title}</Link>
+            </p>
+          )}
         </div>
       </div>
       <NewFile video={video} />

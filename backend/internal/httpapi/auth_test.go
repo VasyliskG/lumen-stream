@@ -29,6 +29,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
+	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
@@ -77,6 +78,7 @@ func newTestApp(t *testing.T) *testApp {
 		Comments:       comment.NewService(pool),
 		History:        history.NewService(pool, app.files),
 		Playlists:      playlist.NewService(pool, app.files),
+		Stats:          stats.NewService(pool),
 		Recommender:    recommendation.NewService(pool, app.files, testenv.Redis(t)),
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),

@@ -31,6 +31,7 @@ export function StudioPage() {
       <div className="page-head">
         <h1>{t.studio.myVideos}</h1>
         <div className="page-actions">
+          <Link to="/studio/stats">{t.studio.stats.title}</Link>
           <Link to="/studio/channel">{t.studio.channel}</Link>
           <Link to="/studio/new" className="button">
             {t.studio.addVideo}

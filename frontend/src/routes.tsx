@@ -31,7 +31,9 @@ import { SubscriptionsPage } from './social/SubscriptionsPage.tsx';
 import { ChannelPage } from './studio/ChannelPage.tsx';
 import { EditVideoPage } from './studio/EditVideoPage.tsx';
 import { NewVideoPage } from './studio/NewVideoPage.tsx';
+import { StatsPage } from './studio/StatsPage.tsx';
 import { StudioPage } from './studio/StudioPage.tsx';
+import { VideoStatsPage } from './studio/VideoStatsPage.tsx';
 import { Layout } from './ui/Layout.tsx';
 import { WatchPage } from './watch/WatchPage.tsx';
 
@@ -78,6 +80,12 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               loader: requireChannel(queryClient),
               element: <EditVideoPage />,
             },
+            {
+              path: 'studio/videos/:videoId/stats',
+              loader: requireChannel(queryClient),
+              element: <VideoStatsPage />,
+            },
+            { path: 'studio/stats', loader: requireChannel(queryClient), element: <StatsPage /> },
             { path: 'studio/channel', loader: requireUser(queryClient), element: <ChannelPage /> },
             {
               path: 'moderation',
