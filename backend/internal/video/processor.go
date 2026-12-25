@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
@@ -26,8 +27,14 @@ import (
 const MaxDuration = 15 * time.Minute
 
 const (
-	maxAttempts    = 3
-	attemptTimeout = 2 * time.Hour
+	maxAttempts = 3
+	// downloadTimeout is for the source file, which is at most MaxSourceSize.
+	downloadTimeout = 15 * time.Minute
+	// A running conversion renews its job this often. After jobLease without it
+	// another worker takes the video. The lease must be shorter than the pause before
+	// an event comes again, otherwise the event would find the video still taken.
+	jobHeartbeat = 10 * time.Second
+	jobLease     = 30 * time.Second
 	// Containers round the duration, so a video of exactly 15 minutes may look
 	// a little longer.
 	durationTolerance = time.Second
@@ -51,6 +58,8 @@ const (
 )
 
 var (
+	// errNothing means that no video may be converted now.
+	errNothing = errors.New("the queue has nothing to convert")
 	// errStale means that the video is processed already or by someone else.
 	errStale = errors.New("the job is no longer needed")
 	// errDeleted means that the author deleted the video.
@@ -63,42 +72,65 @@ type Processor struct {
 	q      *videodb.Queries
 	files  *storage.Storage
 	logger *slog.Logger
+	// heartbeat is jobHeartbeat outside of tests.
+	heartbeat time.Duration
 }
 
 // NewProcessor returns a processor for the worker.
 func NewProcessor(pool *pgxpool.Pool, files *storage.Storage, logger *slog.Logger) *Processor {
-	return &Processor{pool: pool, q: videodb.New(pool), files: files, logger: logger}
+	return &Processor{pool: pool, q: videodb.New(pool), files: files, logger: logger, heartbeat: jobHeartbeat}
 }
 
-// HandleUploaded processes the file of a video. A problem with the file is
-// final and is shown to the author; other errors are returned, so the event
-// comes again.
-func (p *Processor) HandleUploaded(ctx context.Context, payload json.RawMessage) error {
-	event, err := decode(payload)
-	if err != nil {
-		return err
-	}
-	id := event.VideoID
-	log := p.logger.With("video", id)
+// timeLimit is the longest conversion of a video, together with the upload of the
+// result. A server that is several times slower than the video still fits.
+func timeLimit(d time.Duration) time.Duration {
+	return 10*time.Minute + 8*d
+}
 
-	attempt, err := p.begin(ctx, id)
-	if errors.Is(err, errStale) || errors.Is(err, errDeleted) {
-		log.Info("skip processing", "reason", err)
-		return nil
-	}
-	if err != nil {
-		// When the worker stops during the commit, the attempt may be saved although
-		// the answer is lost. Nothing to release means that it was not saved.
-		if ctx.Err() != nil && attempt > 0 && p.release(context.WithoutCancel(ctx), id, attempt) == nil {
-			return nil
+// HandleUploaded converts videos until none is left that may be taken. The event
+// only says that there is work: the database chooses the video, so that one author
+// with many videos does not hold up the others. When the videos that are left belong
+// to authors who have a conversion now, the workers of those conversions go on with
+// them.
+//
+// A problem with a file is final and is shown to the author. Other errors are
+// returned after the rest of the queue, so the event comes again.
+func (p *Processor) HandleUploaded(ctx context.Context, _ json.RawMessage) error {
+	var failed error
+	for ctx.Err() == nil {
+		id, attempt, err := p.begin(ctx)
+		switch {
+		case errors.Is(err, errNothing):
+			return failed
+		case errors.Is(err, errStale), errors.Is(err, errDeleted):
+			continue // it has changed after the choice
+		case err != nil:
+			// When the worker stops during the commit, the attempt may be saved although
+			// the answer is lost. Nothing to release means that it was not saved.
+			if ctx.Err() != nil && attempt > 0 && p.release(context.WithoutCancel(ctx), id, attempt) == nil {
+				return nil
+			}
+			return err
 		}
-		return err
+		if err := p.convert(ctx, id, attempt); err != nil {
+			p.logger.Warn("processing will be repeated", "video", id, "attempt", attempt, "error", err)
+			failed = err
+		}
 	}
+	return failed
+}
 
+// convert makes one attempt that begin has started.
+func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) error {
+	log := p.logger.With("video", id)
 	started := time.Now()
-	jobCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
-	defer cancel()
+	jobCtx, stop := p.keep(ctx, id, attempt)
 	result, err := p.process(jobCtx, id)
+	stop()
+	if errors.Is(context.Cause(jobCtx), errStale) {
+		// Tells a deleted video from one that another worker has taken.
+		err = p.current(ctx, id, attempt, func(pgx.Tx, *videodb.Queries, videodb.LockForProcessingRow) error { return errStale })
+	}
 	if err == nil {
 		err = p.finish(ctx, id, attempt, result)
 	}
@@ -158,10 +190,56 @@ func failureReason(err error) string {
 	return ""
 }
 
-// begin starts a new attempt and returns its number.
-func (p *Processor) begin(ctx context.Context, id uuid.UUID) (int16, error) {
-	var attempt int16
-	err := p.locked(ctx, id, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
+// keep renews the job until the returned function is called. The context ends when
+// the attempt has lost the video: the author has deleted it or another worker has
+// taken it.
+func (p *Processor) keep(ctx context.Context, id uuid.UUID, attempt int16) (_ context.Context, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(p.heartbeat)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			n, err := p.q.KeepJob(ctx, videodb.KeepJobParams{VideoID: id, Attempts: attempt})
+			switch {
+			case err != nil && ctx.Err() == nil:
+				p.logger.Warn("renew the job", "video", id, "error", err)
+			case err == nil && n == 0:
+				cancel(errStale)
+				return
+			}
+		}
+	}()
+	return ctx, func() {
+		cancel(nil)
+		<-done
+	}
+}
+
+// begin chooses a video, starts a new attempt and returns its number.
+func (p *Processor) begin(ctx context.Context) (id uuid.UUID, attempt int16, err error) {
+	err = database.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		q := p.q.WithTx(tx)
+		if err := q.LockQueue(ctx); err != nil {
+			return fmt.Errorf("lock the queue: %w", err)
+		}
+		id, err = q.NextForProcessing(ctx, pgtype.Interval{Microseconds: jobLease.Microseconds(), Valid: true})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errNothing
+		}
+		if err != nil {
+			return fmt.Errorf("choose a video: %w", err)
+		}
+		row, err := lock(ctx, q, id)
+		if err != nil {
+			return err
+		}
 		status := Status(row.Status)
 		if status != StatusUploaded && status != StatusProcessing {
 			return errStale
@@ -175,7 +253,7 @@ func (p *Processor) begin(ctx context.Context, id uuid.UUID) (int16, error) {
 		}
 		return addStatus(ctx, tx, id, row.ContentVersion, StatusProcessing)
 	})
-	return attempt, err
+	return id, attempt, err
 }
 
 // current runs fn if the attempt still owns the video.
@@ -183,7 +261,12 @@ func (p *Processor) current(
 	ctx context.Context, id uuid.UUID, attempt int16,
 	fn func(pgx.Tx, *videodb.Queries, videodb.LockForProcessingRow) error,
 ) error {
-	return p.locked(ctx, id, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
+	return database.InTx(ctx, p.pool, func(tx pgx.Tx) error {
+		q := p.q.WithTx(tx)
+		row, err := lock(ctx, q, id)
+		if err != nil {
+			return err
+		}
 		if Status(row.Status) != StatusProcessing || row.Attempts != attempt || row.JobStatus != jobRunning {
 			return errStale
 		}
@@ -191,21 +274,15 @@ func (p *Processor) current(
 	})
 }
 
-func (p *Processor) locked(
-	ctx context.Context, id uuid.UUID,
-	fn func(pgx.Tx, *videodb.Queries, videodb.LockForProcessingRow) error,
-) error {
-	return database.InTx(ctx, p.pool, func(tx pgx.Tx) error {
-		q := p.q.WithTx(tx)
-		row, err := q.LockForProcessing(ctx, id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return errDeleted
-		}
-		if err != nil {
-			return fmt.Errorf("lock video: %w", err)
-		}
-		return fn(tx, q, row)
-	})
+func lock(ctx context.Context, q *videodb.Queries, id uuid.UUID) (videodb.LockForProcessingRow, error) {
+	row, err := q.LockForProcessing(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return row, errDeleted
+	}
+	if err != nil {
+		return row, fmt.Errorf("lock video: %w", err)
+	}
+	return row, nil
 }
 
 func (p *Processor) finish(ctx context.Context, id uuid.UUID, attempt int16, r processed) error {
@@ -285,7 +362,7 @@ func CleanTemp() error {
 	}
 	for _, dir := range dirs {
 		info, err := os.Stat(dir)
-		if err != nil || time.Since(info.ModTime()) < attemptTimeout {
+		if err != nil || time.Since(info.ModTime()) < downloadTimeout+timeLimit(MaxDuration+durationTolerance) {
 			continue
 		}
 		if err := os.RemoveAll(dir); err != nil {
@@ -311,22 +388,31 @@ func (p *Processor) process(ctx context.Context, id uuid.UUID) (processed, error
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	source := filepath.Join(dir, "source")
-	if err := p.files.Download(ctx, SourceKey(id), source); err != nil {
-		return processed{}, err
-	}
-	info, err := media.Probe(ctx, source)
+	info, source, err := p.download(ctx, id, dir)
 	if err != nil {
 		return processed{}, err
 	}
 	if info.Duration > MaxDuration+durationTolerance {
 		return processed{}, errTooLong
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeLimit(info.Duration))
+	defer cancel()
 	out, err := media.Convert(ctx, source, info, dir)
 	if err != nil {
 		return processed{}, err
 	}
 	return p.upload(ctx, id, info, out)
+}
+
+func (p *Processor) download(ctx context.Context, id uuid.UUID, dir string) (info media.Info, source string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+	defer cancel()
+	source = filepath.Join(dir, "source")
+	if err := p.files.Download(ctx, SourceKey(id), source); err != nil {
+		return info, "", err
+	}
+	info, err = media.Probe(ctx, source)
+	return info, source, err
 }
 
 func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, out media.Output) (processed, error) {
