@@ -141,6 +141,28 @@ it('does not take away a role that the user has got meanwhile', async () => {
   expect(changes()).toEqual([]);
 });
 
+it('compares with the roles that the form has shown, not with newer ones', async () => {
+  const { state, changes } = usersServer(me, taras);
+  const { actions } = openPage('/admin/users');
+  await actions.click(await screen.findByRole('button', { name: 'Змінити ролі: Тарас' }));
+  state.users = [me, { ...taras, roles: ['author', 'viewer'] }];
+  // The answer brings the new role into the list while the form is open.
+  await actions.click(button('Заблокувати: Тарас'));
+  await actions.click(
+    dialog('Заблокувати користувача Тарас?').getByRole('button', { name: 'Заблокувати' }),
+  );
+  expect(await screen.findByText('автор, глядач')).toBeVisible();
+
+  const roles = dialog('Ролі: Тарас');
+  await actions.click(roles.getByRole('checkbox', { name: 'модератор' }));
+  await actions.click(roles.getByRole('button', { name: 'Зберегти ролі' }));
+  expect(await roles.findByText(/тим часом змінили/)).toBeVisible();
+  expect(changes()).toEqual([{ isBlocked: true }]);
+  // The second click is a decision made with the current roles in sight.
+  await actions.click(roles.getByRole('button', { name: 'Зберегти ролі' }));
+  expect(await screen.findByText('Ролі збережено: Тарас.')).toBeVisible();
+});
+
 it('explains why the last administrator stays', async () => {
   const { state } = usersServer(me);
   state.refusal = 409;

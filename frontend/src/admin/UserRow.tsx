@@ -74,16 +74,20 @@ function RolesButton({ user, isSelf, onDone }: Props & { isSelf: boolean }) {
   const titleId = useId();
   // Another number starts the form again with the saved roles.
   const [version, setVersion] = useState(0);
+  // The user as the form shows them. The list may load newer roles while the form is
+  // open, and they must not pass for the seen ones.
+  const [seen, setSeen] = useState(user);
   const users = useUsers();
   const recover = useAccessErrors();
 
   async function save({ roles }: Choice): Promise<FormFailure<Choice> | undefined> {
     try {
-      await users.setRoles(user, roles);
+      await users.setRoles(seen, roles);
     } catch (error) {
       if (recover(error)) return undefined;
       if (error instanceof RolesChanged) {
         const { roles: current } = error.current;
+        setSeen(error.current);
         return { message: (t) => t.admin.rolesChanged(roleNames(t, current)) };
       }
       return { message: userError(error) };
@@ -100,6 +104,7 @@ function RolesButton({ user, isSelf, onDone }: Props & { isSelf: boolean }) {
         className="link-button"
         aria-label={t.admin.changeRolesOf(user.displayName)}
         onClick={() => {
+          setSeen(user);
           setVersion((n) => n + 1);
           dialog.current?.showModal();
         }}
@@ -110,7 +115,7 @@ function RolesButton({ user, isSelf, onDone }: Props & { isSelf: boolean }) {
         <h2 id={titleId}>{t.admin.rolesTitle(user.displayName)}</h2>
         <RolesForm
           key={version}
-          initial={user.roles}
+          initial={seen.roles}
           isSelf={isSelf}
           onSubmit={save}
           onCancel={() => dialog.current?.close()}
