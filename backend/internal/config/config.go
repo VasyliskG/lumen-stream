@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
@@ -109,7 +110,30 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("APP_ENV must be development or production, got %q", cfg.Env)
 	}
 
+	if cfg.Production() {
+		if err := rejectExamplePasswords(cfg.DatabaseURL, cfg.Storage.SecretKey); err != nil {
+			return Config{}, err
+		}
+	}
+
 	return cfg, nil
+}
+
+// The passwords of .env.example and compose.yaml are public.
+const (
+	examplePostgresPassword = "lumen-dev-password" //nolint:gosec // public on purpose, it must be refused
+	exampleS3SecretKey      = "lumen-dev-secret"   //nolint:gosec // public on purpose, it must be refused
+)
+
+func rejectExamplePasswords(databaseURL, s3SecretKey string) error {
+	const advice = "is the public one from .env.example; set your own before you run with APP_ENV=production"
+	if strings.Contains(databaseURL, examplePostgresPassword) {
+		return errors.New("the password in DATABASE_URL (POSTGRES_PASSWORD) " + advice)
+	}
+	if s3SecretKey == exampleS3SecretKey {
+		return errors.New("S3_SECRET_KEY " + advice)
+	}
+	return nil
 }
 
 func getEnv(key, fallback string) string {

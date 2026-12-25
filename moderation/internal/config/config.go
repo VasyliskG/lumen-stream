@@ -2,10 +2,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
@@ -119,7 +121,29 @@ func Load() (Config, error) {
 	if cfg.SkipImages && cfg.Env == "production" {
 		return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES is not allowed in production")
 	}
+	if cfg.Env == "production" {
+		if err := rejectExamplePasswords(cfg.DatabaseURL, cfg.Storage.SecretKey); err != nil {
+			return Config{}, err
+		}
+	}
 	return cfg, nil
+}
+
+// The passwords of .env.example and compose.yaml are public.
+const (
+	examplePostgresPassword = "lumen-dev-password" //nolint:gosec // public on purpose, it must be refused
+	exampleS3SecretKey      = "lumen-dev-secret"   //nolint:gosec // public on purpose, it must be refused
+)
+
+func rejectExamplePasswords(databaseURL, s3SecretKey string) error {
+	const advice = "is the public one from .env.example; set your own before you run with APP_ENV=production"
+	if strings.Contains(databaseURL, examplePostgresPassword) {
+		return errors.New("the password in DATABASE_URL (POSTGRES_PASSWORD) " + advice)
+	}
+	if s3SecretKey == exampleS3SecretKey {
+		return errors.New("S3_SECRET_KEY " + advice)
+	}
+	return nil
 }
 
 // getCount reads a number of threads or parallel jobs.
