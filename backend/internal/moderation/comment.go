@@ -26,37 +26,14 @@ func (c *Checker) HandleComment(ctx context.Context, payload json.RawMessage) er
 	if event.CommentID == uuid.Nil {
 		return errors.New("event has no comment")
 	}
-	log := c.logger.With("comment", event.CommentID, "version", event.ContentVersion)
-
-	body, err := c.beginComment(ctx, event)
-	if errors.Is(err, errStale) {
-		log.Info("skip the check", "reason", err)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-
-	items := []Item{Text(labelComment, body)}
-	result, err := c.send(ctx, "comment:"+event.CommentID.String(), event.ContentVersion, items, reasonComment)
-	if errors.Is(err, ErrContent) {
-		log.Error("the comment needs a moderator", "error", err)
-		reason := reasonCommentNotChecked
-		result = outcome{verdict: VerdictReview, reason: &reason, categories: []string{}, escalated: true}
-	} else if err != nil {
-		return fmt.Errorf("check comment %s: %w", event.CommentID, err)
-	}
-
-	err = c.finishComment(ctx, event, result)
-	if errors.Is(err, errStale) {
-		log.Info("ignore the verdict", "reason", err)
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	log.Info("comment checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
-	return nil
+	return c.checkTexts(ctx, submission{
+		kind: ContentComment, id: event.CommentID, version: event.ContentVersion, reasons: commentReasons,
+		begin: func(ctx context.Context) ([]Item, error) {
+			body, err := c.beginComment(ctx, event)
+			return []Item{Text(labelComment, body)}, err
+		},
+		finish: func(ctx context.Context, result outcome) error { return c.finishComment(ctx, event, result) },
+	})
 }
 
 // beginComment stores a pending check and returns the text to send.

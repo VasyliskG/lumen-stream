@@ -6,7 +6,7 @@ export const notifications: Messages['notifications'] = {
   title: 'Notifications',
   linkWithUnread: (n) => `Notifications, unread: ${n}`,
   loading: 'Loading notifications…',
-  empty: 'News about your videos, comments and subscriptions will appear here.',
+  empty: 'News about your videos, channel, playlists, comments and subscriptions will appear here.',
   isNew: 'New:',
   unavailable: 'The video is not available',
 
@@ -14,6 +14,8 @@ export const notifications: Messages['notifications'] = {
   videoRejected: (title) => `Your video${quoted(title)} is rejected`,
   videoFailed: (title) => `Your video${quoted(title)} could not be processed`,
   commentRejected: (title) => `Your comment on the video${quoted(title)} is rejected`,
+  channelRejected: 'The new title or description of your channel is rejected',
+  playlistRejected: (title) => `The title of your public playlist${quoted(title)} is rejected`,
   newVideo: (title, channel) =>
     `New video${quoted(title)} on ${channel ? `the channel${quoted(channel)}` : 'a channel you follow'}`,
   newComment: (title, author) =>

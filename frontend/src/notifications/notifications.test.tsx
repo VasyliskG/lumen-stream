@@ -12,6 +12,7 @@ const nothing: Notification['payload'] = {
   channelTitle: null,
   commentAuthor: null,
   commentBody: null,
+  playlistTitle: null,
   reason: null,
 };
 const news = (
@@ -91,6 +92,26 @@ it('shows what happened and marks it as read', async () => {
   expect(await screen.findByRole('link', { name: 'Сповіщення' })).toBeVisible();
   // The user still sees what was new.
   expect(screen.getAllByText('Нове:')).toHaveLength(4);
+});
+
+it('leads to the rejected names', async () => {
+  server([
+    news('3', 'channel_rejected', { reason: 'Реклама' }),
+    news('2', 'playlist_rejected', { playlistTitle: 'Гори', reason: 'Образа' }),
+    news('1', 'playlist_rejected', { reason: 'Спам' }), // the playlist has another title now
+  ]);
+  openPage('/notifications');
+  expect(
+    await screen.findByRole('link', { name: 'Нову назву або опис вашого каналу відхилено' }),
+  ).toHaveAttribute('href', '/studio/channel');
+  for (const name of [
+    'Назву вашого публічного плейлиста «Гори» відхилено',
+    'Назву вашого публічного плейлиста відхилено',
+  ]) {
+    expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/playlists');
+  }
+  expect(screen.getByText('Образа')).toBeVisible();
+  expect(screen.queryByText('Відео недоступне')).not.toBeInTheDocument();
 });
 
 it('changes the number in the header and adds news to the open list', async () => {

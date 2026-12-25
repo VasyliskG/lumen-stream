@@ -118,6 +118,17 @@ func (q *Queries) DeleteOldNotifications(ctx context.Context, before time.Time) 
 	return result.RowsAffected(), nil
 }
 
+const getChannelOwner = `-- name: GetChannelOwner :one
+SELECT owner_id FROM channels WHERE id = $1
+`
+
+func (q *Queries) GetChannelOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getChannelOwner, id)
+	var owner_id uuid.UUID
+	err := row.Scan(&owner_id)
+	return owner_id, err
+}
+
 const getCommentUsers = `-- name: GetCommentUsers :one
 SELECT c.video_id, c.author_id, h.owner_id AS video_owner_id
 FROM comments c
@@ -137,6 +148,17 @@ func (q *Queries) GetCommentUsers(ctx context.Context, id uuid.UUID) (GetComment
 	var i GetCommentUsersRow
 	err := row.Scan(&i.VideoID, &i.AuthorID, &i.VideoOwnerID)
 	return i, err
+}
+
+const getPlaylistOwner = `-- name: GetPlaylistOwner :one
+SELECT owner_id FROM playlists WHERE id = $1
+`
+
+func (q *Queries) GetPlaylistOwner(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getPlaylistOwner, id)
+	var owner_id uuid.UUID
+	err := row.Scan(&owner_id)
+	return owner_id, err
 }
 
 const getVideoOwner = `-- name: GetVideoOwner :one
@@ -193,7 +215,13 @@ SELECT n.id, n.kind, n.read_at, n.created_at,
                SELECT k.reason FROM content_checks k
                WHERE k.comment_id = c.id AND k.status = 'rejected'
                  AND k.content_version = (n.payload->>'contentVersion')::integer)
-       END, '')::text AS reason
+           ELSE (
+               SELECT k.reason FROM content_checks k
+               WHERE (k.channel_id = (n.payload->>'channelId')::uuid OR k.playlist_id = p.id) AND k.status = 'rejected'
+                 AND k.content_version = (n.payload->>'contentVersion')::integer)
+       END, '')::text AS reason,
+       COALESCE(CASE WHEN p.content_version = (n.payload->>'contentVersion')::integer
+            THEN p.title END, '')::text AS playlist_title
 FROM notifications n
 LEFT JOIN videos v ON v.id = (n.payload->>'videoId')::uuid
     AND (v.status = 'published'
@@ -202,6 +230,7 @@ LEFT JOIN channels h ON h.id = v.channel_id
 LEFT JOIN comments c ON c.id = (n.payload->>'commentId')::uuid
     AND (c.status = 'published' OR c.author_id = n.user_id)
 LEFT JOIN users u ON u.id = c.author_id
+LEFT JOIN playlists p ON p.id = (n.payload->>'playlistId')::uuid AND p.owner_id = n.user_id
 WHERE n.user_id = $2
   AND ($3::uuid IS NULL
        OR (n.created_at, n.id) < ($4::timestamptz, $3::uuid))
@@ -228,6 +257,7 @@ type ListNotificationsRow struct {
 	CommentAuthor *string
 	CommentBody   string
 	Reason        string
+	PlaylistTitle string
 }
 
 // The payload has only identifiers. The texts are read now and only if the user
@@ -258,6 +288,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.CommentAuthor,
 			&i.CommentBody,
 			&i.Reason,
+			&i.PlaylistTitle,
 		); err != nil {
 			return nil, err
 		}

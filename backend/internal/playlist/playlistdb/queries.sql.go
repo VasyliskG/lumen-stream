@@ -39,21 +39,32 @@ func (q *Queries) CountPlaylists(ctx context.Context, ownerID uuid.UUID) (int64,
 }
 
 const createPlaylist = `-- name: CreatePlaylist :one
-INSERT INTO playlists (owner_id, title, is_public) VALUES ($1, $2, $3)
-RETURNING id
+INSERT INTO playlists (owner_id, title, is_public, status) VALUES ($1, $2, $3, $4)
+RETURNING id, content_version
 `
 
 type CreatePlaylistParams struct {
 	OwnerID  uuid.UUID
 	Title    string
 	IsPublic bool
+	Status   string
 }
 
-func (q *Queries) CreatePlaylist(ctx context.Context, arg CreatePlaylistParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, createPlaylist, arg.OwnerID, arg.Title, arg.IsPublic)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+type CreatePlaylistRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) CreatePlaylist(ctx context.Context, arg CreatePlaylistParams) (CreatePlaylistRow, error) {
+	row := q.db.QueryRow(ctx, createPlaylist,
+		arg.OwnerID,
+		arg.Title,
+		arg.IsPublic,
+		arg.Status,
+	)
+	var i CreatePlaylistRow
+	err := row.Scan(&i.ID, &i.ContentVersion)
+	return i, err
 }
 
 const deletePlaylist = `-- name: DeletePlaylist :execrows
@@ -99,8 +110,13 @@ func (q *Queries) GetFill(ctx context.Context, arg GetFillParams) (GetFillRow, e
 }
 
 const getVisible = `-- name: GetVisible :one
-SELECT id, owner_id, title, is_public FROM playlists
-WHERE id = $1 AND (is_public OR owner_id = $2::uuid)
+SELECT p.id, p.owner_id, p.title, p.is_public, p.status,
+       COALESCE(CASE WHEN p.status = 'rejected' THEN (
+           SELECT k.reason FROM content_checks k
+           WHERE k.playlist_id = p.id AND k.content_version = p.content_version) END, '')::text AS reason
+FROM playlists p
+WHERE p.id = $1
+  AND ((p.is_public AND p.status = 'published') OR p.owner_id = $2::uuid)
 `
 
 type GetVisibleParams struct {
@@ -113,9 +129,12 @@ type GetVisibleRow struct {
 	OwnerID  uuid.UUID
 	Title    string
 	IsPublic bool
+	Status   string
+	Reason   string
 }
 
-// A private playlist exists only for its owner.
+// A private playlist and one with a title that is not approved exist only for
+// their owner.
 func (q *Queries) GetVisible(ctx context.Context, arg GetVisibleParams) (GetVisibleRow, error) {
 	row := q.db.QueryRow(ctx, getVisible, arg.ID, arg.ViewerID)
 	var i GetVisibleRow
@@ -124,6 +143,8 @@ func (q *Queries) GetVisible(ctx context.Context, arg GetVisibleParams) (GetVisi
 		&i.OwnerID,
 		&i.Title,
 		&i.IsPublic,
+		&i.Status,
+		&i.Reason,
 	)
 	return i, err
 }
@@ -162,7 +183,10 @@ func (q *Queries) ListPlaces(ctx context.Context, playlistID uuid.UUID) ([]ListP
 }
 
 const listPlaylists = `-- name: ListPlaylists :many
-SELECT p.id, p.owner_id, p.title, p.is_public,
+SELECT p.id, p.owner_id, p.title, p.is_public, p.status,
+       COALESCE(CASE WHEN p.status = 'rejected' THEN (
+           SELECT k.reason FROM content_checks k
+           WHERE k.playlist_id = p.id AND k.content_version = p.content_version) END, '')::text AS reason,
        (SELECT count(*) FROM playlist_items i JOIN videos v ON v.id = i.video_id
         WHERE i.playlist_id = p.id AND v.status = 'published')::integer AS item_count,
        EXISTS (SELECT 1 FROM playlist_items i
@@ -182,6 +206,8 @@ type ListPlaylistsRow struct {
 	OwnerID       uuid.UUID
 	Title         string
 	IsPublic      bool
+	Status        string
+	Reason        string
 	ItemCount     int32
 	ContainsVideo bool
 }
@@ -200,6 +226,8 @@ func (q *Queries) ListPlaylists(ctx context.Context, arg ListPlaylistsParams) ([
 			&i.OwnerID,
 			&i.Title,
 			&i.IsPublic,
+			&i.Status,
+			&i.Reason,
 			&i.ItemCount,
 			&i.ContainsVideo,
 		); err != nil {
@@ -267,7 +295,7 @@ func (q *Queries) ListVideos(ctx context.Context, playlistID uuid.UUID) ([]ListV
 }
 
 const lockOwn = `-- name: LockOwn :one
-SELECT id FROM playlists WHERE id = $1 AND owner_id = $2 FOR UPDATE
+SELECT title, status, content_version FROM playlists WHERE id = $1 AND owner_id = $2 FOR UPDATE
 `
 
 type LockOwnParams struct {
@@ -275,12 +303,18 @@ type LockOwnParams struct {
 	OwnerID uuid.UUID
 }
 
-// Changes of the videos of one playlist go one after another.
-func (q *Queries) LockOwn(ctx context.Context, arg LockOwnParams) (uuid.UUID, error) {
+type LockOwnRow struct {
+	Title          string
+	Status         string
+	ContentVersion int32
+}
+
+// Changes of one playlist go one after another.
+func (q *Queries) LockOwn(ctx context.Context, arg LockOwnParams) (LockOwnRow, error) {
 	row := q.db.QueryRow(ctx, lockOwn, arg.ID, arg.OwnerID)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i LockOwnRow
+	err := row.Scan(&i.Title, &i.Status, &i.ContentVersion)
+	return i, err
 }
 
 const lockOwner = `-- name: LockOwner :exec
@@ -326,28 +360,27 @@ func (q *Queries) SetPlaces(ctx context.Context, arg SetPlacesParams) error {
 	return err
 }
 
-const updatePlaylist = `-- name: UpdatePlaylist :one
-UPDATE playlists p SET title = $1, is_public = $2
-WHERE p.id = $3 AND p.owner_id = $4
-RETURNING (SELECT count(*) FROM playlist_items i JOIN videos v ON v.id = i.video_id
-           WHERE i.playlist_id = p.id AND v.status = 'published')::integer AS item_count
+const updatePlaylist = `-- name: UpdatePlaylist :exec
+UPDATE playlists
+SET title = $2, is_public = $3, status = $4, content_version = $5
+WHERE id = $1
 `
 
 type UpdatePlaylistParams struct {
-	Title    string
-	IsPublic bool
-	ID       uuid.UUID
-	OwnerID  uuid.UUID
+	ID             uuid.UUID
+	Title          string
+	IsPublic       bool
+	Status         string
+	ContentVersion int32
 }
 
-func (q *Queries) UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) (int32, error) {
-	row := q.db.QueryRow(ctx, updatePlaylist,
+func (q *Queries) UpdatePlaylist(ctx context.Context, arg UpdatePlaylistParams) error {
+	_, err := q.db.Exec(ctx, updatePlaylist,
+		arg.ID,
 		arg.Title,
 		arg.IsPublic,
-		arg.ID,
-		arg.OwnerID,
+		arg.Status,
+		arg.ContentVersion,
 	)
-	var item_count int32
-	err := row.Scan(&item_count)
-	return item_count, err
+	return err
 }

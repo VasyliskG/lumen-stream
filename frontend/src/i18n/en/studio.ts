@@ -88,5 +88,7 @@ export const studio: Messages['studio'] = {
   handleWrong: 'From 3 to 30 characters: small Latin letters, digits, “_” and “-”',
   handleTaken: 'This address is already taken, choose another one',
   handleRefused: 'This address cannot be used, change it',
+  oldNameShown:
+    'Until the new title and description are approved, others see the previous ones or, if there were none, only the address of the channel.',
   hasChannel: 'You already have a channel. Reload the page.',
 };

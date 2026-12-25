@@ -39,6 +39,11 @@ entity channels {
   * handle : text <<UQ>>
   * title : text
   * description : text
+    draft_title : text
+    draft_description : text
+  * content_version : integer
+  * status : text
+  * was_approved : boolean
   * created_at : timestamptz
 }
 entity subscriptions {
@@ -144,6 +149,8 @@ entity playlists {
   * owner_id : uuid <<FK>>
   * title : text
   * is_public : boolean
+  * content_version : integer
+  * status : text
   * created_at : timestamptz
 }
 entity playlist_items {
@@ -167,6 +174,8 @@ entity content_checks {
   --
     video_id : uuid <<FK>>
     comment_id : uuid <<FK>>
+    channel_id : uuid <<FK>>
+    playlist_id : uuid <<FK>>
   * content_version : integer
     external_id : uuid <<UQ>>
   * status : text
@@ -237,6 +246,8 @@ videos ||--o{ playlist_items
 users ||--o{ notifications
 videos |o--o{ content_checks
 comments |o--o{ content_checks
+channels |o--o{ content_checks
+playlists |o--o{ content_checks
 videos ||--o{ video_similarities
 videos ||--o{ video_similarities
 users ||--o{ recommendations

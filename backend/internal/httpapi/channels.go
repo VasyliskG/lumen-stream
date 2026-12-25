@@ -15,6 +15,26 @@ type channelBody struct {
 	Description     string    `json:"description"`
 	SubscriberCount int64     `json:"subscriberCount"`
 	IsSubscribed    bool      `json:"isSubscribed"`
+	// Check is only for the owner.
+	Check *nameCheckBody `json:"check"`
+}
+
+// nameCheckBody tells the owner of a channel or a playlist whether others see the
+// current name.
+type nameCheckBody struct {
+	Status string  `json:"status"`
+	Reason *string `json:"reason"`
+}
+
+func newChannelBody(c channel.Channel) channelBody {
+	body := channelBody{
+		ID: c.ID, Handle: c.Handle, Title: c.Title, Description: c.Description,
+		SubscriberCount: c.SubscriberCount, IsSubscribed: c.IsSubscribed,
+	}
+	if c.IsOwn {
+		body.Check = &nameCheckBody{Status: string(c.Status), Reason: c.Reason}
+	}
+	return body
 }
 
 type channelInput struct {
@@ -33,7 +53,7 @@ func (s *server) createChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, channelBody(created))
+	writeJSON(w, http.StatusCreated, newChannelBody(created))
 }
 
 func (s *server) getChannel(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +70,7 @@ func (s *server) getChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, channelBody(found))
+	writeJSON(w, http.StatusOK, newChannelBody(found))
 }
 
 func (s *server) updateChannel(w http.ResponseWriter, r *http.Request) {
@@ -67,5 +87,5 @@ func (s *server) updateChannel(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, channelBody(updated))
+	writeJSON(w, http.StatusOK, newChannelBody(updated))
 }

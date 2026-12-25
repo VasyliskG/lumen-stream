@@ -18,6 +18,7 @@ export type Comment = components['schemas']['Comment'];
 export type CommentInput = components['schemas']['CommentInput'];
 export type HistoryItem = components['schemas']['HistoryItem'];
 export type DecisionInput = components['schemas']['DecisionInput'];
+export type NameCheck = components['schemas']['NameCheck'];
 export type Notification = components['schemas']['Notification'];
 export type Playlist = components['schemas']['Playlist'];
 export type PlaylistDetails = components['schemas']['PlaylistDetails'];

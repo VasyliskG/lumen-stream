@@ -39,8 +39,9 @@ type fakeModeration struct {
 	url     string
 	checks  map[uuid.UUID]*storedCheck
 	calls   []string
-	status  int    // when set, every answer has this status
-	decided func() // runs after a decision is stored and before the answer
+	status  int          // when set, every answer has this status
+	decided func()       // runs after a decision is stored and before the answer
+	next    *storedCheck // the answer to a new check
 	fakeSettings
 	fakeClients
 }
@@ -73,6 +74,11 @@ func newFakeModeration(t *testing.T) *fakeModeration {
 			}
 		}
 		writeJSON(w, http.StatusOK, object{"items": found, "nextCursor": nil})
+	})
+	handle("POST /v1/checks", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		writeJSON(w, http.StatusCreated, f.next)
 	})
 	handle("GET /v1/checks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -219,11 +225,13 @@ func (a *testApp) state(t *testing.T, q queued) string {
 	t.Helper()
 	var state string
 	err := a.pool.QueryRow(t.Context(), `
-		SELECT concat_ws(' ', k.status, COALESCE(v.status, c.status),
+		SELECT concat_ws(' ', k.status, COALESCE(v.status, c.status, h.status, p.status),
 		                 (SELECT count(*) FROM audit_log WHERE target_id = $2))
 		FROM content_checks k
 		LEFT JOIN videos v ON v.id = k.video_id
 		LEFT JOIN comments c ON c.id = k.comment_id
+		LEFT JOIN channels h ON h.id = k.channel_id
+		LEFT JOIN playlists p ON p.id = k.playlist_id
 		WHERE k.id = $1`, q.check, q.content.String()).Scan(&state)
 	if err != nil {
 		t.Fatal(err)
@@ -303,7 +311,7 @@ func TestModerationQueue(t *testing.T) {
 	}
 
 	item := page.Items[0]
-	if item.ContentType != "video" || item.ContentID != first.content || item.VideoID != first.content ||
+	if item.ContentType != "video" || item.ContentID != first.content || item.VideoID == nil || *item.VideoID != first.content ||
 		item.Author.DisplayName != "Тест" || item.Note != nil ||
 		!slices.Equal(item.Texts, []labeledTextBody{{"title", "Перевірена назва"}}) ||
 		!slices.Equal(item.FrameURLs, []string{"http://s3/frame"}) ||
@@ -312,7 +320,7 @@ func TestModerationQueue(t *testing.T) {
 		}) {
 		t.Errorf("video = %+v", item)
 	}
-	if item = page.Items[1]; item.ContentType != "comment" || item.ContentID != second.content || item.VideoID != public ||
+	if item = page.Items[1]; item.ContentType != "comment" || item.ContentID != second.content || item.VideoID == nil || *item.VideoID != public ||
 		!slices.Equal(item.Texts, []labeledTextBody{{"comment", "Дивіться a.com"}}) || item.FrameURLs == nil {
 		t.Errorf("comment = %+v", item)
 	}

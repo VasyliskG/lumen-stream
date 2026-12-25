@@ -7,6 +7,7 @@ import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
+import { NameStatus } from '../ui/NameStatus.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { validateChannel } from './validation.ts';
 
@@ -30,7 +31,12 @@ export function ChannelPage() {
           <div role="alert">
             {channel.error && <p className="form-error">{errorMessage(channel.error)(t)}</p>}
           </div>
-          {channel.data && <ChannelForm channel={channel.data} />}
+          {channel.data && (
+            <>
+              <NameStatus check={channel.data.check} note={t.studio.oldNameShown} />
+              <ChannelForm channel={channel.data} />
+            </>
+          )}
         </>
       ) : (
         <>

@@ -34,6 +34,7 @@ const list = (id: string, title: string, change: Partial<Playlist> = {}): Playli
   title,
   isPublic: false,
   itemCount: 0,
+  check: null,
   ...change,
 });
 const me = { status: 200, body: user };
@@ -104,6 +105,39 @@ it('creates, changes and deletes a playlist', async () => {
   expect(calls.some(({ key }) => key.startsWith('DELETE'))).toBe(false);
   await actions.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Видалити' }));
   expect(await screen.findByText('У вас ще немає плейлистів.')).toBeInTheDocument();
+});
+
+it('tells the owner why others do not see a public playlist', async () => {
+  const waiting = { check: { status: 'moderation', reason: null }, isPublic: true } as const;
+  const rejected = { status: 'rejected', reason: 'Образа в назві' } as const;
+  mockServer({
+    'GET /me': me,
+    'GET /playlists': {
+      status: 200,
+      body: [
+        list('p1', 'Гори', waiting),
+        list('p2', 'Море', { check: rejected }),
+        list('p3', 'Ліс', { check: { status: 'published', reason: null }, isPublic: true }),
+      ],
+    },
+    'GET /playlists/p1': { status: 200, body: details(waiting) },
+  });
+  const { actions } = openPage('/playlists');
+  const row = async (name: string) =>
+    within((await screen.findByRole('link', { name })).closest('li') as HTMLElement);
+  const hidden = 'Інші відкриють плейлист, коли його назву схвалять.';
+
+  expect((await row('Гори')).getByText('На перевірці')).toBeVisible();
+  expect((await row('Гори')).getByText(hidden)).toBeVisible();
+  expect((await row('Море')).getByText('Відхилено')).toBeVisible();
+  expect((await row('Море')).getByText('Образа в назві')).toBeVisible();
+  // It is private anyway.
+  expect((await row('Море')).queryByText(hidden)).not.toBeInTheDocument();
+  expect((await row('Ліс')).queryByText('Опубліковано')).not.toBeInTheDocument();
+
+  await actions.click(screen.getByRole('link', { name: 'Гори' }));
+  expect(await screen.findByRole('heading', { name: 'Гори', level: 1 })).toBeVisible();
+  expect(screen.getByText('На перевірці')).toBeVisible();
 });
 
 it('explains the limit of playlists', async () => {
@@ -190,7 +224,7 @@ const videoPage = {
   'GET /videos/v1/comments': { status: 200, body: { items: [], nextCursor: null } },
   'GET /channels/c1': {
     status: 200,
-    body: { ...channel, description: '', subscriberCount: 0, isSubscribed: false },
+    body: { ...channel, description: '', subscriberCount: 0, isSubscribed: false, check: null },
   },
 };
 

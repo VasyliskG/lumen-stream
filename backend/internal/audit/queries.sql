@@ -12,7 +12,8 @@ ORDER BY a.id DESC
 LIMIT sqlc.arg(max_rows);
 
 -- name: ListTargetNames :many
--- Names are not unique, so users have the email too. A comment is known by its author.
+-- Names are not unique, so users have the email too. A comment and a playlist are
+-- known by their authors, and a channel by its address: the name could be rejected.
 SELECT u.id, (u.display_name || ' (' || u.email || ')')::text AS name
 FROM users u WHERE u.id = ANY (sqlc.arg(user_ids)::uuid[])
 UNION ALL
@@ -20,4 +21,10 @@ SELECT v.id, v.title FROM videos v WHERE v.id = ANY (sqlc.arg(video_ids)::uuid[]
 UNION ALL
 SELECT c.id, a.display_name
 FROM comments c JOIN users a ON a.id = c.author_id
-WHERE c.id = ANY (sqlc.arg(comment_ids)::uuid[]);
+WHERE c.id = ANY (sqlc.arg(comment_ids)::uuid[])
+UNION ALL
+SELECT h.id, '@' || h.handle FROM channels h WHERE h.id = ANY (sqlc.arg(channel_ids)::uuid[])
+UNION ALL
+SELECT p.id, o.display_name
+FROM playlists p JOIN users o ON o.id = p.owner_id
+WHERE p.id = ANY (sqlc.arg(playlist_ids)::uuid[]);

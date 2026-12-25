@@ -19,6 +19,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/testenv"
 )
 
@@ -513,6 +514,66 @@ func TestDecision(t *testing.T) {
 	c.want(http.StatusOK, "GET", "/v1/checks?state=awaiting_decision", nil, &page)
 	if len(page.Items) != 0 {
 		t.Errorf("queue = %+v, want it empty", page.Items)
+	}
+}
+
+// A stop word is found in any case and with imitated letters, so another way to
+// write it is the same rule.
+func TestSameStopWord(t *testing.T) {
+	app := newTestApp(t)
+	c := app.caller(t, 1000, client.ScopeConfigure)
+	other := app.caller(t, 1000, client.ScopeConfigure)
+	const path = "/v1/rules"
+	input := func(value string, isEnabled bool) object {
+		return object{"kind": "stop_word", "value": value, "action": "review", "isEnabled": isEnabled}
+	}
+	var word, phrase ruleBody
+	c.want(http.StatusCreated, "POST", path, input("казино", true), &word)
+	for _, same := range []string{"КАЗИНО", "«Казино»", "кaзинo", "ка\u0301зино"} { // the third one has Latin a and o
+		c.want(http.StatusConflict, "POST", path, input(same, true), nil)
+	}
+	other.want(http.StatusCreated, "POST", path, input("КАЗИНО", true), nil)
+	c.want(http.StatusCreated, "POST", path, input("казинно", true), nil) // needs both letters
+	c.want(http.StatusCreated, "POST", path, input("онлайн казино", true), &phrase)
+	c.want(http.StatusConflict, "POST", path, input("Онлайн-Казино", true), nil)
+	c.want(http.StatusConflict, "PUT", path+"/"+phrase.ID.String(), input("КАЗИНО", true), nil)
+	c.want(http.StatusOK, "PUT", path+"/"+word.ID.String(), input("Казино", true), nil)
+	c.want(http.StatusNotFound, "PUT", path+"/"+uuid.NewString(), input("нове", true), nil)
+
+	// The older version let such copies in. They must not block other changes.
+	var copyID uuid.UUID
+	if err := app.pool.QueryRow(context.Background(), `INSERT INTO rules (client_id, kind, value, action)
+		VALUES ($1, 'stop_word', 'КАЗИНО', 'review') RETURNING id`, c.clientID).Scan(&copyID); err != nil {
+		t.Fatal(err)
+	}
+	c.want(http.StatusOK, "PUT", path+"/"+copyID.String(), input("КАЗИНО", false), nil)
+	c.want(http.StatusOK, "PUT", path+"/"+phrase.ID.String(), input("покер", true), nil)
+	c.want(http.StatusConflict, "PUT", path+"/"+phrase.ID.String(), input("казинО", true), nil)
+	c.want(http.StatusNoContent, "DELETE", path+"/"+copyID.String(), nil, nil)
+}
+
+func TestParallelSameStopWord(t *testing.T) {
+	app := newTestApp(t)
+	c := app.caller(t, 1000, client.ScopeConfigure)
+	service := policy.NewService(app.pool)
+	errs := make(chan error, 4)
+	for _, value := range []string{"казино", "КАЗИНО", "Казино", "казинО"} {
+		go func() {
+			_, err := service.CreateRule(context.Background(), c.clientID,
+				policy.RuleInput{Kind: policy.KindStopWord, Value: value, Action: policy.VerdictReview, IsEnabled: true})
+			errs <- err
+		}()
+	}
+	created := 0
+	for range 4 {
+		if err := <-errs; err == nil {
+			created++
+		} else if !errors.Is(err, policy.ErrRuleExists) {
+			t.Error(err)
+		}
+	}
+	if created != 1 {
+		t.Errorf("%d rules are created, want 1", created)
 	}
 }
 

@@ -48,12 +48,36 @@ type CommentEvent struct {
 	ContentVersion int32     `json:"contentVersion"`
 }
 
+// The events about names that others will see. The versions work as in comments.
+const (
+	// ChannelSubmitted asks to check the title and the description of a channel.
+	ChannelSubmitted Topic = "channel.submitted"
+	// PlaylistSubmitted asks to check the title of a public playlist.
+	PlaylistSubmitted Topic = "playlist.submitted"
+)
+
+// ChannelEvent is the payload of the channel events.
+type ChannelEvent struct {
+	ChannelID      uuid.UUID `json:"channelId"`
+	ContentVersion int32     `json:"contentVersion"`
+}
+
+// PlaylistEvent is the payload of the playlist events.
+type PlaylistEvent struct {
+	PlaylistID     uuid.UUID `json:"playlistId"`
+	ContentVersion int32     `json:"contentVersion"`
+}
+
 // The events about results. The notification module tells the users about them.
 const (
 	// VideoStatusChanged says that a video has moved to another status.
 	VideoStatusChanged Topic = "video.status_changed"
 	// CommentChecked says that a comment is published or rejected.
 	CommentChecked Topic = "comment.checked"
+	// ChannelRejected says that the new texts of a channel are rejected.
+	ChannelRejected Topic = "channel.rejected"
+	// PlaylistRejected says that the title of a playlist is rejected.
+	PlaylistRejected Topic = "playlist.rejected"
 )
 
 // VideoStatusEvent is the payload of VideoStatusChanged.

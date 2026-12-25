@@ -6,6 +6,7 @@ import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { NameStatus } from '../ui/NameStatus.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
@@ -37,6 +38,7 @@ export function ChannelVideosPage() {
               <Link to="/studio/channel">{t.catalog.editChannel}</Link>
             )}
           </p>
+          <NameStatus check={channel.check} note={t.studio.oldNameShown} />
           {channel.description && <p className="channel-description">{channel.description}</p>}
         </>
       )}
