@@ -36,7 +36,7 @@ beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
 afterEach(() => vi.unstubAllGlobals());
 
 it('shows the newest videos to everyone', async () => {
-  const { searches } = openCatalog('/');
+  const { searches } = openCatalog('/videos');
   const link = await screen.findByRole('link', { name: 'Похід на Говерлу' });
   expect(link).toHaveAttribute('href', '/videos/v1');
   expect(screen.getByRole('link', { name: channel.title })).toHaveAttribute('href', '/channels/c1');
@@ -46,11 +46,11 @@ it('shows the newest videos to everyone', async () => {
 });
 
 it('searches from the header and puts the best matches first', async () => {
-  const { actions, location, searches } = openCatalog('/?category=7');
+  const { actions, location, searches } = openCatalog('/videos?category=7');
   await actions.type(await screen.findByRole('searchbox'), ' карпати {Enter}');
 
   expect(await screen.findByRole('heading', { name: 'Пошук: карпати' })).toBeInTheDocument();
-  expect(decodeURI(location())).toBe('/?q=карпати');
+  expect(decodeURI(location())).toBe('/videos?q=карпати');
   expect(screen.getByRole('searchbox')).toHaveValue('карпати');
   await waitFor(() =>
     expect(searches().at(-1)).toEqual({ q: 'карпати', sort: 'relevance', limit: '24' }),
@@ -67,10 +67,17 @@ it('keeps the search when the category and the order change', async () => {
   );
   await actions.selectOptions(screen.getByLabelText('Порядок'), 'Спочатку популярні');
 
-  expect(decodeURI(location())).toBe('/?q=сніг&category=7&sort=popular');
+  expect(decodeURI(location())).toBe('/videos?q=сніг&category=7&sort=popular');
   await waitFor(() =>
     expect(searches().at(-1)).toEqual({ q: 'сніг', categoryId: '7', sort: 'popular', limit: '24' }),
   );
+});
+
+it('opens the old addresses of the catalog', async () => {
+  const { location, searches } = openCatalog('/?category=7&sort=popular');
+  expect(await screen.findByRole('heading', { name: 'Подорожі' })).toBeInTheDocument();
+  expect(location()).toBe('/videos?category=7&sort=popular');
+  expect(searches()).toEqual([{ categoryId: '7', sort: 'popular', limit: '24' }]);
 });
 
 it('filters by a tag and lets remove it', async () => {
@@ -78,7 +85,7 @@ it('filters by a tag and lets remove it', async () => {
   expect(await screen.findByText(/Нічого не знайдено/)).toBeInTheDocument();
   expect(searches()).toEqual([{ tag: 'гори', sort: 'newest', limit: '24' }]);
   await actions.click(screen.getByRole('link', { name: 'Прибрати тег' }));
-  expect(location()).toBe('/');
+  expect(location()).toBe('/videos');
 });
 
 it('loads the next page by a button', async () => {
@@ -87,7 +94,7 @@ it('loads the next page by a button', async () => {
     'GET /videos': (_body, query) =>
       query.cursor === 'next' ? page([card('v2', 'Друге')]) : page([card('v1', 'Перше')], 'next'),
   });
-  const { actions } = openPage('/');
+  const { actions } = openPage('/videos');
   await actions.click(await screen.findByRole('button', { name: 'Показати ще' }));
   expect(await screen.findByRole('link', { name: 'Друге' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Перше' })).toBeInTheDocument();

@@ -756,6 +756,33 @@ textarea {
   font-size: 0.875rem;
 }
 
+.card-note {
+  font-size: 0.875rem;
+}
+
+.home-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+}
+
+.home-tabs a {
+  padding-block: 0.35rem;
+  border-bottom: 3px solid transparent;
+  text-decoration: none;
+  color: inherit;
+}
+
+.home-tabs a:hover,
+.home-tabs a[aria-current] {
+  border-color: var(--ink);
+}
+
+.feed-end {
+  margin-top: 2rem;
+}
+
 .channel-facts {
   margin-top: 0.5rem;
 }

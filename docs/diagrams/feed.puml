@@ -4,18 +4,36 @@ skinparam shadowing false
 actor Viewer as v
 participant "api" as api
 database "PostgreSQL" as db
+database "Redis" as redis
 participant "worker" as w
 
-== Scheduled recalculation ==
-w -> db : watch progress and likes
-w -> w : item-based similarity\n+ category and tags
-w -> db : video_similarities, recommendations
+== Every hour ==
+w -> db : votes of all users,\ncategories and tags
+w -> w : item-based similarity\nwith common topics
+w -> db : video_similarities
 
-== Feed request ==
+== First page ==
 v -> api : GET /feed
-api -> db : saved recommendations,\npublished videos only
-alt new user or guest
-  api -> db : popular videos,\nfavourite categories first
+opt older than a minute
+  api -> db : published videos, numbers of votes,\nrejected videos of 90 days
+  api -> api : popular and new videos,\nfactors of channels
 end
-api --> v : videos with the source of each one
+opt signed in
+  api -> db : votes and favourite categories of the viewer,\nneighbours of the liked videos
+  api -> api : sum of similarities * factor of the channel
+end
+api -> api : fill the places: similar, latest votes,\nnew, popular; at most 2 videos\nof a channel in a row
+api -> db : cards, published videos only
+api -> redis : the order, for 2 hours
+api --> v : videos with the source of each one, cursor
+
+== Next page ==
+v -> api : GET /feed?cursor
+api -> redis : the order
+alt the order is gone
+  api --> v : 400, start from the first page
+else
+  api -> db : cards, published videos only
+  api --> v : next videos, cursor
+end
 @enduml

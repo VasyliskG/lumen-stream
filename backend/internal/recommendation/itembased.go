@@ -25,6 +25,16 @@ type sums struct {
 
 // Recommend returns at most k items, the best first.
 func (r *ItemBased) Recommend(query Query, k int) []int32 {
+	picked := make([]int32, 0, k)
+	for _, c := range r.rank(query, k) {
+		picked = append(picked, c.item)
+	}
+	return r.popular.fill(picked, query, k)
+}
+
+// rank returns at most k items similar to the liked ones, with the total
+// similarity as the score.
+func (r *ItemBased) rank(query Query, k int) []candidate {
 	total := r.sums.Get().(*sums)
 	defer r.sums.Put(total)
 	for _, liked := range query.Liked {
@@ -47,10 +57,5 @@ func (r *ItemBased) Recommend(query Query, k int) []int32 {
 		total.of[item] = 0
 	}
 	total.touched = total.touched[:0]
-
-	picked := make([]int32, 0, k)
-	for _, c := range best.sorted() {
-		picked = append(picked, c.item)
-	}
-	return r.popular.fill(picked, query, k)
+	return best.sorted()
 }

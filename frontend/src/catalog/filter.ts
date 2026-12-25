@@ -29,5 +29,12 @@ export function catalogUrl(filter: CatalogFilter): string {
   if (filter.categoryId) params.set('category', String(filter.categoryId));
   if (filter.tag) params.set('tag', filter.tag);
   if (filter.sort && filter.sort !== defaultSort(filter)) params.set('sort', filter.sort);
-  return params.size > 0 ? `/?${params}` : '/';
+  return params.size > 0 ? `/videos?${params}` : '/videos';
+}
+
+/** The catalog used to be the home page, and people have saved its addresses. */
+export function movedCatalogUrl(request: Request): string | null {
+  const { search, searchParams } = new URL(request.url);
+  const isCatalog = ['q', 'category', 'tag', 'sort'].some((name) => searchParams.has(name));
+  return isCatalog ? `/videos${search}` : null;
 }

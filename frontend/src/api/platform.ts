@@ -595,7 +595,7 @@ export interface paths {
     };
     /**
      * Personal feed
-     * @description Guests and new users get popular videos, preferring their favourite categories.
+     * @description Guests and new users get popular videos, preferring their favourite categories. The first page fixes the order for its cursors, so later pages neither repeat nor lose videos. The cursors stop working after two hours without requests, and the answer is 400; then start from the first page.
      */
     get: operations['getFeed'];
     put?: never;
@@ -1254,8 +1254,11 @@ export interface components {
     };
     FeedItem: {
       video: components['schemas']['VideoCard'];
-      /** @enum {string} */
-      source: 'item_based' | 'content' | 'popular';
+      /**
+       * @description Why the video is here: viewers of the videos you liked also like it, it has your topics, it is popular, or it is new and few people have seen it.
+       * @enum {string}
+       */
+      source: 'item_based' | 'content' | 'popular' | 'new';
     };
     CommentInput: {
       body: string;

@@ -77,7 +77,7 @@ func newTestApp(t *testing.T) *testApp {
 		Comments:       comment.NewService(pool),
 		History:        history.NewService(pool, app.files),
 		Playlists:      playlist.NewService(pool, app.files),
-		Recommender:    recommendation.NewService(pool, app.files),
+		Recommender:    recommendation.NewService(pool, app.files, testenv.Redis(t)),
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),
 		Clients:        app.moderation.managed(t, app),
