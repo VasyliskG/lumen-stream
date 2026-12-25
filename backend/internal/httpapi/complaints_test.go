@@ -713,3 +713,30 @@ func TestModeratorDoesNotDecideOwnCheck(t *testing.T) {
 		t.Errorf("audit = %v", details)
 	}
 }
+
+// With two moderators, one of whom is the author, the other one decides twice.
+func TestAuthorDoesNotApproveOwnAppeal(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	videoID := app.publishedVideo(t, owner)
+	author, _ := app.moderator(t)
+	another, _ := app.moderator(t)
+	id := app.newComment(t, author, videoID, "review")
+	another.decideItem(http.StatusNoContent, another.onlyItem(""), "reject", "Спам")
+	author.appeal(http.StatusCreated, "comment", id, "Не спам")
+
+	item := author.onlyItem("")
+	if item.CanDecide {
+		t.Error("the author can decide on the own appeal")
+	}
+	author.decideItem(http.StatusForbidden, item, "allow", "")
+	app.wantContent(t, "comment", id, "rejected")
+	if item = another.onlyItem(""); !item.CanDecide {
+		t.Error("nobody can decide on the appeal")
+	}
+	another.decideItem(http.StatusNoContent, item, "allow", "")
+	app.wantContent(t, "comment", id, "published")
+	if details := app.auditDetails(t, "appeal.decide"); details["isSameModerator"] != true {
+		t.Errorf("audit = %v", details)
+	}
+}

@@ -295,7 +295,7 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 			return err
 		}
 		// Only here: a decision that the service already has must be applied.
-		return checkInvolved(ctx, q, moderatorID, []uuid.UUID{check.AuthorID})
+		return checkInvolved(ctx, q, moderatorID, check.AuthorID, nil)
 	}); err != nil {
 		return err
 	}

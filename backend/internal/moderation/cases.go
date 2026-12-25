@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -86,17 +85,15 @@ func (s *Queue) addCases(ctx context.Context, moderatorID uuid.UUID, rows []mode
 		if r.ReportCaseID != nil {
 			item.Reports = reports[*r.ReportCaseID]
 		}
-		involved := []uuid.UUID{r.AuthorID}
+		var rejectedBy *uuid.UUID
 		if item.Source == SourceAppeal {
 			item.Appeal = &QueueAppeal{Text: r.Appeal, IsRejectedByPerson: r.WasDecidedByPerson}
 			if r.Reason != nil {
 				item.Appeal.RejectionReason = *r.Reason
 			}
-			if r.DecidedBy != nil {
-				involved = append(involved, *r.DecidedBy)
-			}
+			rejectedBy = r.DecidedBy
 		}
-		if err := checkInvolved(ctx, s.q, moderatorID, involved); errors.Is(err, ErrInvolved) {
+		if err := checkInvolved(ctx, s.q, moderatorID, r.AuthorID, rejectedBy); errors.Is(err, ErrInvolved) {
 			item.CanDecide = false
 		} else if err != nil {
 			return err
@@ -147,11 +144,19 @@ func (s *Queue) reports(ctx context.Context, rows []moderationdb.ListQueueRow) (
 	return found, nil
 }
 
-// checkInvolved returns ErrInvolved if the moderator is one of the involved users
-// while somebody else could decide. Without anybody else the work must not stop.
-func checkInvolved(ctx context.Context, q *moderationdb.Queries, moderatorID uuid.UUID, involved []uuid.UUID) error {
-	if !slices.Contains(involved, moderatorID) {
-		return nil
+// checkInvolved returns ErrInvolved if the moderator is the author of the content
+// or has rejected it, while somebody else could decide. Without anybody else the
+// work must not stop. The author is the last one to decide: the moderator who has
+// rejected the content goes first.
+func checkInvolved(
+	ctx context.Context, q *moderationdb.Queries, moderatorID, authorID uuid.UUID, rejectedBy *uuid.UUID,
+) error {
+	involved := []uuid.UUID{authorID}
+	if moderatorID != authorID {
+		if rejectedBy == nil || *rejectedBy != moderatorID {
+			return nil
+		}
+		involved = append(involved, moderatorID)
 	}
 	hasOther, err := q.HasOtherModerator(ctx, involved)
 	if err != nil {
@@ -208,7 +213,7 @@ func (s *Queue) decideCase(
 			CaseID: id, ContentVersion: content.version, Outcome: decision.Outcome, Reason: decision.Reason,
 			IsOwnContent: current.AuthorID == moderatorID,
 		}
-		involved := []uuid.UUID{current.AuthorID}
+		var rejectedBy *uuid.UUID
 		if source == SourceAppeal {
 			rejection, err := q.GetRejection(ctx, moderationdb.GetRejectionParams{
 				VideoID: about.videoID, CommentID: about.commentID, ChannelID: about.channelID, PlaylistID: about.playlistID,
@@ -221,12 +226,10 @@ func (s *Queue) decideCase(
 			if rejection.IsByPerson {
 				entry.RejectedBy = "moderator"
 			}
-			if rejection.DecidedBy != nil {
-				involved = append(involved, *rejection.DecidedBy)
-				entry.IsSameModerator = *rejection.DecidedBy == moderatorID
-			}
+			rejectedBy = rejection.DecidedBy
+			entry.IsSameModerator = rejectedBy != nil && *rejectedBy == moderatorID
 		}
-		if err := checkInvolved(ctx, q, moderatorID, involved); err != nil {
+		if err := checkInvolved(ctx, q, moderatorID, current.AuthorID, rejectedBy); err != nil {
 			return err
 		}
 		if err := q.DecideCase(ctx, moderationdb.DecideCaseParams{
