@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +22,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -40,6 +42,12 @@ type testApp struct {
 	logger   *slog.Logger
 	// moderation is a stand-in for the moderation service.
 	moderation *fakeModeration
+	notifier   *notification.Notifier
+	// cutRedis breaks the connections of the hub to Redis.
+	cutRedis func()
+	// stop does what the api command does before the shutdown.
+	stop func()
+	srv  *httptest.Server
 }
 
 func newTestApp(t *testing.T) *testApp {
@@ -49,6 +57,13 @@ func newTestApp(t *testing.T) *testApp {
 		pool: pool, identity: identity.NewService(pool), files: testenv.Storage(t),
 		limiter: ratelimit.New(testenv.Redis(t)), logger: slog.New(slog.DiscardHandler), moderation: newFakeModeration(t),
 	}
+	rdb, cut := breakableRedis(t)
+	signals := notification.NewSignals(testenv.Redis(t))
+	hub := notification.NewHub(rdb, app.logger)
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	go hub.Run(ctx)
+	app.notifier, app.cutRedis, app.stop = notification.NewNotifier(pool, signals, app.logger), cut, stop
 	srv := httptest.NewServer(NewRouter(Deps{
 		Logger:         app.logger,
 		Identity:       app.identity,
@@ -61,11 +76,15 @@ func newTestApp(t *testing.T) *testApp {
 		Playlists:      playlist.NewService(pool, app.files),
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),
+		Notifications:  notification.NewService(pool, signals, app.logger),
+		Hub:            hub,
+		StreamPing:     100 * time.Millisecond,
 		Limiter:        app.limiter,
 		TrustedProxies: 1,
 	}))
 	t.Cleanup(srv.Close)
-	app.url = srv.URL
+	t.Cleanup(stop) // runs first, so the server does not wait for open streams
+	app.srv, app.url = srv, srv.URL
 	return app
 }
 

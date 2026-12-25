@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -47,10 +48,13 @@ func (a *testApp) newVideo(t *testing.T, c *client) studioVideoBody {
 	return created
 }
 
+// events returns the jobs for the worker. The news about the status of the video
+// comes with almost every one of them and has its own tests.
 func (a *testApp) events(t *testing.T, id uuid.UUID) []string {
 	t.Helper()
 	rows, err := a.pool.Query(context.Background(),
-		"SELECT topic FROM outbox_events WHERE payload->>'videoId' = $1 ORDER BY id", id.String())
+		"SELECT topic FROM outbox_events WHERE payload->>'videoId' = $1 AND topic <> $2 ORDER BY id",
+		id.String(), string(outbox.VideoStatusChanged))
 	if err != nil {
 		t.Fatal(err)
 	}

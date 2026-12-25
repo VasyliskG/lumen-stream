@@ -62,7 +62,7 @@ func (c *Checker) HandleComment(ctx context.Context, payload json.RawMessage) er
 // beginComment stores a pending check and returns the text to send.
 func (c *Checker) beginComment(ctx context.Context, event outbox.CommentEvent) (string, error) {
 	var body string
-	err := c.currentComment(ctx, event, func(q *moderationdb.Queries, found moderationdb.LockCommentRow) error {
+	err := c.currentComment(ctx, event, func(_ pgx.Tx, q *moderationdb.Queries, found moderationdb.LockCommentRow) error {
 		body = found.Body
 		if err := q.DropOutdatedCommentChecks(ctx, moderationdb.DropOutdatedCommentChecksParams{
 			CommentID: event.CommentID, ContentVersion: event.ContentVersion,
@@ -87,7 +87,7 @@ func (c *Checker) finishComment(ctx context.Context, event outbox.CommentEvent, 
 	case VerdictReject:
 		status = comment.StatusRejected
 	}
-	return c.currentComment(ctx, event, func(q *moderationdb.Queries, _ moderationdb.LockCommentRow) error {
+	return c.currentComment(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, found moderationdb.LockCommentRow) error {
 		if err := q.FinishCommentCheck(ctx, moderationdb.FinishCommentCheckParams{
 			CommentID: event.CommentID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
@@ -95,12 +95,23 @@ func (c *Checker) finishComment(ctx context.Context, event outbox.CommentEvent, 
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}
-		if err := q.SetCommentStatus(ctx, moderationdb.SetCommentStatusParams{
-			ID: event.CommentID, Status: string(status),
-		}); err != nil {
-			return fmt.Errorf("save the comment status: %w", err)
-		}
+		return setCommentStatus(ctx, tx, q, event.CommentID, found, status)
+	})
+}
+
+// setCommentStatus saves the result and, when it is final, tells the
+// notification module about it.
+func setCommentStatus(
+	ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, id uuid.UUID, c moderationdb.LockCommentRow, status comment.Status,
+) error {
+	if err := q.SetCommentStatus(ctx, moderationdb.SetCommentStatusParams{ID: id, Status: string(status)}); err != nil {
+		return fmt.Errorf("save the comment status: %w", err)
+	}
+	if status == comment.StatusReview {
 		return nil
+	}
+	return outbox.Add(ctx, tx, outbox.CommentChecked, outbox.CommentCheckedEvent{
+		CommentID: id, ContentVersion: c.ContentVersion, IsPublished: status == comment.StatusPublished,
 	})
 }
 
@@ -108,7 +119,7 @@ func (c *Checker) finishComment(ctx context.Context, event outbox.CommentEvent, 
 // a check.
 func (c *Checker) currentComment(
 	ctx context.Context, event outbox.CommentEvent,
-	fn func(*moderationdb.Queries, moderationdb.LockCommentRow) error,
+	fn func(pgx.Tx, *moderationdb.Queries, moderationdb.LockCommentRow) error,
 ) error {
 	return database.InTx(ctx, c.pool, func(tx pgx.Tx) error {
 		q := c.q.WithTx(tx)
@@ -122,6 +133,6 @@ func (c *Checker) currentComment(
 		if comment.Status(found.Status) != comment.StatusModeration || found.ContentVersion != event.ContentVersion {
 			return errStale
 		}
-		return fn(q, found)
+		return fn(tx, q, found)
 	})
 }

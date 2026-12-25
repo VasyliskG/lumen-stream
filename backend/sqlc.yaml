@@ -110,3 +110,13 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/notification/queries.sql
+    gen:
+      go:
+        package: notificationdb
+        out: internal/notification/notificationdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true

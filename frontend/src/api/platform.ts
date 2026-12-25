@@ -459,8 +459,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * New comments of a video
-     * @description Server-Sent Events. Each `data` field holds one published `Comment` as JSON.
+     * Signals about new comments of a video
+     * @description Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected. The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in `/notifications/stream`. A user can have 3 such streams.
      */
     get: operations['streamComments'];
     put?: never;
@@ -636,6 +636,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/notifications/unread-count': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Number of unread notifications */
+    get: operations['countUnreadNotifications'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications/read': {
     parameters: {
       query?: never;
@@ -645,7 +662,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Mark all as read */
+    /**
+     * Mark notifications as read
+     * @description Marks all notifications that are not newer than `until`, so one that the user has not seen yet stays unread.
+     */
     post: operations['markNotificationsRead'];
     delete?: never;
     options?: never;
@@ -661,8 +681,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Live notifications
-     * @description Server-Sent Events: `notification` with a `Notification`, and `video_status` with a `StudioVideo` whose processing status has changed.
+     * Signals about news
+     * @description Server-Sent Events that say what to read again: `notification` when the notifications of the user have changed, and `video_status` with `{"videoId": "..."}` when a video of the user has another status. `sync` means that some events may be lost, so the page reads everything again; it does the same after every new connection. `ping` comes every 25 seconds. The stream closes within a minute after the end of the session. A user can have 8 such streams.
      */
     get: operations['streamNotifications'];
     put?: never;
@@ -1183,13 +1203,23 @@ export interface components {
         | 'comment_rejected'
         | 'new_video'
         | 'new_comment';
-      payload: {
-        [key: string]: unknown;
-      };
+      payload: components['schemas']['NotificationPayload'];
       /** Format: date-time */
       readAt: string | null;
       /** Format: date-time */
       createdAt: string;
+    };
+    /** @description What the notification is about, as the user may see it now. The fields are null when they do not belong to this kind, or when the video or the comment is deleted or hidden from the user. */
+    NotificationPayload: {
+      /** Format: uuid */
+      videoId: string | null;
+      videoTitle: string | null;
+      channelTitle: string | null;
+      commentAuthor: string | null;
+      /** @description The first 200 characters */
+      commentBody: string | null;
+      /** @description Why the video or the comment was rejected. For `video_failed` it is a code, the same as in `StudioVideo`. */
+      reason: string | null;
     };
     Finding: {
       label: string;
@@ -1414,6 +1444,24 @@ export interface components {
       headers: {
         /** @description Seconds to wait */
         'Retry-After'?: number;
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': components['schemas']['Error'];
+      };
+    };
+    /** @description The user has too many open streams */
+    TooManyStreams: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        'application/json': components['schemas']['Error'];
+      };
+    };
+    /** @description The server is stopping, connect again later */
+    Stopping: {
+      headers: {
         [name: string]: unknown;
       };
       content: {
@@ -2252,7 +2300,10 @@ export interface operations {
           'text/event-stream': string;
         };
       };
+      401: components['responses']['Unauthorized'];
       404: components['responses']['NotFound'];
+      429: components['responses']['TooManyStreams'];
+      503: components['responses']['Stopping'];
     };
   };
   updateComment: {
@@ -2590,7 +2641,7 @@ export interface operations {
       401: components['responses']['Unauthorized'];
     };
   };
-  markNotificationsRead: {
+  countUnreadNotifications: {
     parameters: {
       query?: never;
       header?: never;
@@ -2599,6 +2650,40 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @description 100 means 100 or more */
+            count: number;
+          };
+        };
+      };
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  markNotificationsRead: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /**
+           * Format: date-time
+           * @description `createdAt` of the newest notification that the user has seen
+           */
+          until: string;
+        };
+      };
+    };
+    responses: {
       /** @description Done */
       204: {
         headers: {
@@ -2606,6 +2691,7 @@ export interface operations {
         };
         content?: never;
       };
+      400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
     };
   };
@@ -2628,6 +2714,8 @@ export interface operations {
         };
       };
       401: components['responses']['Unauthorized'];
+      429: components['responses']['TooManyStreams'];
+      503: components['responses']['Stopping'];
     };
   };
   listQueue: {

@@ -365,7 +365,7 @@ func (q *Queries) LockSettings(ctx context.Context) error {
 }
 
 const lockVideo = `-- name: LockVideo :one
-SELECT status, content_version, title, description FROM videos WHERE id = $1 FOR UPDATE
+SELECT status, content_version, title, description, published_at FROM videos WHERE id = $1 FOR UPDATE
 `
 
 type LockVideoRow struct {
@@ -373,6 +373,7 @@ type LockVideoRow struct {
 	ContentVersion int32
 	Title          string
 	Description    string
+	PublishedAt    *time.Time
 }
 
 func (q *Queries) LockVideo(ctx context.Context, id uuid.UUID) (LockVideoRow, error) {
@@ -383,6 +384,7 @@ func (q *Queries) LockVideo(ctx context.Context, id uuid.UUID) (LockVideoRow, er
 		&i.ContentVersion,
 		&i.Title,
 		&i.Description,
+		&i.PublishedAt,
 	)
 	return i, err
 }

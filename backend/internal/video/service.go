@@ -139,6 +139,9 @@ func (s *Service) Update(ctx context.Context, ownerID, id uuid.UUID, in Input) (
 				if err := outbox.Add(ctx, tx, outbox.VideoTextChanged, outbox.VideoEvent{VideoID: id, ContentVersion: version}); err != nil {
 					return err
 				}
+				if err := addStatus(ctx, tx, id, version, status); err != nil {
+					return err
+				}
 			}
 		}
 		if err := q.UpdateVideo(ctx, videodb.UpdateVideoParams{
@@ -222,6 +225,9 @@ func (s *Service) CompleteUpload(ctx context.Context, ownerID, id uuid.UUID) (Vi
 		}
 		if err := q.QueueTranscoding(ctx, id); err != nil {
 			return fmt.Errorf("queue transcoding: %w", err)
+		}
+		if err := addStatus(ctx, tx, id, v.ContentVersion, StatusUploaded); err != nil {
+			return err
 		}
 		return outbox.Add(ctx, tx, outbox.VideoUploaded, outbox.VideoEvent{VideoID: id, ContentVersion: v.ContentVersion})
 	})
