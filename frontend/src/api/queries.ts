@@ -12,6 +12,7 @@ import {
   type ContentType,
   type NameCheck,
   type QueueSource,
+  type StatsDays,
   type StudioVideo,
   type User,
   type VideoFilter,
@@ -264,6 +265,31 @@ export const studioVideoQuery = (videoId: string) =>
     queryKey: [...studioKey, 'video', videoId],
     queryFn: () => unwrap(api.GET('/studio/videos/{videoId}', { params: { path: { videoId } } })),
     refetchInterval: ({ state }) => (inProgress(state.data) ? pollInterval : false),
+  });
+
+/** Days of the statistics start at midnight where the author is. */
+export function timezone(): string {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  // Browsers still give the old name, and the page shows it to the author.
+  return timeZone === 'Europe/Kiev' ? 'Europe/Kyiv' : timeZone;
+}
+
+export const channelStatsQuery = (days: StatsDays) =>
+  queryOptions({
+    queryKey: [...studioKey, 'stats', days],
+    queryFn: () =>
+      unwrap(api.GET('/studio/stats', { params: { query: { days, timezone: timezone() } } })),
+  });
+
+export const videoStatsQuery = (videoId: string, days: StatsDays) =>
+  queryOptions({
+    queryKey: [...studioKey, 'video', videoId, 'stats', days],
+    queryFn: () =>
+      unwrap(
+        api.GET('/studio/videos/{videoId}/stats', {
+          params: { path: { videoId }, query: { days, timezone: timezone() } },
+        }),
+      ),
   });
 
 /** Why own content is rejected, and the appeal of the author. */

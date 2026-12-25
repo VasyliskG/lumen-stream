@@ -1,3 +1,4 @@
+import { count } from './format.ts';
 import type { Messages } from '../messages.ts';
 
 export const studio: Messages['studio'] = {
@@ -91,4 +92,67 @@ export const studio: Messages['studio'] = {
   oldNameShown:
     'Until the new title and description are approved, others see the previous ones or, if there were none, only the address of the channel.',
   hasChannel: 'You already have a channel. Reload the page.',
+
+  // Statistics
+  stats: {
+    title: 'Statistics',
+    ofVideo: (title) => `Statistics: ${title}`,
+    toVideo: 'To the video',
+    ofChannel: 'Channel statistics',
+    loading: 'Counting views…',
+    period: 'Period',
+    days: (n) => count(n, { one: 'day', other: 'days' }),
+    empty:
+      'No views yet. Numbers and charts will appear here when signed-in viewers start watching.',
+    views: 'Views',
+    viewers: 'Different viewers',
+    watched: 'Minutes watched',
+    newSubscribers: 'New subscribers',
+    averageShare: 'Watched on average',
+    likes: 'Likes',
+    comments: 'Comments',
+    before: (value) => `before: ${value}`,
+    beforeWithChange: (value, change) => `before: ${value} (${change})`,
+    fewViewers: 'Shown from 5 viewers',
+
+    byDay: 'Views by day',
+    byDaySummary: (total, most) =>
+      `Bars of views by day. ${total} in total, at most ${most} a day.`,
+    asTable: 'Show as a table',
+    date: 'Date',
+    dayViews: (date, views) => `${date}: ${views}`,
+
+    topVideos: 'Most popular videos of the period',
+    noViews: 'There were no views in this period.',
+
+    retention: 'Audience retention',
+    retentionLead: 'The share of views that reached each moment of the video.',
+    retentionFew:
+      'The curve will appear when at least 5 different viewers besides you watch the video in the period. With fewer, it would show what one person did.',
+    retentionSummary: (end) => `Retention line. ${end} of views reached the end.`,
+    moment: 'Moment',
+    reached: 'Reached',
+    retentionRules: [
+      'The player reports its position every 10 seconds, so there is no finer curve, and an interrupted view can lose up to 10 seconds.',
+      'If a viewer jumps forward, the skipped part counts as reached: the curve shows where people leave. The minutes and the average share do not include skipped parts.',
+      'Going back and repeating do not change the curve.',
+      'If a viewer returns to the video within a day, this continues the same view.',
+    ],
+
+    howCounted: 'How this is counted',
+    allTimeChannel: (views) =>
+      `For all time: ${views}. This is the sum of the numbers under all videos of the channel, without deleted videos.`,
+    allTimeVideo: (views) => `For all time: ${views}. This is the same number as under the video.`,
+    signedInOnly:
+      'Only signed-in viewers are counted. Views of guests are recorded neither here nor in the number under a video.',
+    viewRule:
+      'A view counts after 10 seconds or at the end of the video, at most once a day for one viewer.',
+    historyRule: 'If viewers clear their history, their views stay here.',
+    dayRule: (zone) =>
+      `A day starts at midnight in the time zone ${zone}. Today is not over, so the previous period ends at the same time of the day.`,
+    subscriberRule:
+      'New subscribers are those who subscribed in the period and are still subscribed.',
+    privacyRule:
+      'Nobody sees who has watched. Minutes, the average share and retention are shown only for at least 5 viewers besides you.',
+  },
 };
