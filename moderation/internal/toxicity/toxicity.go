@@ -3,6 +3,7 @@ package toxicity
 
 import (
 	"context"
+	_ "embed" // for the checksums
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 )
 
 // Category is the category of all findings of the analyzer.
@@ -27,17 +29,11 @@ const (
 	minConfidence = 0.1
 )
 
-// Config tells where the model is and how much of the processor it may take.
-type Config struct {
-	// Dir holds model.onnx and tokenizer.json. Without it there is no analyzer.
-	Dir string
-	// Library is the path of the ONNX Runtime library.
-	Library string
-	// Threads work on one run of the model.
-	Threads int
-	// Parallel is how many runs may go at the same time.
-	Parallel int
-}
+// checksums has the format of sha256sum, so "make moderation-model" checks the
+// prepared files with the same list.
+//
+//go:embed model.sha256
+var checksums string
 
 // model is the part that needs native libraries.
 type model interface {
@@ -51,13 +47,13 @@ type model interface {
 // Analyzer implements analysis.Analyzer.
 type Analyzer struct {
 	model model
-	slots chan struct{}
+	slots onnx.Slots
 }
 
-// Load checks the files of the model and loads it. The model stays in memory
-// until the process ends.
-func Load(cfg Config) (*Analyzer, error) {
-	if err := verify(cfg.Dir, checksums); err != nil {
+// Load checks the files of the model, model.onnx and tokenizer.json, and loads
+// it. The model stays in memory until the process ends.
+func Load(cfg onnx.Config) (*Analyzer, error) {
+	if err := onnx.Verify(cfg.Dir, checksums); err != nil {
 		return nil, err
 	}
 	m, err := openModel(cfg)
@@ -73,7 +69,7 @@ func Load(cfg Config) (*Analyzer, error) {
 }
 
 func newAnalyzer(m model, parallel int) *Analyzer {
-	return &Analyzer{model: m, slots: make(chan struct{}, parallel)}
+	return &Analyzer{model: m, slots: onnx.NewSlots(parallel)}
 }
 
 // Name implements analysis.Analyzer.
@@ -109,7 +105,11 @@ func (a *Analyzer) score(ctx context.Context, text string) (float64, error) {
 			return 0, fmt.Errorf("split into tokens: %w", err)
 		}
 		for _, window := range windows(tokens) {
-			probability, err := a.classify(ctx, window)
+			var probability float64
+			err := a.slots.Do(ctx, func() (err error) {
+				probability, err = a.model.classify(ctx, window)
+				return err
+			})
 			if err != nil {
 				return 0, err
 			}
@@ -120,20 +120,6 @@ func (a *Analyzer) score(ctx context.Context, text string) (float64, error) {
 		}
 	}
 	return highest, nil
-}
-
-func (a *Analyzer) classify(ctx context.Context, tokens []int64) (float64, error) {
-	select {
-	case a.slots <- struct{}{}:
-		defer func() { <-a.slots }()
-	case <-ctx.Done():
-		return 0, ctx.Err()
-	}
-	// With a free slot and a done context select may take either.
-	if err := ctx.Err(); err != nil {
-		return 0, err
-	}
-	return a.model.classify(ctx, tokens)
 }
 
 // windows cuts the tokens into parts that fit into the model. The last part is

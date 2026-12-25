@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -31,6 +32,8 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/config"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/database"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/httpapi"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/nsfw"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
@@ -88,7 +91,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	logger := cfg.Logger()
 	slog.SetDefault(logger)
 
-	// The model comes first: a wrong file must stop the start at once.
+	// The models come first: a wrong file must stop the start at once.
 	analyzers, err := loadAnalyzers(cfg, logger)
 	if err != nil {
 		return err
@@ -143,18 +146,40 @@ func serve(ctx context.Context, cfg config.Config) error {
 // loadAnalyzers returns the analyzers that the settings turn on. New analyzers
 // are added here.
 func loadAnalyzers(cfg config.Config, logger *slog.Logger) ([]analysis.Analyzer, error) {
+	var analyzers []analysis.Analyzer
+	cores := 0
+	add := func(name string, model onnx.Config, load func() (analysis.Analyzer, error)) error {
+		started := time.Now()
+		analyzer, err := load()
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		analyzers = append(analyzers, analyzer)
+		cores += model.Threads * model.Parallel
+		logger.Info("the model is ready", "analyzer", analyzer.Name(), "threads", model.Threads,
+			"parallel", model.Parallel, "took", time.Since(started))
+		return nil
+	}
+
 	if cfg.TextModel.Dir == "" {
 		logger.Warn("MODERATION_TEXT_MODEL is not set: only the rules check texts")
-		return nil, nil
+	} else if err := add("MODERATION_TEXT_MODEL", cfg.TextModel, func() (analysis.Analyzer, error) {
+		return toxicity.Load(cfg.TextModel)
+	}); err != nil {
+		return nil, err
 	}
-	started := time.Now()
-	texts, err := toxicity.Load(cfg.TextModel)
-	if err != nil {
-		return nil, fmt.Errorf("MODERATION_TEXT_MODEL: %w", err)
+	if cfg.ImageModel.Dir == "" {
+		logger.Warn("MODERATION_IMAGE_MODEL is not set: nothing checks images")
+	} else if err := add("MODERATION_IMAGE_MODEL", cfg.ImageModel, func() (analysis.Analyzer, error) {
+		return nsfw.Load(cfg.ImageModel)
+	}); err != nil {
+		return nil, err
 	}
-	logger.Info("the text model is ready", "threads", cfg.TextModel.Threads, "parallel", cfg.TextModel.Parallel,
-		"took", time.Since(started))
-	return []analysis.Analyzer{texts}, nil
+	if available := runtime.GOMAXPROCS(0); cores > available {
+		logger.Warn("the models may take more processor cores than there are, so they will slow each other down",
+			"models", cores, "available", available)
+	}
+	return analyzers, nil
 }
 
 // waitForBucket creates the bucket. The storage may start later than the

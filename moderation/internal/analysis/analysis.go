@@ -16,6 +16,13 @@ import (
 // said about the content.
 var ErrFailed = errors.New("content analysis failed")
 
+// ErrUnreadable is returned by an analyzer for a broken item. The other items do
+// not suffer: this one gets a finding with the category CategoryUnchecked.
+var ErrUnreadable = errors.New("the content cannot be read")
+
+// CategoryUnchecked marks an item that nobody looked at, so a moderator has to.
+const CategoryUnchecked = "unchecked"
+
 const maxCategoryLen = 50
 
 // Kind is a type of content.
@@ -63,14 +70,19 @@ type Result struct {
 type Dispatcher struct {
 	analyzers []Analyzer
 	timeout   time.Duration
-	// slots bounds the parallel work of all requests together.
-	slots chan struct{}
+	// slots bounds the parallel work of all requests together. Every analyzer has
+	// its own, otherwise the frames of a few videos would keep all texts waiting.
+	slots []chan struct{}
 }
 
 // NewDispatcher returns a dispatcher that gives all analyzers together the
 // timeout for the items of one call.
 func NewDispatcher(timeout time.Duration, analyzers ...Analyzer) *Dispatcher {
-	return &Dispatcher{analyzers: analyzers, timeout: timeout, slots: make(chan struct{}, runtime.GOMAXPROCS(0))}
+	d := &Dispatcher{analyzers: analyzers, timeout: timeout}
+	for range analyzers {
+		d.slots = append(d.slots, make(chan struct{}, runtime.GOMAXPROCS(0)))
+	}
+	return d
 }
 
 // Covers reports whether any analyzer understands the kind.
@@ -94,14 +106,14 @@ func (d *Dispatcher) Analyze(ctx context.Context, items []Item) ([]Result, error
 	answers := make(chan answer, len(items)*len(d.analyzers))
 	started := 0
 	for position, item := range items {
-		for _, analyzer := range d.analyzers {
+		for i, analyzer := range d.analyzers {
 			if !slices.Contains(analyzer.Kinds(), item.Kind) {
 				continue
 			}
 			order := started
 			started++
 			go func() {
-				results, err := d.run(ctx, analyzer, position, item)
+				results, err := d.run(ctx, d.slots[i], analyzer, position, item)
 				answers <- answer{order, results, err}
 			}()
 		}
@@ -127,10 +139,12 @@ func (d *Dispatcher) Analyze(ctx context.Context, items []Item) ([]Result, error
 	return results, nil
 }
 
-func (d *Dispatcher) run(ctx context.Context, analyzer Analyzer, position int, item Item) (results []Result, err error) {
+func (d *Dispatcher) run(
+	ctx context.Context, slots chan struct{}, analyzer Analyzer, position int, item Item,
+) (results []Result, err error) {
 	select {
-	case d.slots <- struct{}{}:
-		defer func() { <-d.slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -145,6 +159,11 @@ func (d *Dispatcher) run(ctx context.Context, analyzer Analyzer, position int, i
 	if err == nil {
 		// An analyzer that gave up on time may forget to say so.
 		err = ctx.Err()
+	}
+	if errors.Is(err, ErrUnreadable) {
+		// The confidence is 0 because it is not a sign of a problem.
+		unchecked := Finding{Category: CategoryUnchecked, Explanation: err.Error()}
+		return []Result{{Finding: unchecked, Position: position, Analyzer: analyzer.Name()}}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("analyzer %s: item %d: %w", analyzer.Name(), position, err)

@@ -39,11 +39,10 @@ const (
 	cleanupTimeout = 10 * time.Second
 )
 
-// Origin and category of the findings that no analyzer makes.
+// Origin of the findings that no analyzer makes.
 const (
 	rulesAnalyzer      = "rules"
 	dispatcherAnalyzer = "dispatcher"
-	categoryUnchecked  = "unchecked"
 )
 
 // Errors that callers are expected to handle.
@@ -258,7 +257,7 @@ func (s *Service) judge(
 		// because it is not a sign of a problem.
 		verdict = policy.Stricter(verdict, policy.VerdictReview)
 		findings = append(findings, Finding{
-			ItemPosition: i, Analyzer: dispatcherAnalyzer, Category: categoryUnchecked,
+			ItemPosition: i, Analyzer: dispatcherAnalyzer, Category: analysis.CategoryUnchecked,
 			Explanation: fmt.Sprintf("no analyzer for the type %q", item.Kind),
 		})
 	}
@@ -266,7 +265,11 @@ func (s *Service) judge(
 		s.logger.Warn("images pass without a check", "check", id, "images", skipped)
 	}
 	for _, r := range results {
-		verdict = policy.Stricter(verdict, settings.Judge(r.Category, r.Confidence))
+		judged := settings.Judge(r.Category, r.Confidence)
+		if r.Category == analysis.CategoryUnchecked { // no threshold may let it pass
+			judged = policy.VerdictReview
+		}
+		verdict = policy.Stricter(verdict, judged)
 		findings = append(findings, Finding{
 			ItemPosition: r.Position, Analyzer: r.Analyzer, Category: r.Category,
 			Confidence: r.Confidence, Explanation: r.Explanation,

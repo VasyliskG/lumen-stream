@@ -1,8 +1,7 @@
-package toxicity
+package onnx
 
 import (
 	"crypto/sha256"
-	_ "embed" // for the checksums
 	"encoding/hex"
 	"fmt"
 	"io"
@@ -11,14 +10,9 @@ import (
 	"strings"
 )
 
-// checksums has the format of sha256sum, so "make moderation-model" checks the
-// prepared files with the same list.
-//
-//go:embed model.sha256
-var checksums string
-
-// verify compares the files in the directory with the list.
-func verify(dir, list string) error {
+// Verify compares the files in the directory with the list, which has the format
+// of sha256sum.
+func Verify(dir, list string) error {
 	for line := range strings.Lines(list) {
 		want, name, ok := strings.Cut(strings.TrimSpace(line), "  ")
 		if !ok {

@@ -29,6 +29,7 @@ var commands = map[string]func(settings) error{
 	"quality": quality,
 	"bench":   bench,
 	"soak":    soak,
+	"images":  images,
 }
 
 func main() {
@@ -44,7 +45,7 @@ func start(args []string) error {
 		command = commands[args[0]]
 	}
 	if command == nil {
-		return fmt.Errorf("usage: probe parity|quality|bench|soak [flags]")
+		return fmt.Errorf("usage: probe parity|quality|bench|soak|images [flags]")
 	}
 	var s settings
 	var library string

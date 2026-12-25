@@ -19,6 +19,7 @@ export const moderation: Messages['moderation'] = {
     max_links: 'Too many links',
     max_length: 'Text too long',
     toxicity: 'Toxicity',
+    nsfw: 'Explicit image',
     unchecked: 'Not checked automatically',
   },
   parts: {

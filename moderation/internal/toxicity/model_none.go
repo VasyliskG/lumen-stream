@@ -2,10 +2,10 @@
 
 package toxicity
 
-import "errors"
+import "github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 
 // openModel lets the service build without native libraries. Such a build works
 // on rules alone.
-func openModel(Config) (model, error) {
-	return nil, errors.New("this build has no support for models, build with -tags onnx or use the Docker image")
+func openModel(onnx.Config) (model, error) {
+	return nil, onnx.ErrNotBuilt
 }

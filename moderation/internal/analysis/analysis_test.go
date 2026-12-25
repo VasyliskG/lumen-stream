@@ -3,8 +3,10 @@ package analysis
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"reflect"
+	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -84,4 +86,42 @@ func TestAnalyzeFailures(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestUnreadableItemDoesNotFailTheOthers(t *testing.T) {
+	d := NewDispatcher(time.Minute, text("a", func(ctx context.Context, item Item) ([]Finding, error) {
+		if item.Text == "broken" {
+			return nil, fmt.Errorf("%w: cut off", ErrUnreadable)
+		}
+		return echo(ctx, item)
+	}))
+	got, err := d.Analyze(t.Context(), []Item{{Kind: KindText, Text: "broken"}, {Kind: KindText, Text: "1"}})
+	want := []Result{
+		{Finding{"unchecked", 0, "the content cannot be read: cut off"}, 0, "a"}, {Finding{"1", 0.5, ""}, 1, "a"},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Analyze() = %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestSlowImagesDoNotHoldTexts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		slow := fake{"images", []Kind{KindImage}, func(context.Context, Item) ([]Finding, error) {
+			time.Sleep(time.Minute)
+			return nil, nil
+		}}
+		d := NewDispatcher(time.Hour, slow, text("texts", echo))
+		images := make([]Item, 3*runtime.GOMAXPROCS(0))
+		for i := range images {
+			images[i].Kind = KindImage
+		}
+		go func() { _, _ = d.Analyze(t.Context(), images) }()
+		synctest.Wait()
+
+		start := time.Now()
+		if _, err := d.Analyze(t.Context(), []Item{{Kind: KindText, Text: "a"}}); err != nil || time.Since(start) > 0 {
+			t.Errorf("the text waited %v, error %v", time.Since(start), err)
+		}
+		time.Sleep(time.Hour) // lets the images end
+	})
 }

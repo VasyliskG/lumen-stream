@@ -315,6 +315,22 @@ func TestAnalyzers(t *testing.T) {
 	}
 }
 
+func TestUnreadableImageWaitsForModerator(t *testing.T) {
+	model := analyzer{analysis.KindImage, func(context.Context, analysis.Item) ([]analysis.Finding, error) {
+		return nil, fmt.Errorf("%w: cut off", analysis.ErrUnreadable)
+	}}
+	app := newTestAppWith(t, testenv.Redis(t), true, model) // skipping has no effect with a model
+	c := app.caller(t, 1000, client.ScopeCheck, client.ScopeConfigure)
+	// Even thresholds that let everything pass do not help.
+	c.want(http.StatusOK, "PUT", "/v1/thresholds", []thresholdBody{{"unchecked", 1, 1}}, nil)
+	var got checkBody
+	c.wantWithKey(http.StatusCreated, "1", "POST", "/v1/checks", content(textItem("Назва"), imageItem(pngImage)), &got)
+	want := []findingBody{{1, "test-model", "unchecked", 0, "the content cannot be read: cut off", nil}}
+	if got.Verdict != "review" || !reflect.DeepEqual(got.Findings, want) {
+		t.Errorf("broken image: %+v, want review and %+v", got, want)
+	}
+}
+
 func TestCheckValidation(t *testing.T) {
 	app := newTestApp(t)
 	c := app.caller(t, 1000, client.ScopeCheck)
