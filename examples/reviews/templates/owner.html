@@ -1,0 +1,30 @@
+{{define "title"}}Черга відгуків{{end}}
+{{define "content"}}
+<h1>Черга відгуків</h1>
+{{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
+{{if .Unchecked}}<p>Чекають на автоматичну перевірку: {{.Unchecked}}</p>{{end}}
+{{$max := .MaxReasonLength}}
+{{range .Entries}}
+<article aria-labelledby="review-{{.ID}}">
+  <h2 id="review-{{.ID}}">{{.Name}}</h2>
+  <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{date .CreatedAt}}</time>
+  <p class="text">{{.Text}}</p>
+  {{if .PhotoType}}<img src="/owner/photos/{{.ID}}" alt="Фото до відгуку, автор: {{.Name}}" />{{end}}
+  {{if .Findings}}
+  <p>Чому відгук тут:</p>
+  <ul>{{range .Findings}}<li>{{category .Category}}{{if and .Explanation (ne .Category "unchecked")}} <span class="hint">({{.Explanation}})</span>{{end}}</li>{{end}}</ul>
+  {{end}}
+  <form method="post" action="/owner/reviews/{{.ID}}">
+    <button name="outcome" value="allow">Схвалити</button>
+  </form>
+  <form method="post" action="/owner/reviews/{{.ID}}">
+    <label for="reason-{{.ID}}">Причина відмови, її побачить автор</label>
+    <input id="reason-{{.ID}}" name="reason" maxlength="{{$max}}" required />
+    <button class="danger" name="outcome" value="reject">Відхилити</button>
+  </form>
+</article>
+{{else}}
+{{if not .Problem}}<p>Немає відгуків, що чекають на ваше рішення.</p>{{end}}
+{{end}}
+{{if .HasMore}}<p class="hint">Показано найдавніші відгуки. Решта з'явиться, коли ви розглянете ці.</p>{{end}}
+{{end}}
