@@ -18,10 +18,19 @@ x-backend-environment: &backend-environment
   MODERATION_URL: ${MODERATION_URL:-}
   MODERATION_API_KEY: ${MODERATION_API_KEY:-}
 
+# No container needs the rights of root. The images of the database, Redis and the
+# storage start as root and then change the user, so they get the user from here.
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    <<: *hardening
+    user: "70:70"
+    networks: [data, ports]
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-lumen}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumen-dev-password}
@@ -39,6 +48,9 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
+    <<: *hardening
+    user: "999:1000"
+    networks: [data, ports]
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis-data:/data
@@ -54,6 +66,9 @@ services:
   s3:
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped
+    <<: *hardening
+    user: "1000:1000"
+    networks: [data, site]
     environment:
       AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:-lumen}
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
@@ -68,6 +83,9 @@ services:
       context: ../backend
       target: api
     restart: unless-stopped
+    <<: *hardening
+    read_only: true
+    networks: [data, site]
     environment:
       API_ADDR: ":8080"
       <<: *backend-environment
@@ -95,9 +113,12 @@ services:
     restart: unless-stopped
     environment:
       <<: *backend-environment
-    # The worker opens files from users, so it gets no extra rights.
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
+    # The worker opens files from users. It has no way to the internet, and a picture
+    # that takes too much memory stops only the conversion.
+    <<: *hardening
+    networks: [data]
+    mem_limit: ${WORKER_MEMORY:-4g}
+    pids_limit: 512
     stop_grace_period: 15s
     depends_on:
       postgres:
@@ -113,14 +134,18 @@ services:
     build:
       context: ../moderation
     restart: unless-stopped
+    <<: *hardening
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [data, ports]
     environment:
       MODERATION_ADDR: ":8090"
       APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/moderation?sslmode=disable
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://s3:8333
-      # Moderators open images by signed links to this address.
-      S3_PUBLIC_URL: ${MODERATION_S3_PUBLIC_URL:-http://localhost:${S3_PORT:-8333}}
+      # Moderators open images by signed links to this address, through the web server.
+      S3_PUBLIC_URL: ${MODERATION_S3_PUBLIC_URL:-${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
       S3_BUCKET: moderation
@@ -133,7 +158,6 @@ services:
       MODERATION_IMAGE_MODEL_PARALLEL: ${MODERATION_IMAGE_MODEL_PARALLEL:-1}
     volumes:
       - ../moderation/models:/models:ro
-    cap_drop: [ALL]
     stop_grace_period: 15s
     depends_on:
       postgres:
@@ -154,6 +178,8 @@ services:
     build:
       context: ../frontend
     restart: unless-stopped
+    <<: *hardening
+    networks: [site]
     environment:
       API_UPSTREAM: http://api:8080
       S3_UPSTREAM: http://s3:8333
@@ -162,6 +188,16 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:8080"
+
+networks:
+  # What the web server can reach.
+  site:
+  # Everything that keeps data, closed to the web server and to the internet.
+  data:
+    internal: true
+  # Docker publishes no ports from an internal network. This one only lets the
+  # developer connect from the same computer.
+  ports:
 
 volumes:
   postgres-data:
