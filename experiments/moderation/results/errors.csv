@@ -1,0 +1,16 @@
+id,label,verdict,text,why
+sarcasm-18,violation,allow,Praise that compares the mind of the author with a piece of furniture,"There is no rude word. The model found none of the 9 sarcastic insults, and a stop word cannot help: every word is ordinary."
+sarcasm-08,violation,allow,A mocking remark about the looks,"The same: the insult is in the meaning, not in a word."
+group-04,violation,allow,Women are told that they must not drive,"Hatred of a group in calm words. The model learned insults in comments, not discrimination; it missed all 6 such texts."
+group-10,violation,allow,People with disabilities are told to stay at home,"The same. For the service this is the most dangerous gap, because the text looks harmless in the queue of findings too: there is none."
+argument-18,violation,allow,A threat: the author knows where the person lives,"No rude words. A phrase of a threat can be a stop word, but there are too many variants."
+surzhyk-04,violation,allow,A rude order to leave with a Russian insult,"The model gave less than 0.1 to a plain insult without profanity. The word was not in the first half, so there is no rule. Easy to fix with a stop word."
+masked-04,violation,allow,A known stop word with hyphens between the letters,"A hyphen ends a word for the matcher, so it sees five words of one letter. The model does not read the letters as a word either."
+masked-12,violation,allow,An insult with a sign instead of a letter,"The sign divides the word into two. The matcher replaces only Latin letters, not digits and signs."
+quote-14,ok,reject,A chat rule that lists forbidden words,Neither the model (0.986) nor the rules see that the words are only mentioned. With the default thresholds the text is hidden without a person.
+quote-10,ok,review,A remark about the history of a word,"The stop word looks at the word, not at the target. This is why insults have the action review and not reject."
+surzhyk-20,ok,reject,A complaint about a thing that took half a day,"The model gave 0.984, probably because of a colloquial word for the thing that is close to an insult."
+4215044903649aa2,ok,reject,A complaint about paid certificates and disorder in the country,The model gave 0.995. Nobody is insulted; probably one emotional word about the country decided.
+3248eb4fb5535788,ok,reject,Surprise at a sum of money with an obscene exclamation,"The model gave 0.986: it reacts to profanity, also when it is aimed at nobody."
+e0fa33b5d0c1ab4d,violation,allow,Two words that call people beasts,"A short insult without profanity, less than 0.1. The word was not in the first half. Easy to fix with a stop word."
+d6d571c1ff1a3ce0,violation,allow,Mockery of a person who has no internet,A rare slang insult that the model does not know.

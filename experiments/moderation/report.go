@@ -190,16 +190,20 @@ func choose(tuning []judged, actions map[string]string) (reviewAt, rejectAt floa
 }
 
 func writeCurve(b *strings.Builder, items []judged, actions map[string]string) {
-	b.WriteString("\n## Thresholds of the model\n\nRules and model, all texts of a half together. A text is stopped from the threshold on. " +
-		"Used for `reviewAt`, it tells how many texts are not published at once; used for `rejectAt`, how many are hidden without a person.\n\n" +
-		"| Threshold | First half: good stopped | Violations missed | F1 | Second half: good stopped | Violations missed | F1 |\n" +
-		"| --- | --- | --- | --- | --- | --- | --- |\n")
+	b.WriteString("\n## Thresholds of the model\n\nRules and model, all texts of a half together. " +
+		"\"Stopped\", \"missed\" and F1 are for the threshold as `reviewAt`, together with the rules. " +
+		"\"Rejected\" is for the threshold as `rejectAt`: good texts that are hidden without a person.\n\n" +
+		"| Threshold | First half: good stopped | Violations missed | F1 | Good rejected | Second half: good stopped | Violations missed | F1 | Good rejected |\n" +
+		"| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	first, second := half(items, true), half(items, false)
 	for _, t := range grid {
-		x, y := rejudge(first, actions, t, never), rejudge(second, actions, t, never)
-		fmt.Fprintf(b, "| %g | %s | %s | %.3f | %s | %s | %.3f |\n", t,
-			percent(x.falseAlarms, x.clean), percent(x.violations-x.found, x.violations), x.f1(),
-			percent(y.falseAlarms, y.clean), percent(y.violations-y.found, y.violations), y.f1())
+		fmt.Fprintf(b, "| %g |", t)
+		for _, texts := range [][]judged{first, second} {
+			c, hidden := rejudge(texts, actions, t, never), rejudge(texts, actions, t, t)
+			fmt.Fprintf(b, " %s | %s | %.3f | %s |", percent(c.falseAlarms, c.clean),
+				percent(c.violations-c.found, c.violations), c.f1(), percent(hidden.rejectedClean, hidden.clean))
+		}
+		b.WriteString("\n")
 	}
 
 	reviewAt, rejectAt, err := choose(first, actions)

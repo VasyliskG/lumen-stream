@@ -59,7 +59,7 @@ func workloads() ([]workload, error) {
 		}},
 		{"video, 20 frames", []int{1, 4}, 100, func(int) []item { return frames }},
 		// The platform takes at most 12 frames and adds the texts.
-		{"video of the platform, 12 frames and 3 texts", []int{1, 4}, 100, func(n int) []item {
+		{"video of the platform, 12 frames and 3 texts", []int{1}, 100, func(n int) []item {
 			return append([]item{
 				text("title", "Подорож Карпатами: три дні з наметом"),
 				text("description", description(n, 500)),
