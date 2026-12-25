@@ -284,6 +284,8 @@ make down              # stop (data volumes are kept)
 | Redis | localhost:6379 | append-only persistence |
 | S3 (SeaweedFS) | http://localhost:8333 | buckets `media` and `moderation`, keys from `.env` |
 
+Docker from snap stops the containers with `operation not permitted`. Install [Docker from docker.com](https://docs.docker.com/engine/install/) or, only for development, set `NO_NEW_PRIVILEGES=false` in `.env`.
+
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
 
 ### Security

@@ -29,7 +29,7 @@ for service in postgres redis s3 api worker moderation web; do
   [[ -n $users ]] || fail "$service: the users of the processes are unknown"
   grep -qx 0 <<<"$users" && fail "$service runs as root"
   [[ $(docker inspect "$id" --format '{{.HostConfig.CapDrop}}') == '[ALL]' ]] || fail "$service keeps capabilities"
-  [[ $(docker inspect "$id" --format '{{.HostConfig.SecurityOpt}}') == *no-new-privileges* ]] || fail "$service can get new rights"
+  [[ $(docker inspect "$id" --format '{{.HostConfig.SecurityOpt}}') == *no-new-privileges:true* ]] || fail "$service can get new rights"
   [[ $(docker inspect "$id" --format '{{.HostConfig.Privileged}}') == false ]] || fail "$service is privileged"
 done
 

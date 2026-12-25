@@ -20,9 +20,11 @@ x-backend-environment: &backend-environment
 
 # No container needs the rights of root. The images of the database, Redis and the
 # storage start as root and then change the user, so they get the user from here.
+# Docker from snap cannot start a container without new privileges, so a developer
+# may turn that part off.
 x-hardening: &hardening
   cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
+  security_opt: ["no-new-privileges:${NO_NEW_PRIVILEGES:-true}"]
 
 services:
   postgres:
