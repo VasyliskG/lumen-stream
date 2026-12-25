@@ -75,12 +75,12 @@ LIMIT sqlc.arg(max_rows);
 SELECT v.id, v.channel_id, c.owner_id, v.category_id, v.view_count, v.published_at::timestamptz AS published_at,
        ARRAY(SELECT vt.tag_id FROM video_tags vt WHERE vt.video_id = v.id ORDER BY vt.tag_id)::bigint[] AS tag_ids,
        COALESCE(n.votes, 0)::bigint AS votes, COALESCE(n.recent_votes, 0)::bigint AS recent_votes,
-       EXISTS (SELECT 1 FROM content_checks k
-               WHERE k.video_id = v.id AND k.content_version = v.content_version
-                 AND k.status = 'allowed' AND k.is_escalated)
-       OR EXISTS (SELECT 1 FROM review_cases r
-                  WHERE r.video_id = v.id AND r.content_version = v.content_version
-                    AND r.status = 'allowed') AS is_approved_by_moderator
+       (EXISTS (SELECT 1 FROM content_checks k
+                WHERE k.video_id = v.id AND k.content_version = v.content_version
+                  AND k.status = 'allowed' AND k.is_escalated)
+        OR EXISTS (SELECT 1 FROM review_cases r
+                   WHERE r.video_id = v.id AND r.content_version = v.content_version
+                     AND r.status = 'allowed'))::boolean AS is_approved_by_moderator
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 LEFT JOIN (
