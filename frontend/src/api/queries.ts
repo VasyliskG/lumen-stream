@@ -80,6 +80,24 @@ export const channelQuery = (channelId: string) =>
 const firstPage = null as string | null;
 const pageSize = 24; // full rows with two, three and four columns
 
+/** The server keeps the order for the next pages, so the list has no repeats. */
+export const feedQuery = infiniteQueryOptions({
+  queryKey: ['feed'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/feed', {
+        params: { query: { cursor: pageParam ?? undefined, limit: pageSize } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+  // A like must be visible at the next visit, but the videos must not move
+  // while the user looks at them.
+  refetchOnMount: 'always',
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+});
+
 export const catalogQuery = (filter: VideoFilter) =>
   infiniteQueryOptions({
     queryKey: ['videos', filter],

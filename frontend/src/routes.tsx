@@ -18,6 +18,8 @@ import { RegisterPage } from './auth/RegisterPage.tsx';
 import { WelcomePage } from './auth/WelcomePage.tsx';
 import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
+import { movedCatalogUrl } from './catalog/filter.ts';
+import { FeedPage } from './feed/FeedPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
 import { ModerationPage } from './moderation/ModerationPage.tsx';
 import { RulesPage } from './moderation/RulesPage.tsx';
@@ -42,7 +44,15 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
         {
           errorElement: <ErrorPage />,
           children: [
-            { index: true, element: <CatalogPage /> },
+            {
+              index: true,
+              loader: ({ request }) => {
+                const moved = movedCatalogUrl(request);
+                return moved ? redirect(moved) : null;
+              },
+              element: <FeedPage />,
+            },
+            { path: 'videos', element: <CatalogPage /> },
             { path: 'login', loader: requireGuest(queryClient), element: <LoginPage /> },
             { path: 'register', loader: requireGuest(queryClient), element: <RegisterPage /> },
             { path: 'welcome', loader: requireUser(queryClient), element: <WelcomePage /> },

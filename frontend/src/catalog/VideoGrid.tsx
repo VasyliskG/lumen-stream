@@ -14,9 +14,11 @@ type VideoGridProps = {
   empty: ReactNode;
   /** The page is about one channel, so its name is not repeated. */
   hideChannel?: boolean;
+  /** A short remark under a video. */
+  note?: (video: VideoCard) => string | undefined;
 };
 
-export function VideoGrid({ list, empty, hideChannel }: VideoGridProps) {
+export function VideoGrid({ list, empty, hideChannel, note }: VideoGridProps) {
   const t = useMessages();
   const videos = list.data?.pages.flatMap((page) => page.items) ?? [];
 
@@ -43,6 +45,7 @@ export function VideoGrid({ list, empty, hideChannel }: VideoGridProps) {
               <span>{t.common.views(video.viewCount)}</span>
               <span>{t.format.date(video.publishedAt)}</span>
             </p>
+            {note && <p className="card-note">{note(video)}</p>}
           </li>
         ))}
       </ul>

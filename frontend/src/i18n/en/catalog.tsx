@@ -2,6 +2,20 @@ import type { Messages } from '../messages.ts';
 import { count } from './format.ts';
 
 export const catalog: Messages['catalog'] = {
+  sections: 'Video sections',
+  feed: 'Recommendations',
+  allVideos: 'Catalog',
+  sources: {
+    item_based: 'Similar to what you liked',
+    content: 'From your topics',
+    popular: 'Popular',
+    new: 'New video',
+  },
+  feedEmpty: (link) => (
+    <>There are no new recommendations yet. {link('See the catalog')} with all videos.</>
+  ),
+  feedEnd: (link) => <>These are all recommendations. Other videos are {link('in the catalog')}.</>,
+
   searchLabel: 'Search videos',
   searchButton: 'Search',
   searchHeading: (query) => `Search: ${query}`,

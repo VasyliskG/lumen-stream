@@ -1,8 +1,9 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { catalogQuery, categoriesQuery } from '../api/queries.ts';
+import { HomeTabs } from '../feed/HomeTabs.tsx';
 import { useMessages } from '../i18n/context.ts';
-import { pageTitle, siteName } from '../ui/title.ts';
+import { pageTitle } from '../ui/title.ts';
 import { catalogUrl, isSort, readFilter, sorts, type CatalogFilter } from './filter.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
@@ -20,7 +21,8 @@ export function CatalogPage() {
 
   return (
     <main className="page page-catalog">
-      <title>{name ? pageTitle(name) : siteName}</title>
+      <title>{pageTitle(name ?? t.catalog.heading)}</title>
+      <HomeTabs />
       <div className="page-head">
         <h1>{name ?? t.catalog.heading}</h1>
         <SortSelect filter={filter} />
@@ -43,7 +45,7 @@ export function CatalogPage() {
         empty={
           <p className="lead">
             {isFiltered
-              ? t.catalog.nothingFound((text) => <Link to="/">{text}</Link>)
+              ? t.catalog.nothingFound((text) => <Link to={catalogUrl({})}>{text}</Link>)
               : t.catalog.empty((text) => <Link to="/studio">{text}</Link>)}
           </p>
         }
