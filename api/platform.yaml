@@ -324,6 +324,31 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /version:
+    get:
+      operationId: getVersion
+      tags:
+      - catalog
+      summary: Name and version of the server
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  version:
+                    type: string
+                  commit:
+                    type: string
+                required:
+                - name
+                - version
+                - commit
   /categories:
     get:
       operationId: listCategories

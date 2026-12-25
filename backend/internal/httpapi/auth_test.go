@@ -67,7 +67,7 @@ func newTestApp(t *testing.T) *testApp {
 	t.Cleanup(stop)
 	go hub.Run(ctx)
 	app.notifier, app.cutRedis, app.stop = notification.NewNotifier(pool, signals, app.logger), cut, stop
-	srv := httptest.NewServer(NewRouter(Deps{
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
 		Logger:         app.logger,
 		Identity:       app.identity,
 		Catalog:        catalog.NewService(pool, app.files),
@@ -88,7 +88,7 @@ func newTestApp(t *testing.T) *testApp {
 		StreamPing:     100 * time.Millisecond,
 		Limiter:        app.limiter,
 		TrustedProxies: 1,
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	t.Cleanup(stop) // runs first, so the server does not wait for open streams
 	app.srv, app.url = srv, srv.URL
