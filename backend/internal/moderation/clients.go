@@ -21,6 +21,11 @@ import (
 // the same letters, so a shorter one would fit any of them.
 const minPrefix = 8
 
+// ownMinimum is the lowest limit that the client of the platform can get here.
+// The panel works with the same key, so with a limit of a few requests nobody
+// could raise it again. New clients of the service have the same number.
+const ownMinimum = 60
+
 // Errors that callers are expected to handle. The first three tell an
 // administrator why the service cannot be managed.
 var (
@@ -31,6 +36,7 @@ var (
 	ErrKeyNotFound    = errors.New("API key not found")
 	ErrNameTaken      = errors.New("this client name is taken")
 	ErrOwnKey         = errors.New("the platform itself uses this key or client, so moderation would stop")
+	ErrOwnLimit       = fmt.Errorf("the platform needs at least %d requests per minute", ownMinimum)
 )
 
 // Scope is a permission of an API key. The service knows the possible values.
@@ -102,7 +108,7 @@ func (s *Clients) Create(ctx context.Context, actorID uuid.UUID, in ServiceClien
 }
 
 // Update changes the limit of a client, renames or disables it. The client of the
-// platform cannot be disabled.
+// platform cannot be disabled or get a limit that is too low to work.
 func (s *Clients) Update(ctx context.Context, actorID, id uuid.UUID, in ServiceClientInput) (ServiceClient, error) {
 	var updated ServiceClient
 	err := s.change(ctx, actorID, func(ctx context.Context) (*change, error) {
@@ -110,13 +116,17 @@ func (s *Clients) Update(ctx context.Context, actorID, id uuid.UUID, in ServiceC
 		if err != nil {
 			return nil, err
 		}
-		if !in.IsActive {
+		isLow := in.RequestsPerMinute < min(ownMinimum, before.RequestsPerMinute)
+		if !in.IsActive || isLow {
 			keys, err := s.client.keys(ctx, id)
 			if err != nil {
 				return nil, err
 			}
 			if slices.ContainsFunc(keys, func(k Key) bool { return k.IsOwn }) {
-				return nil, ErrOwnKey
+				if !in.IsActive {
+					return nil, ErrOwnKey
+				}
+				return nil, ErrOwnLimit
 			}
 		}
 		updated, err = s.client.saveServiceClient(ctx, http.MethodPut, s.client.clientsURL+"/"+id.String(), in)
@@ -229,7 +239,7 @@ func keyChange(verb string, id uuid.UUID, before, after *keyState) *change {
 // serviceError passes on the errors that an administrator can correct and hides
 // the others.
 func (s *Clients) serviceError(ctx context.Context, err error) error {
-	for _, known := range []error{ErrClientNotFound, ErrKeyNotFound, ErrOwnKey} {
+	for _, known := range []error{ErrClientNotFound, ErrKeyNotFound, ErrOwnKey, ErrOwnLimit} {
 		if errors.Is(err, known) {
 			return known
 		}

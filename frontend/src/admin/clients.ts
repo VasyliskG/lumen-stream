@@ -8,6 +8,8 @@ import { characters, onlyErrors } from '../ui/validate.ts';
 
 const maxName = 100;
 const limits = { min: 1, max: 10000 };
+/** The server does not let the platform have less. */
+const ownMinimum = 60;
 
 /** Tells what to do when the moderation service cannot be managed. */
 export function clientError(error: unknown): Text {
@@ -21,6 +23,8 @@ export function clientError(error: unknown): Text {
         return (t) => t.admin.noAdminScope;
       case 'own_key':
         return (t) => t.admin.ownKeyRefused;
+      case 'own_limit':
+        return (t) => t.admin.ownLimitRefused(ownMinimum);
     }
     if (error.status === 404) return (t) => t.admin.clientGone;
   }

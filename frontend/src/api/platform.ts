@@ -959,7 +959,7 @@ export interface paths {
     get?: never;
     /**
      * Change limits or disable a client
-     * @description The change goes to the audit log. 409 means that the name is taken, or, with the code `own_key`, that it is the client of the platform and cannot be disabled. Requires the `admin` role.
+     * @description The change goes to the audit log. 409 means that the name is taken, or, with the code `own_key`, that it is the client of the platform and cannot be disabled, or, with the code `own_limit`, that it cannot get a limit lower than 60. Requires the `admin` role.
      */
     put: operations['updateModerationClient'];
     post?: never;
@@ -1024,10 +1024,10 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client
+       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit
        * @enum {string}
        */
-      code?: 'not_connected' | 'wrong_key' | 'no_admin_scope' | 'own_key';
+      code?: 'not_connected' | 'wrong_key' | 'no_admin_scope' | 'own_key' | 'own_limit';
     };
     /** @enum {string} */
     Role: 'viewer' | 'author' | 'moderator' | 'admin';

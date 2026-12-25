@@ -107,6 +107,8 @@ export const admin: Messages['admin'] = {
     'This is the client of the platform itself. It cannot be disabled, because moderation would stop.',
   ownKeyRefused:
     'The platform itself uses this key or client, and moderation would stop without it. Give the platform another key in MODERATION_API_KEY first.',
+  ownLimitRefused: (min) =>
+    `The platform needs at least ${min} requests per minute: with a lower limit moderation and this page would stop.`,
 
   // Keys
   keys: 'Keys',

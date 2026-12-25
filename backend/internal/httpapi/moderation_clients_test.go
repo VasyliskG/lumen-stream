@@ -221,14 +221,16 @@ func TestModerationOwnKey(t *testing.T) {
 	for _, request := range []struct {
 		method, path string
 		body         any
+		code         string
 	}{
-		{"DELETE", path + "/keys/" + keys[0].ID.String(), nil},
-		{"PUT", path, clientInput("platform", 600, false)},
+		{"DELETE", path + "/keys/" + keys[0].ID.String(), nil, "own_key"},
+		{"PUT", path, clientInput("platform", 600, false), "own_key"},
+		{"PUT", path, clientInput("platform", 5, true), "own_limit"},
 	} {
 		var got errorBody
 		admin.want(http.StatusConflict, request.method, request.path, request.body, &got)
-		if got.Code != "own_key" {
-			t.Errorf("%s: code = %q", request.method, got.Code)
+		if got.Code != request.code {
+			t.Errorf("%s: code = %q, want %q", request.method, got.Code, request.code)
 		}
 	}
 	if !app.moderation.clients[0].IsActive || app.moderation.keys[0].RevokedAt != nil {
@@ -236,6 +238,9 @@ func TestModerationOwnKey(t *testing.T) {
 	}
 	// The limit and other keys of the same client can be changed.
 	admin.want(http.StatusOK, "PUT", path, clientInput("platform", 900, true), nil)
+	// A limit that is low already does not get in the way of other changes.
+	app.moderation.clients[0].RequestsPerMinute = 30
+	admin.want(http.StatusOK, "PUT", path, clientInput("site", 30, true), nil)
 	var other newModerationKeyBody
 	admin.want(http.StatusCreated, "POST", path+"/keys", object{"scopes": []string{"check"}}, &other)
 	admin.want(http.StatusNoContent, "DELETE", path+"/keys/"+other.ID.String(), nil, nil)

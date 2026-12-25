@@ -122,6 +122,7 @@ var errorCodes = []struct {
 	{moderation.ErrWrongKey, http.StatusBadGateway, "wrong_key"},
 	{moderation.ErrNoAdminScope, http.StatusBadGateway, "no_admin_scope"},
 	{moderation.ErrOwnKey, http.StatusConflict, "own_key"},
+	{moderation.ErrOwnLimit, http.StatusConflict, "own_limit"},
 }
 
 // fail maps service errors to responses. Unknown errors are logged and hidden

@@ -138,7 +138,7 @@ Administrators have the pages under `/admin`:
 - **Moderation clients**: applications that use the moderation service, their limits and API keys. A full key is shown once and is not kept in the audit log, the logs or the browser.
 - **Audit log**: who changed what and when, with the old and the new values.
 
-The page of moderation clients needs the scope `admin` in `MODERATION_API_KEY`. The platform recognizes its own key by the prefix and does not let anyone revoke it or disable its client, because moderation would stop. If the worker has another key, the platform does not know it, so check the prefix before you revoke a key of the same client.
+The page of moderation clients needs the scope `admin` in `MODERATION_API_KEY`. The platform recognizes its own key by the prefix and does not let anyone revoke it, disable its client or lower its limit under 60 requests per minute, because moderation would stop. If the worker has another key, the platform does not know it, so check the prefix before you revoke a key of the same client.
 
 If the key of the platform has no `admin` scope, create a separate client with it and issue a new key for the client of the platform:
 
