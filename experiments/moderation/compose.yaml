@@ -1,0 +1,60 @@
+# The moderation service with and without the text model, next to its own database,
+# Redis and storage: the experiment must not touch the data of the platform.
+# The passwords are for these containers only, they live as long as the experiment.
+name: moderation-experiment
+
+x-moderation: &moderation
+  build: ../../moderation
+  image: moderation-experiment
+  cap_drop: [ALL]
+  volumes:
+    - ../../moderation/models:/models:ro
+  depends_on: &ready
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+    s3: { condition: service_started }
+  healthcheck:
+    test: ["CMD", "/moderation", "healthcheck"]
+    interval: 2s
+    retries: 30
+
+x-environment: &environment
+  MODERATION_ADDR: ":8090"
+  DATABASE_URL: postgres://experiment:experiment@postgres:5432/moderation?sslmode=disable
+  REDIS_URL: redis://redis:6379/0
+  S3_ENDPOINT: http://s3:8333
+  S3_PUBLIC_URL: http://s3:8333
+  S3_ACCESS_KEY: experiment
+  S3_SECRET_KEY: experiment-secret
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: experiment, POSTGRES_PASSWORD: experiment }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "experiment"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7.4-alpine
+  s3:
+    image: chrislusf/seaweedfs:latest
+    environment: { AWS_ACCESS_KEY_ID: experiment, AWS_SECRET_ACCESS_KEY: experiment-secret }
+
+  # Both models with the default 4 threads each.
+  model:
+    <<: *moderation
+    environment:
+      <<: *environment
+      MODERATION_TEXT_MODEL: /models/text
+      MODERATION_IMAGE_MODEL: /models/image
+    ports: ["127.0.0.1:8098:8090"]
+
+  # Starts second, because the first one creates the database.
+  rules:
+    <<: *moderation
+    environment: *environment
+    depends_on:
+      <<: *ready
+      model: { condition: service_healthy }
+    ports: ["127.0.0.1:8097:8090"]

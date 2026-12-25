@@ -234,6 +234,7 @@ The files go to `moderation/models/text`, which Compose mounts read-only. The se
 - The whole text is checked in windows of 512 tokens that overlap, and every sentence is also checked alone, because the model misses an insult among many neutral words. The highest confidence counts. Findings below 0.1 are not reported, so lower thresholds have no effect.
 - The model knows profanity much better than insults without it: "Ти дурень!" passes. Add stop words for such cases. On 400 [independent texts](experiments/onnx/README.md#independent-texts) it found 72 % of the toxic ones, and 68 % of its alarms were right.
 - One of three alarms on that set was wrong, and the model is almost always sure, so the default threshold for `reject` hides good texts too. On the page `/moderation/rules` set `toxicity` to 50 % for review and 100 % for reject: then a person decides.
+- The [experiment with the whole service](experiments/moderation/README.md) sends labelled texts through the API and compares rules, model and thresholds, with the time of requests: `experiments/moderation/scripts/run.sh`. It supports the thresholds above.
 - A request that needs more than 30 seconds, for example 20 texts of 20,000 characters, gets `503`, and other checks wait meanwhile. Limit the requests of clients that you do not trust.
 - `make moderation` builds the service without native libraries, so it works only with rules. To use the model there, install g++, run `moderation/scripts/fetch-libs.sh moderation/lib`, and build with `-tags onnx` and `CGO_LDFLAGS=-L$PWD/moderation/lib`.
 
