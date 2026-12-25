@@ -43,6 +43,38 @@ export const common: Messages['common'] = {
   tags: 'Tags',
   views: (n) => count(n, { one: 'view', other: 'views' }),
 
+  // Data of the server
+  // A category that was added before the translation has only the Ukrainian name.
+  categoryName: ({ name, nameEn }) => nameEn ?? name,
+  reasons: {
+    no_violations: 'No violations found.',
+    reported_before:
+      'The previous version was rejected after reports of viewers, so a moderator has to look at the new one too.',
+    video_violation: 'The check has found a violation of the platform rules in the video.',
+    video_title:
+      'The title breaks the platform rules. Change it, and the video will be checked again.',
+    video_description:
+      'The description breaks the platform rules. Change it, and the video will be checked again.',
+    video_tags:
+      'The tags break the platform rules. Change them, and the video will be checked again.',
+    video_frames: 'The video has frames that break the platform rules.',
+    video_not_checked: 'The automatic check could not process this video.',
+    comment_violation:
+      'The comment breaks the platform rules. Change the text, and the comment will be checked again.',
+    comment_not_checked: 'The automatic check could not process this comment.',
+    channel_violation:
+      'The name or the description of the channel breaks the platform rules. Change them, and the channel will be checked again.',
+    channel_title:
+      'The name of the channel breaks the platform rules. Change it, and the channel will be checked again.',
+    channel_description:
+      'The description of the channel breaks the platform rules. Change it, and the channel will be checked again.',
+    channel_not_checked:
+      'The automatic check could not process the name and the description of the channel.',
+    playlist_title:
+      'The title of the playlist breaks the platform rules. Change it, and the playlist will be checked again.',
+    playlist_not_checked: 'The automatic check could not process the title of the playlist.',
+  },
+
   // Errors
   offline: 'Cannot reach the server. Check your internet connection and try again.',
   tooManyAttempts: (minutes) =>

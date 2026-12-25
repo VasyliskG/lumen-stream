@@ -6,6 +6,7 @@ import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
+import { reasonText } from '../ui/reasonText.ts';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { useSignInRedirect } from './signIn.ts';
 
@@ -64,12 +65,14 @@ export function AppealBox({ contentType, contentId, withReason = false }: Props)
 
   return (
     <div ref={box} className="appeal" tabIndex={-1}>
-      {withReason && <p>{t.social.rejectedBecause(reason)}</p>}
+      {withReason && <p>{t.social.rejectedBecause(reasonText(t, reason))}</p>}
       {appeal ? (
         <>
           <p role="status">{t.social.appealStatuses[appeal.status]}</p>
           <p className="appeal-text">{t.social.yourAppeal(appeal.text)}</p>
-          {appeal.answer && <p className="appeal-text">{t.social.appealAnswer(appeal.answer)}</p>}
+          {appeal.answer && (
+            <p className="appeal-text">{t.social.appealAnswer(reasonText(t, appeal.answer))}</p>
+          )}
         </>
       ) : writing ? (
         <Form<AppealInput>

@@ -1191,11 +1191,34 @@ export interface components {
       email: string;
       password: string;
     };
+    /**
+     * @description A reason that the platform has chosen itself. The client has its text in every language.
+     * @enum {string}
+     */
+    ReasonCode:
+      | 'no_violations'
+      | 'reported_before'
+      | 'video_violation'
+      | 'video_title'
+      | 'video_description'
+      | 'video_tags'
+      | 'video_frames'
+      | 'video_not_checked'
+      | 'comment_violation'
+      | 'comment_not_checked'
+      | 'channel_violation'
+      | 'channel_title'
+      | 'channel_description'
+      | 'channel_not_checked'
+      | 'playlist_title'
+      | 'playlist_not_checked';
+    /** @description A code, or the words of a moderator, which are shown as they are written. */
+    Reason: components['schemas']['ReasonCode'] | string;
     /** @description The check of the current name. Only the owner gets it, others get null. It is also null for a private playlist whose title was not checked. */
     NameCheck: {
       status: components['schemas']['CommentStatus'];
       /** @description Why the name was rejected */
-      reason: string | null;
+      reason: components['schemas']['Reason'] | null;
     } | null;
     ChannelInput: {
       handle: string;
@@ -1218,10 +1241,14 @@ export interface components {
       handle: string;
       title: string;
     };
+    /** @description The client chooses the name in the language of its interface. */
     Category: {
       id: number;
       slug: string;
+      /** @description In Ukrainian */
       name: string;
+      /** @description In English; null if the category has no translation yet */
+      nameEn: string | null;
     };
     VideoCard: {
       /** Format: uuid */
@@ -1268,7 +1295,7 @@ export interface components {
       tags: string[];
       status: components['schemas']['VideoStatus'];
       /** @description Why processing failed or the video was rejected. For `failed` it is one of the codes not_a_video, too_long, unsupported_resolution, processing_failed. */
-      reason: string | null;
+      reason: components['schemas']['Reason'] | null;
       thumbnailUrl: string | null;
       durationMs: number | null;
       viewCount: number;
@@ -1388,7 +1415,7 @@ export interface components {
       /** @description The rejected title, if the playlist still has it */
       playlistTitle: string | null;
       /** @description Why the content was rejected, or what the moderator has answered to the appeal. For `video_failed` it is a code, the same as in `StudioVideo`. */
-      reason: string | null;
+      reason: components['schemas']['Reason'] | null;
       /** @description What the appeal is about; null for other kinds */
       appealAbout: components['schemas']['ContentType'] | null;
     };
@@ -1411,7 +1438,7 @@ export interface components {
       text: string;
     };
     Rejection: {
-      reason: string;
+      reason: components['schemas']['Reason'];
       appeal: components['schemas']['Appeal'] | null;
     };
     Appeal: {
@@ -1419,7 +1446,7 @@ export interface components {
       /** @enum {string} */
       status: 'open' | 'allowed' | 'rejected';
       /** @description What the moderator has answered */
-      answer: string | null;
+      answer: components['schemas']['Reason'] | null;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1442,7 +1469,7 @@ export interface components {
     };
     QueueAppeal: {
       text: string;
-      rejectionReason: string;
+      rejectionReason: components['schemas']['Reason'];
       /** @description False if the automatic check has rejected the content */
       isRejectedByPerson: boolean;
     };
@@ -1475,7 +1502,7 @@ export interface components {
       frameUrls: string[];
       findings: components['schemas']['Finding'][];
       /** @description Why there was no automatic check, or why a person has to look after it */
-      note: string | null;
+      note: components['schemas']['Reason'] | null;
       /** @description Open reports, also for a check and an appeal */
       reports: components['schemas']['QueueReports'] | null;
       appeal: components['schemas']['QueueAppeal'] | null;
@@ -1489,7 +1516,7 @@ export interface components {
     DecisionInput: {
       /** @enum {string} */
       outcome: 'allow' | 'reject';
-      /** @description Required for `reject`; the author sees it */
+      /** @description Required for `reject`; the author sees it as it is written. It cannot be a `ReasonCode`. */
       reason?: string;
       /** @description The version that the moderator has seen. Required for a report, because it follows the content to its next versions. */
       contentVersion?: number;
@@ -3373,7 +3400,10 @@ export interface operations {
       content: {
         'application/json': {
           slug: string;
+          /** @description In Ukrainian */
           name: string;
+          /** @description In English */
+          nameEn: string;
         };
       };
     };
@@ -3405,7 +3435,10 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': {
+          /** @description In Ukrainian */
           name: string;
+          /** @description In English */
+          nameEn: string;
         };
       };
     };

@@ -413,7 +413,7 @@ func TestEditAfterReportedRejectionNeedsModerator(t *testing.T) {
 	external := app.checkComment(t, id, "allow")
 	app.wantContent(t, "comment", id, "review")
 	item := moderator.onlyItem("")
-	if item.Source != moderation.SourceCheck || item.Note == nil {
+	if item.Source != moderation.SourceCheck || text(item.Note) != "reported_before" {
 		t.Errorf("item = %+v", item)
 	}
 	moderator.decideItem(http.StatusNoContent, item, "allow", "")
@@ -465,11 +465,12 @@ func TestAppealsForEveryType(t *testing.T) {
 		kind     string
 		id       uuid.UUID
 		byPerson bool
+		reason   string
 	}{
-		{"video", rejectedVideo.content, true},
-		{"comment", app.newComment(t, owner, videoID, "reject"), false},
-		{"channel", ch.ID, false},
-		{"playlist", list.ID, false},
+		{"video", rejectedVideo.content, true, "Реклама"},
+		{"comment", app.newComment(t, owner, videoID, "reject"), false, "comment_violation"},
+		{"channel", ch.ID, false, "channel_violation"},
+		{"playlist", list.ID, false, "playlist_title"},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			for _, c := range []*client{owner, first, second, stranger} {
@@ -483,16 +484,17 @@ func TestAppealsForEveryType(t *testing.T) {
 			stranger.appeal(http.StatusNotFound, tc.kind, tc.id, "Моє")
 			owner.appeal(http.StatusBadRequest, tc.kind, tc.id, " \n")
 			owner.appeal(http.StatusBadRequest, tc.kind, tc.id, strings.Repeat("ї", 1001))
-			if got := owner.rejection(tc.kind, tc.id); got.Reason == "" || got.Appeal != nil {
+			if got := owner.rejection(tc.kind, tc.id); got.Reason != tc.reason || got.Appeal != nil {
 				t.Errorf("rejection = %+v", got)
 			}
 			owner.appeal(http.StatusCreated, tc.kind, tc.id, "Помилка")
 			item := second.onlyItem("")
 			if string(item.ContentType) != tc.kind || item.Appeal == nil || item.Appeal.IsRejectedByPerson != tc.byPerson ||
-				item.Appeal.RejectionReason == "" {
+				item.Appeal.RejectionReason != tc.reason {
 				t.Errorf("item = %+v", item)
 			}
 			second.decideItem(http.StatusBadRequest, item, "reject", "")
+			second.decideItem(http.StatusBadRequest, item, "reject", "video_title")
 			second.decideItem(http.StatusNoContent, item, "reject", "Перевірено ще раз")
 			app.wantContent(t, tc.kind, tc.id, "rejected")
 			got := owner.rejection(tc.kind, tc.id)
@@ -534,8 +536,11 @@ func TestApprovedNamesAreShown(t *testing.T) {
 		t.Errorf("title = %q, want %q", got, ch.Title)
 	}
 	app.deliver(t)
-	owner.wantNews(notification.KindAppealApproved, notification.KindAppealApproved,
+	news := owner.wantNews(notification.KindAppealApproved, notification.KindAppealApproved,
 		notification.KindPlaylistRejected, notification.KindChannelRejected)
+	if got := text(news[0].Payload.Reason); got != "no_violations" {
+		t.Errorf("reason = %q, want the code of an approval without words", got)
+	}
 }
 
 func TestAppealAgainstOldVersionCloses(t *testing.T) {

@@ -223,10 +223,10 @@ func TestContractCheckFindsMistakes(t *testing.T) {
 		body        string
 		ok          bool
 	}{
-		"right":            {200, "application/json", `[{"id":1,"slug":"music","name":"Музика"}]`, true},
+		"right":            {200, "application/json", `[{"id":1,"slug":"music","name":"Музика","nameEn":null}]`, true},
 		"no field":         {200, "application/json", `[{"id":1,"slug":"music"}]`, false},
-		"wrong type":       {200, "application/json", `[{"id":"1","slug":"music","name":"Музика"}]`, false},
-		"undocumented":     {200, "application/json", `[{"id":1,"slug":"music","name":"Музика","owner":"a@example.com"}]`, false},
+		"wrong type":       {200, "application/json", `[{"id":"1","slug":"music","name":"Музика","nameEn":null}]`, false},
+		"undocumented":     {200, "application/json", `[{"id":1,"slug":"music","name":"Музика","nameEn":null,"owner":"a@example.com"}]`, false},
 		"other type":       {200, "text/html", `[]`, false},
 		"other status":     {418, "application/json", `{"error":"teapot"}`, false},
 		"failure":          {500, "application/json", `{"error":"internal server error"}`, true},

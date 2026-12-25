@@ -195,7 +195,7 @@ func TestUnapprovedChannelNameIsSeenOnlyByOwner(t *testing.T) {
 	wantOwn(secret+" 3", "moderation")
 	wantHidden("new name", "Добра назва")
 	app.checkName(t, "channel", ch.ID, "reject")
-	wantOwn(secret+" 3", "rejected Назва або опис каналу порушує правила платформи. Змініть їх, і канал перевірять ще раз.")
+	wantOwn(secret+" 3", "rejected channel_violation")
 	wantHidden("new name rejected", "Добра назва")
 
 	// Saving the rejected text again does not start another check.
@@ -236,7 +236,7 @@ func TestPlaylistTitleCheck(t *testing.T) {
 			t.Errorf("checked versions = %v, want %v", got, want)
 		}
 	}
-	const rejected = "rejected Назва плейлиста порушує правила платформи. Змініть її, і плейлист перевірять ще раз."
+	const rejected = "rejected playlist_title"
 
 	if p.Check != nil {
 		t.Errorf("a private playlist has a check: %+v", p.Check)

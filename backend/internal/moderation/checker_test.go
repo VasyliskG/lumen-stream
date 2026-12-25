@@ -206,14 +206,14 @@ func TestVerdicts(t *testing.T) {
 		answer  answer
 		status  video.Status
 		checks  string
-		reason  string // a part of what the author sees
+		reason  string // what the author gets
 		decided bool
 	}{
 		{name: "allow", answer: answer{verdict: "allow"}, status: video.StatusPublished, checks: "1:allowed", decided: true},
 		{name: "review", answer: answer{verdict: "review"}, status: video.StatusReview, checks: "1:review"},
 		{
 			name: "reject without findings", answer: answer{verdict: "reject"},
-			status: video.StatusRejected, checks: "1:rejected", reason: "порушення правил", decided: true,
+			status: video.StatusRejected, checks: "1:rejected", reason: "video_violation", decided: true,
 		},
 		{
 			name: "reject because of the title and less of a frame",
@@ -221,12 +221,12 @@ func TestVerdicts(t *testing.T) {
 				{"itemPosition":3,"category":"nudity","confidence":0.2},
 				{"itemPosition":0,"category":"toxicity","confidence":0.9},
 				{"itemPosition":99,"category":"toxicity","confidence":1}]`},
-			status: video.StatusRejected, checks: "1:rejected", reason: "Назва порушує", decided: true,
+			status: video.StatusRejected, checks: "1:rejected", reason: "video_title", decided: true,
 		},
 		{
 			name:   "reject because of a frame",
 			answer: answer{verdict: "reject", findings: `[{"itemPosition":4,"category":"nudity","confidence":0.9}]`},
-			status: video.StatusRejected, checks: "1:rejected", reason: "кадри", decided: true,
+			status: video.StatusRejected, checks: "1:rejected", reason: "video_frames", decided: true,
 		},
 		{
 			name:   "a moderator has decided already",
@@ -247,7 +247,7 @@ func TestVerdicts(t *testing.T) {
 			if tc.reason == "" && v.Reason != nil {
 				t.Errorf("reason = %q, want none", *v.Reason)
 			}
-			if tc.reason != "" && (v.Reason == nil || !strings.Contains(*v.Reason, tc.reason)) {
+			if tc.reason != "" && (v.Reason == nil || *v.Reason != tc.reason) {
 				t.Errorf("reason = %v, want %q", v.Reason, tc.reason)
 			}
 			var hasID, decided bool

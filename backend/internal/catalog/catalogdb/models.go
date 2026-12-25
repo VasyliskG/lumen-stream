@@ -5,7 +5,8 @@
 package catalogdb
 
 type Category struct {
-	ID   int16
-	Slug string
-	Name string
+	ID     int16
+	Slug   string
+	Name   string
+	NameEn *string
 }

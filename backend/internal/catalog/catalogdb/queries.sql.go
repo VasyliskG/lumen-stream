@@ -13,24 +13,30 @@ import (
 )
 
 const createCategory = `-- name: CreateCategory :one
-INSERT INTO categories (slug, name) VALUES ($1, $2)
-RETURNING id, slug, name
+INSERT INTO categories (slug, name, name_en) VALUES ($1, $2, $3)
+RETURNING id, slug, name, name_en
 `
 
 type CreateCategoryParams struct {
-	Slug string
-	Name string
+	Slug   string
+	Name   string
+	NameEn *string
 }
 
 func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) (Category, error) {
-	row := q.db.QueryRow(ctx, createCategory, arg.Slug, arg.Name)
+	row := q.db.QueryRow(ctx, createCategory, arg.Slug, arg.Name, arg.NameEn)
 	var i Category
-	err := row.Scan(&i.ID, &i.Slug, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.NameEn,
+	)
 	return i, err
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT id, slug, name FROM categories ORDER BY id
+SELECT id, slug, name, name_en FROM categories ORDER BY id
 `
 
 func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
@@ -42,7 +48,12 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 	var items []Category
 	for rows.Next() {
 		var i Category
-		if err := rows.Scan(&i.ID, &i.Slug, &i.Name); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.NameEn,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -223,26 +234,32 @@ func (q *Queries) ListRanked(ctx context.Context, arg ListRankedParams) ([]ListR
 }
 
 const lockCategory = `-- name: LockCategory :one
-SELECT id, slug, name FROM categories WHERE id = $1 FOR UPDATE
+SELECT id, slug, name, name_en FROM categories WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) LockCategory(ctx context.Context, id int16) (Category, error) {
 	row := q.db.QueryRow(ctx, lockCategory, id)
 	var i Category
-	err := row.Scan(&i.ID, &i.Slug, &i.Name)
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.NameEn,
+	)
 	return i, err
 }
 
 const renameCategory = `-- name: RenameCategory :exec
-UPDATE categories SET name = $2 WHERE id = $1
+UPDATE categories SET name = $2, name_en = $3 WHERE id = $1
 `
 
 type RenameCategoryParams struct {
-	ID   int16
-	Name string
+	ID     int16
+	Name   string
+	NameEn *string
 }
 
 func (q *Queries) RenameCategory(ctx context.Context, arg RenameCategoryParams) error {
-	_, err := q.db.Exec(ctx, renameCategory, arg.ID, arg.Name)
+	_, err := q.db.Exec(ctx, renameCategory, arg.ID, arg.Name, arg.NameEn)
 	return err
 }

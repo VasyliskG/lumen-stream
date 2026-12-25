@@ -41,9 +41,9 @@ export function VideoFields({ errors, video }: VideoFieldsProps) {
         <option value="" disabled>
           {t.studio.chooseCategory}
         </option>
-        {categories.map(({ id, name }) => (
-          <option key={id} value={id}>
-            {name}
+        {categories.map((category) => (
+          <option key={category.id} value={category.id}>
+            {t.common.categoryName(category)}
           </option>
         ))}
       </SelectField>

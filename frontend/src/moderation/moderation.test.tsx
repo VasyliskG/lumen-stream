@@ -45,7 +45,7 @@ const commentItem: QueueItem = {
   texts: [{ label: 'comment', text: 'Купуйте тут' }],
   frameUrls: [],
   findings: [],
-  note: 'Автоматична перевірка не змогла обробити цей коментар.',
+  note: 'comment_not_checked',
 };
 const stats = {
   days: 7,
@@ -314,7 +314,7 @@ const appealItem: QueueItem = {
   id: 'a1',
   source: 'appeal',
   note: null,
-  appeal: { text: 'Це цитата', rejectionReason: 'Токсичність', isRejectedByPerson: false },
+  appeal: { text: 'Це цитата', rejectionReason: 'comment_violation', isRejectedByPerson: false },
 };
 
 it('shows reports and tells which version was decided on', async () => {
@@ -345,7 +345,7 @@ it('answers an appeal', async () => {
   const { actions } = openPage('/moderation');
   const card = await screen.findByRole('listitem', { name: 'Коментар' });
   expect(within(card).getByText('Це цитата')).toBeVisible();
-  expect(within(card).getByText('Токсичність')).toBeVisible();
+  expect(within(card).getByText(/^Коментар порушує правила платформи/)).toBeVisible();
   expect(within(card).getByText('Відхилила автоматична перевірка, причина')).toBeVisible();
   await actions.click(within(card).getByRole('button', { name: /^Залишити відхиленим/ }));
   await actions.type(screen.getByRole('textbox', { name: 'Відповідь автору' }), 'Це образа');

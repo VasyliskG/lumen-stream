@@ -1,5 +1,6 @@
 import type { NameCheck } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
+import { reasonText } from './reasonText.ts';
 
 type Props = {
   check: NameCheck;
@@ -14,7 +15,7 @@ export function NameStatus({ check, note }: Props) {
   return (
     <div className="name-status">
       <p className={`status status-${check.status}`}>{t.studio.statuses[check.status]}</p>
-      {check.reason && <p className="status-reason">{check.reason}</p>}
+      {check.reason && <p className="status-reason">{reasonText(t, check.reason)}</p>}
       {note && <p className="status-reason">{note}</p>}
     </div>
   );

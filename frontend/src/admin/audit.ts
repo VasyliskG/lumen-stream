@@ -2,6 +2,7 @@ import type { AuditEntry, Rule, Threshold } from '../api/client.ts';
 import { labelOf, type Messages } from '../i18n/messages.ts';
 import { ruleName } from '../moderation/rules.ts';
 import { describeThresholds } from '../moderation/thresholdInput.ts';
+import { reasonText } from '../ui/reasonText.ts';
 
 type Values = Record<string, unknown>;
 
@@ -40,8 +41,10 @@ function targetName(t: Messages, { details, targetType, targetName, targetId }: 
   // The old name comes first: it is the one that others remember.
   const values = [details.before, details.after].find(isValues);
   if (values) {
-    const { name, prefix, client, kind, value } = values;
-    if (typeof name === 'string') return name;
+    const { name, nameEn, prefix, client, kind, value } = values;
+    if (typeof name === 'string') {
+      return t.common.categoryName({ name, nameEn: typeof nameEn === 'string' ? nameEn : null });
+    }
     if (typeof prefix === 'string') return `${t.admin.keyStart(prefix)} (${plain(t, client)})`;
     if (typeof value === 'string') {
       return isKind(t, kind) ? ruleName(t, { kind, value }) : value;
@@ -56,6 +59,10 @@ const isKind = (t: Messages, kind: unknown): kind is Rule['kind'] =>
 
 /** The sentence about a new or a deleted thing has these values already. */
 const inSentence = ['name', 'value', 'client', 'prefix'];
+
+/** A category has two names, and the sentence shows only one of them. */
+const isInSentence = (key: string, targetType: string) =>
+  inSentence.includes(key) && targetType !== 'category';
 
 /** These identifiers tell nothing to people, the rest of the entry does. */
 const technical = ['checkId', 'caseId', 'contentVersion', 'moderatorRef', 'appliedBy'];
@@ -80,7 +87,8 @@ export function describeDetails(t: Messages, entry: AuditEntry): Fact[] {
   for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
     const [old, current] = [before?.[key], after?.[key]];
     if (!before || !after) {
-      if (!isKnown || !inSentence.includes(key)) facts.push(fact(t, key, before ? old : current));
+      if (!isKnown || !isInSentence(key, targetType))
+        facts.push(fact(t, key, before ? old : current));
     } else if (JSON.stringify(old) !== JSON.stringify(current)) {
       const text = t.admin.changed(valueText(t, key, old), valueText(t, key, current));
       facts.push({ label: label(t, key), text });
@@ -116,6 +124,7 @@ function valueText(t: Messages, key: string, value: unknown): string {
     if (key === 'kind' && isKind(t, value)) return t.moderation.kinds[value].title;
     if (key === 'action') return labelOf(t.moderation.actions, value) ?? value;
     if (key === 'rejectedBy') return labelOf(t.admin.rejectedBy, value) ?? value;
+    if (key === 'reason') return reasonText(t, value) || t.admin.nothing;
     if (key === 'outcome') return labelOf(t.admin.outcomes, value) ?? value;
   }
   return plain(t, value);

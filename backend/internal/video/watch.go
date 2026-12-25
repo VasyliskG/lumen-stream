@@ -36,9 +36,10 @@ type Channel struct {
 
 // Category is the topic of a video.
 type Category struct {
-	ID   int16
-	Slug string
-	Name string
+	ID     int16
+	Slug   string
+	Name   string
+	NameEn *string // nil without a translation
 }
 
 // Page is everything the page of a video shows.
@@ -69,7 +70,7 @@ func (s *Service) Watch(ctx context.Context, viewer Viewer, id uuid.UUID) (Page,
 	p := Page{
 		ID: r.ID, Title: r.Title, Description: r.Description, Status: Status(r.Status),
 		Channel:  Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
-		Category: Category{ID: r.CategoryID, Slug: r.CategorySlug, Name: r.CategoryName},
+		Category: Category{ID: r.CategoryID, Slug: r.CategorySlug, Name: r.CategoryName, NameEn: r.CategoryNameEn},
 		Tags:     r.Tags, ViewCount: r.ViewCount, LikeCount: r.LikeCount, IsLiked: r.IsLiked,
 		PublishedAt: r.PublishedAt,
 	}

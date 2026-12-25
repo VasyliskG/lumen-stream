@@ -57,6 +57,7 @@ entity categories {
   --
   * slug : text <<UQ>>
   * name : text
+    name_en : text
 }
 entity user_categories {
   * user_id : uuid <<PK, FK>>

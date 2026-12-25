@@ -42,7 +42,7 @@ const video: Video = {
   description: 'Маршрут',
   status: 'published',
   channel: { id: channel.id, handle: channel.handle, title: channel.title },
-  category: { id: 7, slug: 'travel', name: 'Подорожі' },
+  category: { id: 7, slug: 'travel', name: 'Подорожі', nameEn: 'Travel' },
   tags: [],
   thumbnailUrl: null,
   durationMs: 12_000,
@@ -414,5 +414,28 @@ describe('reports and appeals', () => {
     expect(screen.getByText('Ви написали: Це цитата')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Оскаржити рішення' })).not.toBeInTheDocument();
     expect(calls).toContainEqual(expect.objectContaining({ body: { text: 'Це цитата' } }));
+  });
+
+  it('shows the automatic reason and the answer in English', async () => {
+    const own = { id: user.id, displayName: 'Олена' };
+    page([makeComment({ id: 'c2', body: 'Мій', author: own, status: 'rejected' })], {
+      'GET /rejections/comment/c2': {
+        status: 200,
+        body: {
+          reason: 'comment_violation',
+          appeal: {
+            text: 'Quote',
+            status: 'rejected',
+            answer: 'Це образа',
+            createdAt: '2026-12-25T10:00:00Z',
+            decidedAt: '2026-12-25T11:00:00Z',
+          },
+        },
+      },
+    });
+    openPage(videoPath, 'en');
+    expect(await screen.findByText(/^Reason: The comment breaks the platform rules/)).toBeVisible();
+    expect(screen.getByText(/Це образа$/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Travel' })).toBeVisible();
   });
 });

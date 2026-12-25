@@ -22,8 +22,8 @@ describe('registration', () => {
       'GET /categories': {
         status: 200,
         body: [
-          { id: 1, slug: 'education', name: 'Освіта' },
-          { id: 4, slug: 'music', name: 'Музика' },
+          { id: 1, slug: 'education', name: 'Освіта', nameEn: 'Education' },
+          { id: 4, slug: 'music', name: 'Музика', nameEn: 'Music' },
         ],
       },
       'PUT /me/categories': { status: 204 },
@@ -158,7 +158,10 @@ describe('session', () => {
   it('expires while topics are being chosen', async () => {
     mockServer({
       'GET /me': { status: 200, body: user },
-      'GET /categories': { status: 200, body: [{ id: 1, slug: 'education', name: 'Освіта' }] },
+      'GET /categories': {
+        status: 200,
+        body: [{ id: 1, slug: 'education', name: 'Освіта', nameEn: 'Education' }],
+      },
       'PUT /me/categories': guest,
     });
     const { actions, location } = openPage('/welcome');

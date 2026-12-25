@@ -119,12 +119,12 @@ func TestCommentVerdicts(t *testing.T) {
 		{name: "review", answer: answer{verdict: "review"}, status: comment.StatusReview, checks: "1:review"},
 		{
 			name: "reject without findings", answer: answer{verdict: "reject"},
-			status: comment.StatusRejected, checks: "1:rejected", reason: "Коментар порушує", decided: true,
+			status: comment.StatusRejected, checks: "1:rejected", reason: "comment_violation", decided: true,
 		},
 		{
 			name:   "reject with a finding",
 			answer: answer{verdict: "reject", findings: `[{"itemPosition":0,"category":"toxicity","confidence":0.9}]`},
-			status: comment.StatusRejected, checks: "1:rejected", reason: "Коментар порушує", decided: true,
+			status: comment.StatusRejected, checks: "1:rejected", reason: "comment_violation", decided: true,
 		},
 		{
 			name:   "a moderator has decided already",

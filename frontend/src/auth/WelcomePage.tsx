@@ -57,7 +57,7 @@ export function WelcomePage() {
                 disabled={chosen.size >= maxFavourites && !chosen.has(category.id)}
                 onChange={() => toggle(category.id)}
               />
-              <span>{category.name}</span>
+              <span>{t.common.categoryName(category)}</span>
             </label>
           ))}
         </fieldset>
