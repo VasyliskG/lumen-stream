@@ -153,14 +153,103 @@ textarea {
   min-width: 0;
 }
 
-.account a:not(.button),
-.account .link-button {
+.account a:not(.button) {
   white-space: nowrap;
 }
 
 .account-name {
+  max-width: 12rem;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A link or a button of the header. On small screens only its icon stays. */
+.header-item {
+  display: inline-flex;
+  position: relative;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  text-decoration: none;
+  background: none;
+  cursor: pointer;
+}
+
+.header-item:hover .header-label {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Lit like the lamp. */
+.badge {
+  min-width: 1.375rem;
+  padding: 0 0.375rem;
+  border-radius: 0.6875rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.375rem;
+  text-align: center;
+  color: var(--ink);
+  background: var(--light);
+}
+
+/* In the top layer "absolute" counts from the page, so the menu scrolls with the header. */
+.menu {
+  position: absolute;
+  inset: calc(var(--header-height) - 0.25rem) var(--gutter) auto auto;
+  min-width: 13rem;
+  margin: 0;
+  padding: 0.75rem 1.25rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--screen);
+}
+
+.menu:popover-open {
+  display: grid;
+  justify-items: start;
+}
+
+.menu a {
+  width: 100%;
+  padding-block: 0.5rem;
+}
+
+.menu .language {
+  margin-block: 0.5rem;
+}
+
+.menu .language-button:hover {
+  border-color: var(--ink);
+}
+
+.menu :focus-visible {
+  outline-color: var(--action);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -248,69 +337,55 @@ textarea {
   background: #8c1820;
 }
 
-@media (width < 30rem) {
-  .header .button,
-  .account-name {
+/* The header is always one row: the texts give way to icons, and the links of a
+   signed-in user are in the menu. */
+.search .icon {
+  display: none;
+}
+
+@media (width < 60rem) {
+  .header {
+    gap: 0.75rem;
+  }
+
+  .account {
+    gap: 0.5rem;
+  }
+
+  .header-label {
     display: none;
   }
 
-  /* The links of a signed-in user do not fit next to the logo. */
-  .account-user {
-    flex-wrap: wrap;
-    flex-basis: 100%;
-    justify-content: space-between;
-    gap: 0 0.5rem;
-    font-size: 0.875rem;
+  .search .icon {
+    display: block;
+  }
+
+  .search button {
+    padding-inline: 0.75rem;
+  }
+
+  .header-item .badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 1.125rem;
+    padding: 0 0.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.125rem;
   }
 }
 
-/* The links of a signed-in user leave no room for the search on a tablet. */
-@media (48rem <= width < 63rem) {
-  .header:has(.account-user):not(:has(+ .stage)) {
-    flex-wrap: wrap;
-    padding-bottom: 0.875rem;
+@media (width < 40rem) {
+  .header .button {
+    display: none;
   }
 
-  .header:has(.account-user) .search {
-    flex-basis: 100%;
-    order: 1;
-    max-width: none;
-  }
-}
-
-/* Moderators have one more link. */
-@media (63rem <= width < 72rem) {
-  .header:has(.account-moderator):not(:has(+ .stage)) {
-    flex-wrap: wrap;
-    padding-bottom: 0.875rem;
-  }
-
-  .header:has(.account-moderator) .search {
-    flex-basis: 100%;
-    order: 1;
-    max-width: none;
-  }
-}
-
-@media (30rem <= width < 40rem) {
-  .account-moderator {
-    flex-wrap: wrap;
-    flex-basis: 100%;
-    row-gap: 0;
-  }
-}
-
-@media (width < 48rem) {
-  .header:not(:has(+ .stage)) {
-    flex-wrap: wrap;
-    padding-bottom: 0.875rem;
+  .header:not(:has(+ .stage)) .logo-name {
+    display: none;
   }
 
   .search {
-    flex-basis: 100%;
-    order: 1;
     min-width: 0;
-    max-width: none;
   }
 }
 
@@ -1153,6 +1228,14 @@ textarea {
   margin: 0.5rem 0 0;
 }
 
+.comment-list:focus {
+  outline: none;
+}
+
+.comment-news {
+  min-height: 2.75rem;
+}
+
 .comment {
   display: grid;
   gap: 0.375rem;
@@ -1181,6 +1264,61 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: 0 1.25rem;
+  font-size: 0.9375rem;
+}
+
+/* Notifications */
+
+.notifications {
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.875rem 0 0.875rem 1.5rem;
+  overflow-wrap: anywhere;
+}
+
+.notifications .notification + .notification {
+  border-top: 1px solid #cdd3e4;
+}
+
+/* A lit lamp, like a published video. */
+.notification-new .notification-text::before {
+  content: '';
+  float: left;
+  width: 0.75rem;
+  height: 0.75rem;
+  margin: 0.375rem 0 0 -1.5rem;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #ffc933;
+}
+
+.notification-new .notification-text {
+  font-weight: 600;
+}
+
+.notification-text a {
+  color: inherit;
+}
+
+.notification-quote {
+  white-space: pre-line;
+}
+
+.notification-quote,
+.notification-facts {
+  color: var(--muted);
+}
+
+.notification-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
   font-size: 0.9375rem;
 }
 
