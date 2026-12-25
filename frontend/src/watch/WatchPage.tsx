@@ -12,6 +12,7 @@ import { LikeButton } from '../social/LikeButton.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { Player } from './Player.tsx';
+import { SimilarVideos } from './SimilarVideos.tsx';
 
 export function WatchPage() {
   const t = useMessages();
@@ -44,40 +45,45 @@ function Watch({ video }: { video: Video }) {
         poster={video.thumbnailUrl}
         startMs={video.resumeAtMs ?? 0}
       />
-      <div className="watch-text">
-        {video.status !== 'published' && <p className="notice">{t.watch.notPublished}</p>}
-        <h1>{video.title}</h1>
-        <div className="watch-bar">
-          <p className="watch-channel">
-            <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
-          </p>
-          <div className="watch-actions">
-            <SubscribeButton channelId={video.channel.id} />
-            <LikeButton video={video} />
-            <AddToPlaylist videoId={video.id} />
+      <div className="watch-body">
+        <div className="watch-text">
+          {video.status !== 'published' && <p className="notice">{t.watch.notPublished}</p>}
+          <h1>{video.title}</h1>
+          <div className="watch-bar">
+            <p className="watch-channel">
+              <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
+            </p>
+            <div className="watch-actions">
+              <SubscribeButton channelId={video.channel.id} />
+              <LikeButton video={video} />
+              <AddToPlaylist videoId={video.id} />
+            </div>
           </div>
-        </div>
-        <p className="watch-facts">
-          {video.publishedAt && (
-            <>
-              <span>{t.common.views(video.viewCount)}</span>
-              <span>{t.format.date(video.publishedAt)}</span>
-            </>
+          <p className="watch-facts">
+            {video.publishedAt && (
+              <>
+                <span>{t.common.views(video.viewCount)}</span>
+                <span>{t.format.date(video.publishedAt)}</span>
+              </>
+            )}
+            <Link to={catalogUrl({ categoryId: video.category.id })}>{video.category.name}</Link>
+            {isOwner && <Link to={`/studio/videos/${video.id}`}>{t.watch.editVideo}</Link>}
+          </p>
+          {video.description && <p className="watch-description">{video.description}</p>}
+          {video.tags.length > 0 && (
+            <ul className="tags" aria-label={t.common.tags}>
+              {video.tags.map((tag) => (
+                <li key={tag}>
+                  <Link to={catalogUrl({ tag })}>{tag}</Link>
+                </li>
+              ))}
+            </ul>
           )}
-          <Link to={catalogUrl({ categoryId: video.category.id })}>{video.category.name}</Link>
-          {isOwner && <Link to={`/studio/videos/${video.id}`}>{t.watch.editVideo}</Link>}
-        </p>
-        {video.description && <p className="watch-description">{video.description}</p>}
-        {video.tags.length > 0 && (
-          <ul className="tags" aria-label={t.common.tags}>
-            {video.tags.map((tag) => (
-              <li key={tag}>
-                <Link to={catalogUrl({ tag })}>{tag}</Link>
-              </li>
-            ))}
-          </ul>
-        )}
-        <Comments videoId={video.id} />
+        </div>
+        <SimilarVideos videoId={video.id} />
+        <div className="watch-comments">
+          <Comments videoId={video.id} />
+        </div>
       </div>
     </>
   );

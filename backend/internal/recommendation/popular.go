@@ -17,9 +17,11 @@ const (
 	recentDays = 30
 )
 
-// Event is one positive interaction with an item. Time is in Unix seconds.
+// Event is one positive interaction of a user with an item. Time is in Unix
+// seconds. A user has at most one event for an item.
 type Event struct {
 	Item int32
+	User int32
 	Time int64
 }
 
@@ -29,6 +31,8 @@ type Query struct {
 	Now int64
 	// Seen has the items that must not be recommended, in ascending order.
 	Seen []int32
+	// Liked has the items with a positive interaction, in ascending order.
+	Liked []int32
 }
 
 // Popular recommends the items with the most positive interactions.
@@ -108,7 +112,12 @@ func NewRecentPopular(events []Event, items int) *RecentPopular {
 
 // Recommend returns at most k items, the best first.
 func (r *RecentPopular) Recommend(query Query, k int) []int32 {
-	picked := pick(make([]int32, 0, k), r.recent(query.Now/secondsPerDay-r.firstDay), query.Seen, k)
+	return r.fill(make([]int32, 0, k), query, k)
+}
+
+// fill adds popular items to the picked ones, up to k in total.
+func (r *RecentPopular) fill(picked []int32, query Query, k int) []int32 {
+	picked = pick(picked, r.recent(query.Now/secondsPerDay-r.firstDay), query.Seen, k)
 	return pick(picked, r.allTime.ranking, query.Seen, k)
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -38,6 +39,8 @@ type Deps struct {
 	Comments  *comment.Service
 	History   *history.Service
 	Playlists *playlist.Service
+	// Recommender finds similar videos.
+	Recommender *recommendation.Service
 	// Moderation is the queue of moderators.
 	Moderation *moderation.Queue
 	// Rules changes the rules and thresholds of moderation.
@@ -98,6 +101,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/hls/{playlist}", s.maybeSignedIn(s.getPlaylist))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/similar", s.maybeSignedIn(s.listSimilarVideos))
 	mux.HandleFunc("PUT /api/v1/videos/{videoId}/like", s.signedIn(s.likeVideo))
 	mux.HandleFunc("DELETE /api/v1/videos/{videoId}/like", s.signedIn(s.unlikeVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments", s.maybeSignedIn(s.listComments))

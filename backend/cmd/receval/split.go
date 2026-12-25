@@ -17,6 +17,10 @@ const (
 // split divides the ratings. Methods get only train and one query at a time;
 // both are separate copies, so no slice of theirs leads to the test.
 type split struct {
+	// validation hides the test completely and splits what is left once more by
+	// the same rule. Parameters are chosen on this second split.
+	validation bool
+
 	train []recommendation.Event
 	cases []testCase
 	stats splitStats
@@ -45,25 +49,19 @@ type splitStats struct {
 
 // add splits the ratings of one user and changes their order.
 func (s *split) add(user int64, ratings []rating) {
+	sortByTime(user, ratings)
+	if s.validation {
+		ratings = ratings[:boundaryOf(ratings)]
+	}
+	number := int32(s.stats.Users) //nolint:gosec // the set has far fewer users than 2^31
 	s.stats.Users++
 	s.stats.Ratings += len(ratings)
-	sortByTime(user, ratings)
-
-	positives := 0
-	for _, r := range ratings {
-		if r.positive {
-			positives++
-		}
-	}
-	boundary := len(ratings)
-	if positives >= minPositives {
-		boundary = position(ratings, positives-positives/testShare)
-	}
+	boundary := boundaryOf(ratings)
 	before, after := ratings[:boundary], ratings[boundary:]
 
 	for _, r := range before {
 		if r.positive {
-			s.train = append(s.train, recommendation.Event{Item: r.item, Time: r.time})
+			s.train = append(s.train, recommendation.Event{User: number, Item: r.item, Time: r.time})
 			s.stats.TrainPositive++
 		}
 	}
@@ -83,6 +81,9 @@ func (s *split) add(user int64, ratings []rating) {
 	}}
 	for _, r := range before {
 		test.query.Seen = append(test.query.Seen, r.item)
+		if r.positive {
+			test.query.Liked = append(test.query.Liked, r.item)
+		}
 	}
 	for _, r := range after {
 		if r.positive {
@@ -91,8 +92,24 @@ func (s *split) add(user int64, ratings []rating) {
 	}
 	s.stats.TestPositive += len(test.relevant)
 	slices.Sort(test.query.Seen)
+	slices.Sort(test.query.Liked)
 	slices.Sort(test.relevant)
 	s.cases = append(s.cases, test)
+}
+
+// boundaryOf returns where the last fifth of the positive ratings begins, or the
+// end for a user with too few of them.
+func boundaryOf(ratings []rating) int {
+	positives := 0
+	for _, r := range ratings {
+		if r.positive {
+			positives++
+		}
+	}
+	if positives < minPositives {
+		return len(ratings)
+	}
+	return position(ratings, positives-positives/testShare)
 }
 
 // position returns the index of the n-th positive rating, counting from 0.

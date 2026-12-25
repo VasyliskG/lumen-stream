@@ -83,13 +83,61 @@ func TestRunByHand(t *testing.T) {
 	}
 }
 
+func TestItemBasedByHand(t *testing.T) {
+	// Users 1 and 2 liked 10-50, so 50 is similar to what user 5 liked. Film 60
+	// has the most positives, but nothing in common.
+	movies := moviesHeader + "10,A,Drama\n20,B,Drama\n30,C,Drama\n40,D,Drama\n50,E,Drama\n60,F,Comedy\n70,G,(no genres listed)\n"
+	var ratings strings.Builder
+	ratings.WriteString(ratingsHeader)
+	for user := 1; user <= 2; user++ {
+		for film := 10; film <= 50; film += 10 {
+			fmt.Fprintf(&ratings, "%d,%d,4.0,1\n", user, film)
+		}
+		fmt.Fprintf(&ratings, "%d,60,4.0,9\n", user)
+	}
+	for film := 10; film <= 50; film += 10 {
+		fmt.Fprintf(&ratings, "5,%d,4.0,%d\n", film, film)
+	}
+	for user := 6; user <= 9; user++ {
+		fmt.Fprintf(&ratings, "%d,60,4.0,1\n", user)
+	}
+	data := writeArchive(t, movies, ratings.String())
+	ndcg := map[string]float64{}
+	for _, name := range []string{"popular", methodItemBased, methodContent} {
+		output := filepath.Join(t.TempDir(), "result.json")
+		if err := run([]string{"-data", data, "-method", name, "-content", "0.5", "-json", output}, io.Discard, io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		file, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got report
+		if err := json.Unmarshal(file, &got); err != nil {
+			t.Fatal(err)
+		}
+		if few := got.Metrics.SmallHistory; few == nil || few.Users != got.Split.EvaluatedUsers || few.NDCG != got.Metrics.NDCG {
+			t.Errorf("%s: all users have a small history, got %+v", name, few)
+		}
+		wantWeight := map[string]float64{methodContent: 0.5}[name]
+		if p := got.Parameters.Similarity; (p != nil) != (name != "popular") || p != nil && p.ContentWeight != wantWeight {
+			t.Errorf("%s: similarity = %+v", name, p)
+		}
+		ndcg[name] = got.Metrics.NDCG.Mean
+	}
+	// User 5 gets 50 first from item-based methods and second from popularity.
+	if ndcg[methodItemBased] <= ndcg["popular"] || ndcg[methodContent] != ndcg[methodItemBased] {
+		t.Errorf("NDCG = %v", ndcg)
+	}
+}
+
 func TestResultDoesNotDependOnThreads(t *testing.T) {
 	random := rand.New(rand.NewPCG(3, 4))
 	var movies, ratings strings.Builder
 	movies.WriteString(moviesHeader)
 	ratings.WriteString(ratingsHeader)
 	for movie := range 200 {
-		fmt.Fprintf(&movies, "%d,Film,Drama\n", movie)
+		fmt.Fprintf(&movies, "%d,Film,%s\n", movie, []string{"Drama", "Comedy|Drama", "Action", "(no genres listed)"}[movie%4])
 	}
 	for user := range 300 {
 		for movie := range 200 {
@@ -137,7 +185,9 @@ func TestRunRefusesWrongInput(t *testing.T) {
 			t.Errorf("%s: error %v, want %q", name, err, test.want)
 		}
 	}
-	for _, args := range [][]string{{}, {"-method", "magic"}, {"-data", "x", "-threads", "0"}, {"-data", "x", "extra"}, {"-data", "missing.zip"}} {
+	for _, args := range [][]string{{}, {"-method", "magic"}, {"-data", "x", "-threads", "0"}, {"-data", "x", "extra"},
+		{"-data", "x", "-neighbours", "0"}, {"-data", "x", "-user-limit", "0"}, {"-data", "x", "-shrinkage", "-1"},
+		{"-data", "x", "-content", "1.1"}, {"-data", "x", "-content", "NaN"}, {"-data", "missing.zip"}} {
 		if err := run(args, io.Discard, io.Discard); err == nil {
 			t.Errorf("run(%q) must fail", args)
 		}

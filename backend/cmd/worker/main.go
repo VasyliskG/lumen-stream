@@ -1,7 +1,7 @@
 // Command worker runs the background jobs of the platform: it delivers events
 // from the database to Redis Streams, repeats the lost ones, converts videos,
-// sends them, the comments and the names to moderation, notifies users and
-// removes the files of deleted videos.
+// sends them, the comments and the names to moderation, notifies users, counts
+// similar videos and removes the files of deleted videos.
 package main
 
 import (
@@ -21,6 +21,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
+	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
@@ -88,6 +89,7 @@ func run() error {
 		consumer(outbox.ChannelRejected, "notifications", notifier.HandleChannelRejected).Run,
 		consumer(outbox.PlaylistRejected, "notifications", notifier.HandlePlaylistRejected).Run,
 		notifier.RunCleaner,
+		recommendation.NewUpdater(pool, logger).Run,
 	}
 	sources := []outbox.Source{video.Source()}
 	if cfg.ModerationURL == "" {

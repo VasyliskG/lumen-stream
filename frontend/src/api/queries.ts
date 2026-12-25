@@ -116,6 +116,13 @@ export const videoQuery = (videoId: string) =>
     queryFn: () => unwrap(api.GET('/videos/{videoId}', { params: { path: { videoId } } })),
   });
 
+/** Has its own key, because a like or a comment does not change the list. */
+export const similarVideosQuery = (videoId: string) =>
+  queryOptions({
+    queryKey: ['similar-videos', videoId],
+    queryFn: () => unwrap(api.GET('/videos/{videoId}/similar', { params: { path: { videoId } } })),
+  });
+
 export const subscriptionsQuery = infiniteQueryOptions({
   queryKey: ['subscriptions'],
   queryFn: ({ pageParam }) =>
