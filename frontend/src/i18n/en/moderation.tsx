@@ -12,7 +12,12 @@ export const moderation: Messages['moderation'] = {
   reason: 'Reason',
   allReasons: 'All',
   loadingQueue: 'Loading the queue…',
-  emptyWithReason: 'Nothing with this reason is waiting.',
+  emptyWithFilter: 'Nothing matches this filter.',
+  source: 'Source',
+  allSources: 'All',
+  sources: { check: 'Check', report: 'Report', appeal: 'Appeal' },
+  noDetails:
+    'The moderation service does not respond, so results of the check and frames may be missing. You can still decide on reports and appeals.',
   empty: 'The queue is empty: everything is checked.',
   categories: {
     stop_word: 'Forbidden words',
@@ -51,19 +56,51 @@ export const moderation: Messages['moderation'] = {
   frames: 'Frames',
   frame: (n) => `Frame ${n}`,
   frameFailed: (n) => `Frame ${n} did not load`,
-  publish: 'Publish',
-  publishItem: (item) => `Publish ${item}`,
-  published: (item) => `Published: ${item}.`,
-  reject: 'Reject',
-  rejectItem: (item) => `Reject ${item}`,
-  rejected: (item) => `Rejected: ${item}.`,
+  publish: { check: 'Publish', report: 'No violation', appeal: 'Publish' },
+  publishItem: {
+    check: (item) => `Publish ${item}`,
+    report: (item) => `No violation: ${item}`,
+    appeal: (item) => `Publish ${item}`,
+  },
+  published: {
+    check: (item) => `Published: ${item}.`,
+    report: (item) => `Reports closed, no violation: ${item}.`,
+    appeal: (item) => `Appeal approved, published: ${item}.`,
+  },
+  reject: { check: 'Reject', report: 'Reject', appeal: 'Keep rejected' },
+  rejectItem: {
+    check: (item) => `Reject ${item}`,
+    report: (item) => `Reject ${item}`,
+    appeal: (item) => `Keep rejected ${item}`,
+  },
+  rejected: {
+    check: (item) => `Rejected: ${item}.`,
+    report: (item) => `Rejected because of reports: ${item}.`,
+    appeal: (item) => `Appeal rejected: ${item}.`,
+  },
   alreadyDecided: (item) =>
     `Another moderator has already decided, or the author has changed or deleted the content. Removed from the queue: ${item}.`,
+  reportChanged: (item) =>
+    `Another moderator has already decided, or the author has changed the content. Refresh the queue to see the new version: ${item}.`,
+  otherModerator:
+    'Another moderator has to decide: you are the author of this content or have already rejected it.',
   notDecided: 'The moderation service does not respond, the decision was not applied. Try again.',
   rejectReason: 'Reason for rejection',
   rejectReasonHint: 'The author will see this text',
   rejectReasonRequired: 'Write what is wrong',
   rejectReasonLong: (max) => `The reason must have at most ${max} characters`,
+
+  // Reports and appeals
+  reportedBy: (n) => `Reports from ${count(n, { one: 'person', other: 'people' })}`,
+  reportReasons: 'Reasons of the reports',
+  reasonCount: (reason, people) => `${reason}: ${format.number(people)}`,
+  reportDetails: 'Explanations of viewers',
+  changedAfterReports:
+    'The author has changed the content after these reports. Check whether the violation is still there.',
+  appealText: 'What the author writes',
+  appealAnswer: 'Answer to the author',
+  rejectedByPerson: 'Rejected by a moderator, the reason',
+  rejectedAutomatically: 'Rejected by the automatic check, the reason',
 
   // Statistics
   stats: 'Statistics',
@@ -77,6 +114,12 @@ export const moderation: Messages['moderation'] = {
   decisions: 'Decisions of moderators',
   confirmedCount: 'Suspicion confirmed, rejected',
   dismissedCount: 'Suspicion not confirmed, published',
+  reportDecisions: 'Reports of viewers',
+  reportsConfirmed: 'Violation found, rejected',
+  reportsDismissed: 'No violation',
+  appealDecisions: 'Appeals of authors',
+  appealsApproved: 'Approved, published',
+  appealsRejected: 'Appeal rejected',
   reasons: 'Reasons',
 
   // Rules

@@ -23,6 +23,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
@@ -99,7 +100,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 
 	var moderationClient *moderation.Client
 	if cfg.ModerationURL == "" {
-		logger.Warn("MODERATION_URL is not set: moderators cannot open the queue and the rules")
+		logger.Warn("MODERATION_URL is not set: moderators cannot decide about checks or open the rules")
 	} else if moderationClient, err = moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey); err != nil {
 		return err
 	}
@@ -126,6 +127,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
 			Rules:          moderation.NewSettings(pool, moderationClient, logger),
 			Clients:        moderation.NewClients(pool, moderationClient, logger),
+			Complaints:     complaint.NewService(pool),
 			Audit:          audit.NewLog(pool),
 			Notifications:  notification.NewService(pool, notification.NewSignals(rdb), logger),
 			Hub:            hub,

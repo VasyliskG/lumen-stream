@@ -57,18 +57,23 @@ func (c *Checker) beginComment(ctx context.Context, event outbox.CommentEvent) (
 }
 
 func (c *Checker) finishComment(ctx context.Context, event outbox.CommentEvent, result outcome) error {
-	status := comment.StatusReview
-	switch result.verdict {
-	case VerdictAllow:
-		status = comment.StatusPublished
-	case VerdictReject:
-		status = comment.StatusRejected
-	}
 	return c.currentComment(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, found moderationdb.LockCommentRow) error {
+		result, err := settle(ctx, q, target{commentID: &event.CommentID}, event.ContentVersion, result)
+		if err != nil {
+			return err
+		}
+		status := comment.StatusReview
+		switch result.verdict {
+		case VerdictAllow:
+			status = comment.StatusPublished
+		case VerdictReject:
+			status = comment.StatusRejected
+		}
 		if err := q.FinishCommentCheck(ctx, moderationdb.FinishCommentCheckParams{
 			CommentID: event.CommentID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
 			Categories: result.categories, IsEscalated: result.escalated,
+			IsPlatformReview: result.isPlatformReview,
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}

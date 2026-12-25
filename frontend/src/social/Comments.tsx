@@ -7,6 +7,8 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
+import { AppealBox } from './AppealBox.tsx';
+import { ReportButton } from './ReportButton.tsx';
 import { useSignInRedirect } from './signIn.ts';
 import { useComments } from './useComments.ts';
 
@@ -234,6 +236,19 @@ function CommentItem({
               >
                 {t.common.delete}
               </button>
+            </div>
+          )}
+          {isOwn && comment.status === 'rejected' && (
+            <AppealBox contentType="comment" contentId={comment.id} withReason />
+          )}
+          {!isOwn && comment.status === 'published' && (
+            <div className="comment-actions">
+              <ReportButton
+                contentType="comment"
+                contentId={comment.id}
+                className="link-button"
+                fullLabel={t.social.reportComment(comment.author.displayName)}
+              />
             </div>
           )}
           <div role="alert">

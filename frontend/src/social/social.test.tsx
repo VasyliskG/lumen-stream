@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel, Comment, Video } from '../api/client.ts';
 import { menuItem, mockServer, openPage, user } from '../test/app.tsx';
 import { FakeEventSource, mockStreams, onStream, removeStreams } from '../test/live.ts';
@@ -330,4 +330,89 @@ it('offers new comments with a button and updates the label of an own one', asyn
   await waitFor(() => expect(FakeEventSource.opened(stream)).toHaveLength(0));
   visibility.mockRestore();
   removeStreams();
+});
+
+describe('reports and appeals', () => {
+  beforeEach(() => {
+    // jsdom has no dialogs.
+    HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.open = true;
+    });
+    HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) {
+      this.open = false;
+      this.dispatchEvent(new Event('close'));
+    });
+  });
+
+  const page = (comments: Comment[], extra: Parameters<typeof mockServer>[0] = {}) =>
+    mockServer({
+      'GET /me': { status: 200, body: user },
+      [`GET ${videoPath}`]: { status: 200, body: video },
+      [`GET ${videoPath}/similar`]: { status: 200, body: [] },
+      [`GET ${videoPath}/comments`]: { status: 200, body: { items: comments, nextCursor: null } },
+      ...extra,
+    });
+
+  it('sends a report with a reason', async () => {
+    const calls = page([], {
+      [`POST /reports/video/${video.id}`]: { status: 200, body: { isNew: true } },
+    });
+    const { actions } = openPage(videoPath);
+    await actions.click(await screen.findByRole('button', { name: 'Поскаржитися' }));
+    const dialog = screen.getByRole('dialog', { name: 'Поскаржитися на відео' });
+    await actions.click(within(dialog).getByRole('button', { name: 'Надіслати скаргу' }));
+    const reason = within(dialog).getByRole('combobox', { name: 'Що порушено' });
+    expect(reason).toHaveFocus();
+    expect(within(dialog).getByText('Виберіть, що порушено')).toBeVisible();
+    await actions.selectOptions(reason, 'Насильство');
+    await actions.type(within(dialog).getByRole('textbox'), 'Бійка');
+    await actions.click(within(dialog).getByRole('button', { name: 'Надіслати скаргу' }));
+    expect(await within(dialog).findByText(/Скаргу надіслано/)).toBeVisible();
+    expect(calls).toContainEqual(
+      expect.objectContaining({ body: { reason: 'violence', details: 'Бійка' } }),
+    );
+  });
+
+  it('offers a report only for published comments of others', async () => {
+    page([
+      makeComment({ id: 'c1', body: 'Чужий' }),
+      makeComment({ id: 'c2', body: 'Мій', author: { id: user.id, displayName: 'Олена' } }),
+    ]);
+    openPage(videoPath);
+    expect(
+      await screen.findByRole('button', { name: 'Поскаржитися на коментар, автор Тарас' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: /автор Олена/ })).not.toBeInTheDocument();
+  });
+
+  it('appeals once against the rejection of a comment', async () => {
+    const own = { id: user.id, displayName: 'Олена' };
+    const calls = page([makeComment({ id: 'c2', body: 'Мій', author: own, status: 'rejected' })], {
+      'GET /rejections/comment/c2': { status: 200, body: { reason: 'Токсичність', appeal: null } },
+      'POST /rejections/comment/c2/appeal': (body) => ({
+        status: 201,
+        body: {
+          reason: 'Токсичність',
+          appeal: {
+            ...(body as { text: string }),
+            status: 'open',
+            answer: null,
+            createdAt: '2026-12-25T10:00:00Z',
+            decidedAt: null,
+          },
+        },
+      }),
+    });
+    const { actions } = openPage(videoPath);
+    expect(await screen.findByText('Причина: Токсичність')).toBeVisible();
+    await actions.click(screen.getByRole('button', { name: 'Оскаржити рішення' }));
+    await actions.click(screen.getByRole('button', { name: 'Подати апеляцію' }));
+    expect(screen.getByText('Поясніть, чому рішення помилкове')).toBeVisible();
+    await actions.type(screen.getByRole('textbox', { name: 'Чому ви не згодні' }), 'Це цитата');
+    await actions.click(screen.getByRole('button', { name: 'Подати апеляцію' }));
+    expect(await screen.findByText('Апеляція чекає на модератора.')).toBeVisible();
+    expect(screen.getByText('Ви написали: Це цитата')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Оскаржити рішення' })).not.toBeInTheDocument();
+    expect(calls).toContainEqual(expect.objectContaining({ body: { text: 'Це цитата' } }));
+  });
 });

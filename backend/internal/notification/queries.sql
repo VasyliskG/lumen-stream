@@ -46,6 +46,17 @@ SELECT owner_id FROM channels WHERE id = $1;
 -- name: GetPlaylistOwner :one
 SELECT owner_id FROM playlists WHERE id = $1;
 
+-- name: GetAppeal :one
+-- A comment comes with its video, because the notification leads there.
+SELECT v.id AS video_id, r.comment_id, r.channel_id, r.playlist_id, r.content_version,
+       COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
+FROM review_cases r
+LEFT JOIN comments c ON c.id = r.comment_id
+LEFT JOIN playlists p ON p.id = r.playlist_id
+LEFT JOIN videos v ON v.id = COALESCE(r.video_id, c.video_id)
+LEFT JOIN channels h ON h.id = COALESCE(r.channel_id, v.channel_id)
+WHERE r.id = $1 AND r.kind = 'appeal';
+
 -- name: ListNotifications :many
 -- The payload has only identifiers. The texts are read now and only if the user
 -- may see them now, so a deleted video and a hidden one look the same.
@@ -55,6 +66,8 @@ SELECT n.id, n.kind, n.read_at, n.created_at,
        COALESCE(CASE WHEN n.kind = 'new_comment' OR c.content_version = (n.payload->>'contentVersion')::integer
             THEN left(c.body, sqlc.arg(excerpt_length)::integer) END, '')::text AS comment_body,
        COALESCE(CASE n.kind
+           WHEN 'appeal_approved' THEN (SELECT r.reason FROM review_cases r WHERE r.id = (n.payload->>'appealId')::uuid)
+           WHEN 'appeal_rejected' THEN (SELECT r.reason FROM review_cases r WHERE r.id = (n.payload->>'appealId')::uuid)
            WHEN 'video_failed' THEN CASE WHEN v.id IS NOT NULL THEN n.payload->>'failureCode' END
            WHEN 'video_rejected' THEN (
                SELECT k.reason FROM content_checks k
@@ -70,7 +83,12 @@ SELECT n.id, n.kind, n.read_at, n.created_at,
                  AND k.content_version = (n.payload->>'contentVersion')::integer)
        END, '')::text AS reason,
        COALESCE(CASE WHEN p.content_version = (n.payload->>'contentVersion')::integer
-            THEN p.title END, '')::text AS playlist_title
+            THEN p.title END, '')::text AS playlist_title,
+       COALESCE(CASE WHEN n.payload->>'appealId' IS NULL THEN NULL
+                     WHEN n.payload->>'commentId' IS NOT NULL THEN 'comment'
+                     WHEN n.payload->>'channelId' IS NOT NULL THEN 'channel'
+                     WHEN n.payload->>'playlistId' IS NOT NULL THEN 'playlist'
+                     ELSE 'video' END, '')::text AS appeal_about
 FROM notifications n
 LEFT JOIN videos v ON v.id = (n.payload->>'videoId')::uuid
     AND (v.status = 'published'

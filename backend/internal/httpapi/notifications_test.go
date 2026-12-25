@@ -82,6 +82,8 @@ func (a *testApp) deliver(t *testing.T) {
 			err = a.notifier.HandleChannelRejected(t.Context(), e.payload)
 		case outbox.PlaylistRejected:
 			err = a.notifier.HandlePlaylistRejected(t.Context(), e.payload)
+		case outbox.AppealDecided:
+			err = a.notifier.HandleAppeal(t.Context(), e.payload)
 		}
 		if err != nil {
 			t.Fatalf("%s: %v", e.topic, err)

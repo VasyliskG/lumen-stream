@@ -98,11 +98,12 @@ function NotificationRow({ item }: { item: Notification }) {
 }
 
 /** Where the news can be seen or fixed. Nothing if the video is not available. */
-function pageOf({ kind, payload: { videoId } }: Notification): string | undefined {
-  if (kind === 'channel_rejected') return '/studio/channel';
-  if (kind === 'playlist_rejected') return '/playlists';
+function pageOf({ kind, payload: { videoId, appealAbout } }: Notification): string | undefined {
+  if (kind === 'channel_rejected' || appealAbout === 'channel') return '/studio/channel';
+  if (kind === 'playlist_rejected' || appealAbout === 'playlist') return '/playlists';
   if (!videoId) return undefined;
-  const isAboutFile = kind === 'video_failed' || kind === 'video_rejected';
+  const isAboutFile =
+    kind === 'video_failed' || kind === 'video_rejected' || appealAbout === 'video';
   return `${isAboutFile ? '/studio' : ''}/videos/${videoId}`;
 }
 
@@ -125,5 +126,14 @@ function describe(t: Messages, { kind, payload }: Notification): string {
       return t.notifications.channelRejected;
     case 'playlist_rejected':
       return t.notifications.playlistRejected(payload.playlistTitle);
+    case 'appeal_approved':
+    case 'appeal_rejected': {
+      const about = t.notifications.appealAbout[payload.appealAbout ?? 'video'](
+        payload.appealAbout === 'playlist' ? payload.playlistTitle : title,
+      );
+      return kind === 'appeal_approved'
+        ? t.notifications.appealApproved(about)
+        : t.notifications.appealRejected(about);
+    }
   }
 }

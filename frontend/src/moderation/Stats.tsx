@@ -44,6 +44,20 @@ export function Stats() {
               [t.moderation.dismissedCount, data.dismissed],
             ]}
           />
+          <Table
+            title={t.moderation.reportDecisions}
+            rows={[
+              [t.moderation.reportsConfirmed, data.reports.confirmed],
+              [t.moderation.reportsDismissed, data.reports.dismissed],
+            ]}
+          />
+          <Table
+            title={t.moderation.appealDecisions}
+            rows={[
+              [t.moderation.appealsApproved, data.appeals.approved],
+              [t.moderation.appealsRejected, data.appeals.rejected],
+            ]}
+          />
           {data.categories.length > 0 && (
             <Table
               title={t.moderation.reasons}

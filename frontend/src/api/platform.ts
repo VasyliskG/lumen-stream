@@ -623,6 +623,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/reports/{contentType}/{contentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report published content of another user
+     * @description The content stays visible until a moderator decides. A person has one report for a version of the content, and a repeated request changes nothing. Nobody tells the author who has reported.
+     */
+    post: operations['reportContent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rejections/{contentType}/{contentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Why own content is rejected
+     * @description Only for the current version. 404 means that the content is not rejected or belongs to someone else.
+     */
+    get: operations['getRejection'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/rejections/{contentType}/{contentId}/appeal': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask a moderator to look at own rejected content again
+     * @description A version of the content has one appeal, and the answer to it is final. A change of the content closes the appeal. 409 means that the current version is not rejected or already has an appeal.
+     */
+    post: operations['appealRejection'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -706,7 +766,7 @@ export interface paths {
     };
     /**
      * Content waiting for a moderator
-     * @description The oldest first, only current versions of the content. Requires the `moderator` or `admin` role.
+     * @description The oldest first, only current versions of the content. An item is a check, a report or an appeal, and content is in the queue once. Without the moderation service the items have no findings and frames. Requires the `moderator` or `admin` role.
      */
     get: operations['listQueue'];
     put?: never;
@@ -717,7 +777,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/moderation/queue/{checkId}/decision': {
+  '/moderation/queue/{itemId}/decision': {
     parameters: {
       query?: never;
       header?: never;
@@ -728,7 +788,7 @@ export interface paths {
     put?: never;
     /**
      * Publish or reject content
-     * @description The decision and its reason go to the audit log, the author is notified. After 502 the same request can be repeated. 409 means that this decision is not applied, because the content has changed or another decision is already made. Requires the `moderator` or `admin` role.
+     * @description The decision and its reason go to the audit log, the author is notified. After 502 the same request can be repeated. 409 means that this decision is not applied, because the content has changed or another decision is already made. Reports and appeals are decided without the moderation service. 403 with the code `other_moderator` means that the moderator is the author or has rejected the content, and somebody else can decide. Requires the `moderator` or `admin` role.
      */
     post: operations['decide'];
     delete?: never;
@@ -1028,10 +1088,16 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit
+       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue: another moderator has to decide
        * @enum {string}
        */
-      code?: 'not_connected' | 'wrong_key' | 'no_admin_scope' | 'own_key' | 'own_limit';
+      code?:
+        | 'not_connected'
+        | 'wrong_key'
+        | 'no_admin_scope'
+        | 'own_key'
+        | 'own_limit'
+        | 'other_moderator';
     };
     /** @enum {string} */
     Role: 'viewer' | 'author' | 'moderator' | 'admin';
@@ -1241,7 +1307,9 @@ export interface components {
         | 'new_video'
         | 'new_comment'
         | 'channel_rejected'
-        | 'playlist_rejected';
+        | 'playlist_rejected'
+        | 'appeal_approved'
+        | 'appeal_rejected';
       payload: components['schemas']['NotificationPayload'];
       /** Format: date-time */
       readAt: string | null;
@@ -1259,8 +1327,10 @@ export interface components {
       commentBody: string | null;
       /** @description The rejected title, if the playlist still has it */
       playlistTitle: string | null;
-      /** @description Why the content was rejected. For `video_failed` it is a code, the same as in `StudioVideo`. */
+      /** @description Why the content was rejected, or what the moderator has answered to the appeal. For `video_failed` it is a code, the same as in `StudioVideo`. */
       reason: string | null;
+      /** @description What the appeal is about; null for other kinds */
+      appealAbout: components['schemas']['ContentType'] | null;
     };
     Finding: {
       label: string;
@@ -1269,13 +1339,62 @@ export interface components {
       confidence: number;
       explanation: string;
     };
+    /** @enum {string} */
+    ContentType: 'video' | 'comment' | 'channel' | 'playlist';
+    /** @enum {string} */
+    ReportReason: 'spam' | 'insult' | 'violence' | 'sexual' | 'dangerous' | 'copyright' | 'other';
+    ReportInput: {
+      reason: components['schemas']['ReportReason'];
+      details?: string;
+    };
+    AppealInput: {
+      text: string;
+    };
+    Rejection: {
+      reason: string;
+      appeal: components['schemas']['Appeal'] | null;
+    };
+    Appeal: {
+      text: string;
+      /** @enum {string} */
+      status: 'open' | 'allowed' | 'rejected';
+      /** @description What the moderator has answered */
+      answer: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      decidedAt: string | null;
+    };
+    /** @enum {string} */
+    QueueSource: 'check' | 'report' | 'appeal';
+    /** @description What viewers say about the content, without their names */
+    QueueReports: {
+      people: number;
+      /** @description The most frequent first */
+      reasons: {
+        reason: components['schemas']['ReportReason'];
+        people: number;
+      }[];
+      /** @description The 20 newest explanations */
+      details: string[];
+      /** @description The author has changed the content after the last report */
+      isOutdated: boolean;
+    };
+    QueueAppeal: {
+      text: string;
+      rejectionReason: string;
+      /** @description False if the automatic check has rejected the content */
+      isRejectedByPerson: boolean;
+    };
     QueueItem: {
       /** Format: uuid */
       id: string;
-      /** @enum {string} */
-      contentType: 'video' | 'comment' | 'channel' | 'playlist';
+      source: components['schemas']['QueueSource'];
+      contentType: components['schemas']['ContentType'];
       /** Format: uuid */
       contentId: string;
+      /** @description The version that this item shows */
+      contentVersion: number;
       /**
        * Format: uuid
        * @description The video itself or the video of the comment, null for channels and playlists
@@ -1295,8 +1414,15 @@ export interface components {
       /** @description Signed links that work for one hour; empty if the frames were approved earlier */
       frameUrls: string[];
       findings: components['schemas']['Finding'][];
-      /** @description Why there was no automatic check */
+      /** @description Why there was no automatic check, or why a person has to look after it */
       note: string | null;
+      /** @description Open reports, also for a check and an appeal */
+      reports: components['schemas']['QueueReports'] | null;
+      appeal: components['schemas']['QueueAppeal'] | null;
+      /** @description False if the moderation service does not answer, so findings and frames may be missing */
+      hasDetails: boolean;
+      /** @description False if another moderator has to decide */
+      canDecide: boolean;
       /** Format: date-time */
       createdAt: string;
     };
@@ -1305,6 +1431,8 @@ export interface components {
       outcome: 'allow' | 'reject';
       /** @description Required for `reject`; the author sees it */
       reason?: string;
+      /** @description The version that the moderator has seen. Required for a report, because it follows the content to its next versions. */
+      contentVersion?: number;
     };
     ModerationStats: {
       days: number;
@@ -1318,6 +1446,18 @@ export interface components {
       confirmed: number;
       /** @description Moderators published the content */
       dismissed: number;
+      /** @description Reported content by the decision; not counted in the other numbers */
+      reports: {
+        /** @description The content was rejected */
+        confirmed: number;
+        dismissed: number;
+      };
+      /** @description Appeals by the decision; not counted in the other numbers */
+      appeals: {
+        /** @description The content was published */
+        approved: number;
+        rejected: number;
+      };
       /** @description Checks with a finding of the category, the most frequent first */
       categories: {
         category: string;
@@ -1528,6 +1668,8 @@ export interface components {
     };
   };
   parameters: {
+    ContentType: components['schemas']['ContentType'];
+    ContentId: string;
     /** @description Value of `nextCursor` from the previous page */
     Cursor: string;
     Limit: number;
@@ -2664,6 +2806,98 @@ export interface operations {
       404: components['responses']['NotFound'];
     };
   };
+  reportContent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        contentType: 'video' | 'comment';
+        contentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReportInput'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @description False if this user has already reported this version */
+            isNew: boolean;
+          };
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  getRejection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        contentType: components['parameters']['ContentType'];
+        contentId: components['parameters']['ContentId'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Rejection'];
+        };
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  appealRejection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        contentType: components['parameters']['ContentType'];
+        contentId: components['parameters']['ContentId'];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppealInput'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Rejection'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
   listNotifications: {
     parameters: {
       query?: {
@@ -2770,6 +3004,8 @@ export interface operations {
   listQueue: {
     parameters: {
       query?: {
+        /** @description Why the content is in the queue */
+        source?: components['schemas']['QueueSource'];
         /** @description Violation category */
         category?: string;
         /** @description Value of `nextCursor` from the previous page */
@@ -2794,7 +3030,6 @@ export interface operations {
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
       403: components['responses']['Forbidden'];
-      502: components['responses']['BadGateway'];
     };
   };
   decide: {
@@ -2802,7 +3037,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        checkId: string;
+        itemId: string;
       };
       cookie?: never;
     };

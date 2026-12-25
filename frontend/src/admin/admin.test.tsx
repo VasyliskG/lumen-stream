@@ -487,3 +487,38 @@ it('shows the log in English', async () => {
   expect(screen.getByText('Command line')).toBeVisible();
   expect(screen.getByText('video.archive')).toBeVisible();
 });
+
+it('shows reports and appeals as sentences', async () => {
+  mockServer({
+    ...signedIn,
+    'GET /admin/audit-log': page([
+      entry(3, 'report.decide', {
+        targetType: 'video',
+        targetName: 'Похід',
+        details: { caseId: 'id-of-case', outcome: 'reject', reason: 'Насильство', reports: 2 },
+      }),
+      entry(2, 'appeal.create', {
+        targetType: 'comment',
+        targetName: 'Тарас',
+        details: { before: null, after: { appeal: 'Це цитата' } },
+      }),
+      entry(1, 'appeal.decide', {
+        targetType: 'channel',
+        targetName: '@karpaty',
+        details: { outcome: 'allow', reason: '', rejectedBy: 'moderator', isSameModerator: true },
+      }),
+    ]),
+  });
+  openPage('/admin/audit');
+  const list = await screen.findByRole('list', { name: 'Журнал дій' });
+  await within(list).findByText('Розглянуто скарги на відео «Похід»');
+  const text = within(list)
+    .getAllByRole('listitem')
+    .map((item) => item.textContent);
+  expect(text[0]).toContain('Людей поскаржилося:2');
+  expect(text[0]).not.toContain('id-of-case');
+  expect(text[1]).toContain('Подано апеляцію на коментар, автор ТарасТекст апеляції:Це цитата');
+  expect(text[2]).toContain('Розглянуто апеляцію на назву й опис каналу @karpaty');
+  expect(text[2]).toContain('Хто відхилив раніше:модератор');
+  expect(text[2]).toContain('бо іншого модератора немає:так');
+});

@@ -493,3 +493,27 @@ func TestBrokenEvent(t *testing.T) {
 		}
 	}
 }
+
+// A person has found a violation in frames that the check had allowed, so the
+// earlier approval of the frames does not count any more.
+func TestFramesAreCheckedAgainAfterReports(t *testing.T) {
+	e := newEnv(t)
+	id := e.processed()
+	e.check(id, 1, answer{verdict: "allow"})
+	if _, err := e.pool.Exec(e.ctx, `
+		WITH closed AS (
+			INSERT INTO review_cases (kind, video_id, content_version, status, reason, decided_at)
+			VALUES ('report', $1, 1, 'rejected', 'Насильство', now())
+		), checked AS (
+			UPDATE content_checks SET overruled_status = status, status = 'rejected', reason = 'Насильство' WHERE video_id = $1
+		)
+		UPDATE videos SET status = 'rejected' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	e.rename(id, "Нова назва")
+	e.check(id, 2, answer{verdict: "allow"})
+	if got := e.requests[1].labels(); got != "title description tags frame frame" {
+		t.Errorf("labels = %s, want the frames too", got)
+	}
+	e.wantStatus(id, video.StatusReview)
+}

@@ -14,6 +14,7 @@ const nothing: Notification['payload'] = {
   commentBody: null,
   playlistTitle: null,
   reason: null,
+  appealAbout: null,
 };
 const news = (
   id: string,
@@ -187,4 +188,32 @@ it('closes the stream after the sign-out', async () => {
   await actions.click(await menuItem('button', 'Вийти'));
   expect(await screen.findByRole('link', { name: 'Увійти' })).toBeVisible();
   expect(FakeEventSource.opened(stream)).toHaveLength(0);
+});
+
+it('tells how appeals ended and where to look', async () => {
+  server([
+    news('3', 'appeal_approved', { videoId: 'v1', videoTitle: 'Похід', appealAbout: 'video' }),
+    news('2', 'appeal_rejected', {
+      videoId: 'v1',
+      videoTitle: 'Похід',
+      appealAbout: 'comment',
+      reason: 'Образа',
+    }),
+    news('1', 'appeal_rejected', { playlistTitle: 'Гори', appealAbout: 'playlist' }),
+  ]);
+  openPage('/notifications');
+  const link = (name: string) => screen.findByRole('link', { name });
+  expect(await link('Апеляцію на відео «Похід» схвалено')).toHaveAttribute(
+    'href',
+    '/studio/videos/v1',
+  );
+  expect(await link('Апеляцію на коментар під відео «Похід» відхилено')).toHaveAttribute(
+    'href',
+    '/videos/v1',
+  );
+  expect(screen.getByText('Образа')).toBeVisible();
+  expect(await link('Апеляцію на назву плейлиста «Гори» відхилено')).toHaveAttribute(
+    'href',
+    '/playlists',
+  );
 });

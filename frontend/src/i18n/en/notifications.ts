@@ -16,6 +16,14 @@ export const notifications: Messages['notifications'] = {
   commentRejected: (title) => `Your comment on the video${quoted(title)} is rejected`,
   channelRejected: 'The new title or description of your channel is rejected',
   playlistRejected: (title) => `The title of your public playlist${quoted(title)} is rejected`,
+  appealAbout: {
+    video: (title) => `the video${quoted(title)}`,
+    comment: (title) => `your comment on the video${quoted(title)}`,
+    channel: () => 'the title or description of your channel',
+    playlist: (title) => `the title of the playlist${quoted(title)}`,
+  },
+  appealApproved: (about) => `Your appeal about ${about} is approved`,
+  appealRejected: (about) => `Your appeal about ${about} is rejected`,
   newVideo: (title, channel) =>
     `New video${quoted(title)} on ${channel ? `the channel${quoted(channel)}` : 'a channel you follow'}`,
   newComment: (title, author) =>

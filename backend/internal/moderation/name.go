@@ -26,7 +26,7 @@ func (c *Checker) HandleChannel(ctx context.Context, payload json.RawMessage) er
 	if event.ChannelID == uuid.Nil {
 		return errors.New("event has no channel")
 	}
-	target := nameTarget{channelID: &event.ChannelID, version: event.ContentVersion}
+	name := nameTarget{channelID: &event.ChannelID, version: event.ContentVersion}
 	return c.checkTexts(ctx, submission{
 		kind: ContentChannel, id: event.ChannelID, version: event.ContentVersion, reasons: channelReasons,
 		begin: func(ctx context.Context) ([]Item, error) {
@@ -36,13 +36,14 @@ func (c *Checker) HandleChannel(ctx context.Context, payload json.RawMessage) er
 				if found.DraftDescription != "" {
 					items = append(items, Text(labelDescription, found.DraftDescription))
 				}
-				return target.start(ctx, q)
+				return name.start(ctx, q)
 			})
 			return items, err
 		},
 		finish: func(ctx context.Context, result outcome) error {
 			return c.currentChannel(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, _ moderationdb.LockChannelRow) error {
-				if err := target.finish(ctx, q, result); err != nil {
+				result, err := name.finish(ctx, q, result)
+				if err != nil {
 					return err
 				}
 				return setChannelVerdict(ctx, tx, q, event, result.verdict)
@@ -61,20 +62,21 @@ func (c *Checker) HandlePlaylist(ctx context.Context, payload json.RawMessage) e
 	if event.PlaylistID == uuid.Nil {
 		return errors.New("event has no playlist")
 	}
-	target := nameTarget{playlistID: &event.PlaylistID, version: event.ContentVersion}
+	name := nameTarget{playlistID: &event.PlaylistID, version: event.ContentVersion}
 	return c.checkTexts(ctx, submission{
 		kind: ContentPlaylist, id: event.PlaylistID, version: event.ContentVersion, reasons: playlistReasons,
 		begin: func(ctx context.Context) ([]Item, error) {
 			var items []Item
 			err := c.currentPlaylist(ctx, event, func(_ pgx.Tx, q *moderationdb.Queries, found moderationdb.LockPlaylistRow) error {
 				items = []Item{Text(labelTitle, found.Title)}
-				return target.start(ctx, q)
+				return name.start(ctx, q)
 			})
 			return items, err
 		},
 		finish: func(ctx context.Context, result outcome) error {
 			return c.currentPlaylist(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, _ moderationdb.LockPlaylistRow) error {
-				if err := target.finish(ctx, q, result); err != nil {
+				result, err := name.finish(ctx, q, result)
+				if err != nil {
 					return err
 				}
 				return setPlaylistVerdict(ctx, tx, q, event, result.verdict)
@@ -103,15 +105,20 @@ func (t nameTarget) start(ctx context.Context, q *moderationdb.Queries) error {
 	return nil
 }
 
-func (t nameTarget) finish(ctx context.Context, q *moderationdb.Queries, result outcome) error {
+// finish saves the check and returns the result that counts.
+func (t nameTarget) finish(ctx context.Context, q *moderationdb.Queries, result outcome) (outcome, error) {
+	result, err := settle(ctx, q, target{channelID: t.channelID, playlistID: t.playlistID}, t.version, result)
+	if err != nil {
+		return outcome{}, err
+	}
 	if err := q.FinishNameCheck(ctx, moderationdb.FinishNameCheckParams{
 		ChannelID: t.channelID, PlaylistID: t.playlistID, ContentVersion: t.version,
 		Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
 		Categories: result.categories, IsEscalated: result.escalated,
 	}); err != nil {
-		return fmt.Errorf("save the check: %w", err)
+		return outcome{}, fmt.Errorf("save the check: %w", err)
 	}
-	return nil
+	return result, nil
 }
 
 // setChannelVerdict shows the new texts to everyone, or keeps the old ones and

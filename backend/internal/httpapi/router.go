@@ -10,6 +10,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
@@ -47,6 +48,8 @@ type Deps struct {
 	Rules *moderation.Settings
 	// Clients manages the applications that use the moderation service.
 	Clients *moderation.Clients
+	// Complaints takes reports and appeals.
+	Complaints *complaint.Service
 	// Audit is the log of important actions.
 	Audit         *audit.Log
 	Notifications *notification.Service
@@ -122,6 +125,10 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.addPlaylistVideo))
 	mux.HandleFunc("DELETE /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.removePlaylistVideo))
 
+	mux.HandleFunc("POST /api/v1/reports/{contentType}/{contentId}", s.signedIn(s.reportContent))
+	mux.HandleFunc("GET /api/v1/rejections/{contentType}/{contentId}", s.signedIn(s.getRejection))
+	mux.HandleFunc("POST /api/v1/rejections/{contentType}/{contentId}/appeal", s.signedIn(s.appealRejection))
+
 	mux.HandleFunc("GET /api/v1/notifications", s.signedIn(s.listNotifications))
 	mux.HandleFunc("GET /api/v1/notifications/unread-count", s.signedIn(s.countUnreadNotifications))
 	mux.HandleFunc("POST /api/v1/notifications/read", s.signedIn(s.markNotificationsRead))
@@ -136,7 +143,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload/complete", s.withRole(s.completeUpload, identity.RoleAuthor))
 
 	mux.HandleFunc("GET /api/v1/moderation/queue", s.withRole(s.listModerationQueue, identity.RoleModerator, identity.RoleAdmin))
-	mux.HandleFunc("POST /api/v1/moderation/queue/{checkId}/decision", s.withRole(s.decideModeration, identity.RoleModerator, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/moderation/queue/{itemId}/decision", s.withRole(s.decideModeration, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("GET /api/v1/moderation/stats", s.withRole(s.getModerationStats, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("GET /api/v1/moderation/thresholds", s.withRole(s.listThresholds, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("PUT /api/v1/moderation/thresholds", s.withRole(s.setThresholds, identity.RoleModerator, identity.RoleAdmin))

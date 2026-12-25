@@ -20,12 +20,16 @@ export function actorName(t: Messages, { action, actorId, actorName }: AuditEntr
 /** What was done, in one sentence. An unknown action is shown as its code. */
 export function actionText(t: Messages, entry: AuditEntry): string {
   const { action, targetType } = entry;
-  const target = targetName(t, entry);
+  let target = targetName(t, entry);
   if (action === 'moderation.decide') {
     if (targetType === 'video') return t.admin.decidedVideo(target);
     if (targetType === 'comment') return t.admin.decidedComment(target);
     if (targetType === 'channel') return t.admin.decidedChannel(target);
     if (targetType === 'playlist') return t.admin.decidedPlaylist(target);
+  }
+  if (['report.decide', 'appeal.create', 'appeal.decide'].includes(action)) {
+    const things: Record<string, (target: string) => string> = t.admin.things;
+    target = things[targetType]?.(target) ?? target;
   }
   const actions: Record<string, (target: string) => string> = t.admin.actions;
   return Object.hasOwn(actions, action) ? (actions[action]?.(target) ?? action) : action;
@@ -54,7 +58,7 @@ const isKind = (t: Messages, kind: unknown): kind is Rule['kind'] =>
 const inSentence = ['name', 'value', 'client', 'prefix'];
 
 /** These identifiers tell nothing to people, the rest of the entry does. */
-const technical = ['checkId', 'contentVersion', 'moderatorRef', 'appliedBy'];
+const technical = ['checkId', 'caseId', 'contentVersion', 'moderatorRef', 'appliedBy'];
 
 export function describeDetails(t: Messages, entry: AuditEntry): Fact[] {
   const { action, details, targetType, targetId } = entry;
@@ -111,6 +115,7 @@ function valueText(t: Messages, key: string, value: unknown): string {
   if (typeof value === 'string') {
     if (key === 'kind' && isKind(t, value)) return t.moderation.kinds[value].title;
     if (key === 'action') return labelOf(t.moderation.actions, value) ?? value;
+    if (key === 'rejectedBy') return labelOf(t.admin.rejectedBy, value) ?? value;
     if (key === 'outcome') return labelOf(t.admin.outcomes, value) ?? value;
   }
   return plain(t, value);
