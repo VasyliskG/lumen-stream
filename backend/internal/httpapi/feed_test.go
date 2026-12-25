@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
@@ -233,6 +234,23 @@ func TestFeedPages(t *testing.T) {
 	}
 	viewer.want(http.StatusBadRequest, "GET", "/feed?cursor=x", nil, nil)
 	viewer.want(http.StatusBadRequest, "GET", "/feed?limit=101", nil, nil)
+}
+
+func TestFeedWithoutRedis(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	for _, title := range []string{"Гори", "Море"} {
+		app.publish(t, owner, published{title: title, category: app.categoryID(t), at: old()})
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}) // nothing listens there
+	t.Cleanup(func() { _ = rdb.Close() })
+	items, next, err := recommendation.NewService(app.pool, app.files, rdb).Feed(t.Context(), nil, nil, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || next != nil {
+		t.Errorf("feed = %d videos, next = %v, want one video and no next page", len(items), next)
+	}
 }
 
 func TestFeedModeration(t *testing.T) {
