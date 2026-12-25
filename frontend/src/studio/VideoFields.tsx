@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { StudioVideo, VideoInput } from '../api/client.ts';
 import { categoriesQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, SelectField, TextAreaField } from '../ui/Field.tsx';
 import type { FieldErrors } from '../ui/Form.tsx';
@@ -12,18 +13,19 @@ type VideoFieldsProps = {
 
 /** What the author writes about a video. */
 export function VideoFields({ errors, video }: VideoFieldsProps) {
+  const t = useMessages();
   const { data: categories = [], error } = useQuery(categoriesQuery);
   return (
     <>
       <Field
-        label="Назва"
+        label={t.studio.title}
         name="title"
         defaultValue={video?.title}
         maxLength={240}
         error={errors.title}
       />
       <TextAreaField
-        label="Опис"
+        label={t.studio.description}
         name="description"
         defaultValue={video?.description}
         error={errors.description}
@@ -31,13 +33,13 @@ export function VideoFields({ errors, video }: VideoFieldsProps) {
       <SelectField
         // The default value works only when its option is already in the list.
         key={categories.length}
-        label="Категорія"
+        label={t.studio.category}
         name="categoryId"
         defaultValue={video?.categoryId ?? ''}
         error={errors.categoryId ?? (error ? errorMessage(error) : undefined)}
       >
         <option value="" disabled>
-          Виберіть зі списку
+          {t.studio.chooseCategory}
         </option>
         {categories.map(({ id, name }) => (
           <option key={id} value={id}>
@@ -46,9 +48,9 @@ export function VideoFields({ errors, video }: VideoFieldsProps) {
         ))}
       </SelectField>
       <Field
-        label="Теги"
+        label={t.common.tags}
         name="tags"
-        hint="Через кому, наприклад: подорожі, карпати"
+        hint={t.studio.tagsHint}
         defaultValue={video?.tags.join(', ')}
         error={errors.tags}
       />

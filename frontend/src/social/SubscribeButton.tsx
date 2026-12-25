@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, unwrap, type Channel } from '../api/client.ts';
 import { channelQuery, subscriptionsQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { useSignInRedirect } from './signIn.ts';
 
 export function SubscribeButton({ channelId }: { channelId: string }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const isOwn = Boolean(user && user.channelId === channelId);
@@ -64,9 +66,9 @@ export function SubscribeButton({ channelId }: { channelId: string }) {
           if (channel && !toggle.isPending) toggle.mutate(!channel.isSubscribed);
         }}
       >
-        {subscribed ? 'Підписано' : 'Підписатися'}
+        {subscribed ? t.social.subscribed : t.social.subscribe}
       </button>
-      <div role="alert">{failed && <p className="form-error">{errorMessage(failed)}</p>}</div>
+      <div role="alert">{failed && <p className="form-error">{errorMessage(failed)(t)}</p>}</div>
     </div>
   );
 }

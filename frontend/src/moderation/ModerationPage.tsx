@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { useSearchParams } from 'react-router';
 import {
   moderationKey,
@@ -7,47 +7,51 @@ import {
   moderationQueueQuery,
   moderationStatsQuery,
 } from '../api/queries.ts';
+import { useMessages, useText } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { categoryLabel, categoryLabels } from './findings.ts';
+import { pageTitle } from '../ui/title.ts';
+import { categoryLabel } from './findings.ts';
 import { ModerationNav } from './ModerationNav.tsx';
 import { QueueCard } from './QueueCard.tsx';
+import { noService } from './rules.ts';
 import { Stats } from './Stats.tsx';
 
 /** Content that waits for a moderator, the oldest first. */
 export function ModerationPage() {
+  const t = useMessages();
   const [params, setParams] = useSearchParams();
   const category = params.get('category') ?? '';
   const queue = useInfiniteQuery(moderationQueueQuery(category));
   const { data: stats } = useQuery(moderationStatsQuery(30));
   const forget = useForget(category);
   const notice = useRef<HTMLParagraphElement>(null);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useText();
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
 
   const categories = new Set([
-    ...Object.keys(categoryLabels),
+    ...Object.keys(t.moderation.categories),
     ...(stats?.categories.map((c) => c.category) ?? []),
     ...(category ? [category] : []),
   ]);
 
   return (
     <main className="page page-wide">
-      <title>Модерація — lumen-stream</title>
+      <title>{pageTitle(t.common.moderation)}</title>
       <div className="page-head">
-        <h1>Модерація</h1>
+        <h1>{t.common.moderation}</h1>
         <button
           type="button"
           className="link-button"
           disabled={queue.isFetching}
           onClick={() => void queue.refetch()}
         >
-          Оновити чергу
+          {t.moderation.refresh}
         </button>
       </div>
       <ModerationNav />
       <Stats />
       <div className="filter queue-filter">
-        <label htmlFor="category">Причина</label>
+        <label htmlFor="category">{t.moderation.reason}</label>
         <select
           id="category"
           value={category}
@@ -55,10 +59,10 @@ export function ModerationPage() {
             setParams(target.value ? { category: target.value } : {}, { replace: true })
           }
         >
-          <option value="">Усі</option>
+          <option value="">{t.moderation.allReasons}</option>
           {[...categories].map((value) => (
             <option key={value} value={value}>
-              {categoryLabel(value)}
+              {categoryLabel(t, value)}
             </option>
           ))}
         </select>
@@ -67,18 +71,12 @@ export function ModerationPage() {
       <p ref={notice} role="status" tabIndex={-1} className="queue-notice">
         {message}
       </p>
-      {queue.isPending && <p>Завантажуємо чергу…</p>}
+      {queue.isPending && <p>{t.moderation.loadingQueue}</p>}
       <div role="alert">
-        {queue.error && (
-          <p className="form-error">
-            {errorMessage(queue.error, 'Сервіс модерації не відповідає. Спробуйте трохи пізніше.')}
-          </p>
-        )}
+        {queue.error && <p className="form-error">{errorMessage(queue.error, noService)(t)}</p>}
       </div>
       {queue.data && items.length === 0 && !queue.hasNextPage && (
-        <p className="lead">
-          {category ? 'З такою причиною нічого не чекає.' : 'Черга порожня: усе перевірено.'}
-        </p>
+        <p className="lead">{category ? t.moderation.emptyWithReason : t.moderation.empty}</p>
       )}
       <ul className="queue">
         {items.map((item) => (
@@ -102,7 +100,7 @@ export function ModerationPage() {
           disabled={queue.isFetchingNextPage}
           onClick={() => void queue.fetchNextPage()}
         >
-          Показати ще
+          {t.common.showMore}
         </button>
       )}
     </main>

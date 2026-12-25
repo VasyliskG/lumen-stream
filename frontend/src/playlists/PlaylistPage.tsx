@@ -2,23 +2,27 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import { api, ApiError, unwrap, type PlaylistDetails, type VideoCard } from '../api/client.ts';
 import { meQuery, playlistQuery, playlistsKey } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { pageTitle } from '../ui/title.ts';
 import { playlistFacts } from './playlistInput.ts';
 
 export function PlaylistPage() {
+  const t = useMessages();
   const { playlistId = '' } = useParams();
   const { data: playlist, error, isPending } = useQuery(playlistQuery(playlistId));
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
     <main className="page page-wide">
-      <title>{`${playlist?.title ?? 'Плейлист'} — lumen-stream`}</title>
-      {isPending && <p role="status">Завантажуємо плейлист…</p>}
+      <title>{pageTitle(playlist?.title ?? t.playlists.playlist)}</title>
+      {isPending && <p role="status">{t.playlists.loadingOne}</p>}
       <div role="alert">
-        {error && !playlist && <p className="form-error">{errorMessage(error)}</p>}
+        {error && !playlist && <p className="form-error">{errorMessage(error)(t)}</p>}
       </div>
       {playlist && <Videos key={playlist.id} playlist={playlist} />}
     </main>
@@ -29,12 +33,13 @@ export function PlaylistPage() {
 type Change = { kind: 'move' | 'remove'; videoId: string; videos: VideoCard[] };
 
 function Videos({ playlist }: { playlist: PlaylistDetails }) {
+  const t = useMessages();
   const { data: user } = useQuery(meQuery);
   const change = useChange(playlist.id);
   const isOwner = user?.id === playlist.ownerId;
   const { videos } = playlist;
   const changedId = change.variables?.videoId;
-  const failure = change.error && <p className="form-error">{changeError(change.error)}</p>;
+  const failure = change.error && <p className="form-error">{changeError(change.error)(t)}</p>;
 
   // The next change starts from the saved order, so it waits for the previous one.
   function apply(next: Change) {
@@ -56,19 +61,15 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
     <>
       {isOwner && (
         <p>
-          <Link to="/playlists">Мої плейлисти</Link>
+          <Link to="/playlists">{t.playlists.mine}</Link>
         </p>
       )}
       <h1 className="playlist-title">{playlist.title}</h1>
-      <p className="playlist-facts">{playlistFacts(playlist)}</p>
+      <p className="playlist-facts">{playlistFacts(t, playlist)}</p>
       {/* The video of a failed change may be gone from the list. */}
       <div role="alert">{!videos.some(({ id }) => id === changedId) && failure}</div>
       {videos.length === 0 && (
-        <p className="lead">
-          {isOwner
-            ? 'Тут ще немає відео. Відкрийте відео й натисніть «Додати до плейлиста».'
-            : 'Тут ще немає відео.'}
-        </p>
+        <p className="lead">{isOwner ? t.playlists.emptyOwn : t.playlists.empty}</p>
       )}
       <ol className="videos">
         {videos.map((video, i) => (
@@ -88,25 +89,25 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
                     <button
                       type="button"
                       className="link-button"
-                      aria-label={`Вище: «${video.title}»`}
+                      aria-label={t.playlists.moveUp(video.title)}
                       aria-disabled={i === 0}
                       onClick={() => move(i, i - 1)}
                     >
-                      Вище
+                      {t.playlists.up}
                     </button>
                     <button
                       type="button"
                       className="link-button"
-                      aria-label={`Нижче: «${video.title}»`}
+                      aria-label={t.playlists.moveDown(video.title)}
                       aria-disabled={i === videos.length - 1}
                       onClick={() => move(i, i + 1)}
                     >
-                      Нижче
+                      {t.playlists.down}
                     </button>
                     <button
                       type="button"
                       className="link-button danger"
-                      aria-label={`Прибрати «${video.title}» з плейлиста`}
+                      aria-label={t.playlists.removeVideo(video.title)}
                       onClick={() =>
                         apply({
                           kind: 'remove',
@@ -115,12 +116,12 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
                         })
                       }
                     >
-                      Прибрати
+                      {t.common.remove}
                     </button>
                     <span role="status" className="playlist-facts">
                       {video.id === changedId &&
                         change.isSuccess &&
-                        `Місце ${i + 1} з ${videos.length}`}
+                        t.playlists.place(i + 1, videos.length)}
                     </span>
                   </div>
                   <div role="alert">{video.id === changedId && failure}</div>
@@ -171,9 +172,9 @@ function useChange(playlistId: string) {
   });
 }
 
-function changeError(error: unknown): string {
+function changeError(error: unknown): Text {
   if (error instanceof ApiError && error.status === 409) {
-    return 'Список відео тим часом змінився. Перевірте його й спробуйте ще раз.';
+    return (t) => t.playlists.changed;
   }
   return errorMessage(error);
 }

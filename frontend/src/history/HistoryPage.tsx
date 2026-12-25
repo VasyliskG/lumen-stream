@@ -3,29 +3,29 @@ import { useRef } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, unwrap, type HistoryItem } from '../api/client.ts';
 import { historyQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { formatDate, formatDuration } from '../ui/format.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { pageTitle } from '../ui/title.ts';
 
 /** Videos the signed-in user has watched, with the moment to continue from. */
 export function HistoryPage() {
+  const t = useMessages();
   const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } =
     useInfiniteQuery(historyQuery);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <main className="page page-wide">
-      <title>Історія — lumen-stream</title>
+      <title>{pageTitle(t.common.history)}</title>
       <div className="page-head">
-        <h1>Історія</h1>
+        <h1>{t.common.history}</h1>
         {items.length > 0 && <ClearHistory />}
       </div>
-      {isPending && <p role="status">Завантажуємо історію…</p>}
-      <div role="alert">{error && <p className="form-error">{errorMessage(error)}</p>}</div>
-      {data && items.length === 0 && !hasNextPage && (
-        <p className="lead">Тут з’являться відео, які ви дивилися.</p>
-      )}
+      {isPending && <p role="status">{t.history.loading}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
+      {data && items.length === 0 && !hasNextPage && <p className="lead">{t.history.empty}</p>}
       <ul className="videos">
         {items.map((item) => (
           <HistoryRow key={item.video.id} item={item} />
@@ -38,7 +38,7 @@ export function HistoryPage() {
           disabled={isFetchingNextPage}
           onClick={() => void fetchNextPage()}
         >
-          Показати ще
+          {t.common.showMore}
         </button>
       )}
     </main>
@@ -46,6 +46,7 @@ export function HistoryPage() {
 }
 
 function HistoryRow({ item }: { item: HistoryItem }) {
+  const t = useMessages();
   const { video, positionMs, isFinished, watchedAt } = item;
   const forget = useForget();
   const { recover401 } = useSignInRedirect();
@@ -74,21 +75,23 @@ function HistoryRow({ item }: { item: HistoryItem }) {
         <p>
           <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
         </p>
-        <p>{isFinished ? 'Переглянуто до кінця' : `Зупинка на ${formatDuration(positionMs)}`}</p>
-        <p className="video-date">{formatDate(watchedAt)}</p>
+        <p>
+          {isFinished ? t.history.finished : t.history.stoppedAt(t.format.duration(positionMs))}
+        </p>
+        <p className="video-date">{t.format.date(watchedAt)}</p>
         <div>
           <button
             type="button"
             className="link-button danger"
-            aria-label={`Прибрати «${video.title}» з історії`}
+            aria-label={t.history.removeVideo(video.title)}
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
           >
-            Прибрати
+            {t.common.remove}
           </button>
         </div>
         <div role="alert">
-          {remove.error && <p className="form-error">{errorMessage(remove.error)}</p>}
+          {remove.error && <p className="form-error">{errorMessage(remove.error)(t)}</p>}
         </div>
       </div>
     </li>
@@ -96,6 +99,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
 }
 
 function ClearHistory() {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const forget = useForget();
   const { recover401 } = useSignInRedirect();
@@ -114,13 +118,13 @@ function ClearHistory() {
         className="link-button danger"
         onClick={() => dialog.current?.showModal()}
       >
-        Очистити історію
+        {t.history.clear}
       </button>
       <dialog ref={dialog} className="dialog" aria-labelledby="clear-title">
-        <h2 id="clear-title">Очистити всю історію?</h2>
-        <p>Список переглянутих відео й місця зупинки буде видалено. Повернути їх не можна.</p>
+        <h2 id="clear-title">{t.history.clearQuestion}</h2>
+        <p>{t.history.clearText}</p>
         <div role="alert">
-          {clear.error && <p className="form-error">{errorMessage(clear.error)}</p>}
+          {clear.error && <p className="form-error">{errorMessage(clear.error)(t)}</p>}
         </div>
         <div className="form-actions">
           <button
@@ -129,10 +133,10 @@ function ClearHistory() {
             disabled={clear.isPending}
             onClick={() => clear.mutate()}
           >
-            Очистити
+            {t.history.clearConfirm}
           </button>
           <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            Залишити
+            {t.common.keep}
           </button>
         </div>
       </dialog>

@@ -1,12 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, unwrap, type Video } from '../api/client.ts';
 import { videoQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { useSignInRedirect } from './signIn.ts';
 
-const number = new Intl.NumberFormat('uk');
-
 export function LikeButton({ video }: { video: Video }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const key = videoQuery(video.id).queryKey;
@@ -54,9 +54,9 @@ export function LikeButton({ video }: { video: Video }) {
           if (!toggle.isPending) toggle.mutate(!video.isLiked);
         }}
       >
-        {`Подобається · ${number.format(video.likeCount)}`}
+        {t.social.likes(video.likeCount)}
       </button>
-      <div role="alert">{failed && <p className="form-error">{errorMessage(failed)}</p>}</div>
+      <div role="alert">{failed && <p className="form-error">{errorMessage(failed)(t)}</p>}</div>
     </div>
   );
 }

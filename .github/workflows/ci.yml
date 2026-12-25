@@ -135,6 +135,8 @@ jobs:
         run: pnpm lint
       - name: Unused code and dependencies
         run: pnpm knip
+      - name: Texts in all languages
+        run: pnpm messages
       - name: Typecheck
         run: pnpm typecheck
       - name: Test

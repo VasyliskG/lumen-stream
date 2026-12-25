@@ -3,26 +3,28 @@ import { Link, useParams } from 'react-router';
 import { ApiError, type Video } from '../api/client.ts';
 import { meQuery, videoQuery } from '../api/queries.ts';
 import { catalogUrl } from '../catalog/filter.ts';
+import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { formatDate, formatViews } from '../ui/format.ts';
 import { AddToPlaylist } from '../playlists/AddToPlaylist.tsx';
 import { Comments } from '../social/Comments.tsx';
 import { LikeButton } from '../social/LikeButton.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
+import { pageTitle } from '../ui/title.ts';
 import { Player } from './Player.tsx';
 
 export function WatchPage() {
+  const t = useMessages();
   const { videoId = '' } = useParams();
   const { data: video, error, isPending } = useQuery(videoQuery(videoId));
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
     <main className="watch">
-      <title>{`${video?.title ?? 'Відео'} — lumen-stream`}</title>
-      {isPending && <p role="status">Завантажуємо відео…</p>}
+      <title>{pageTitle(video?.title ?? t.common.video)}</title>
+      {isPending && <p role="status">{t.common.loadingVideo}</p>}
       <div role="alert">
-        {error && !video && <p className="form-error">{errorMessage(error)}</p>}
+        {error && !video && <p className="form-error">{errorMessage(error)(t)}</p>}
       </div>
       {video && <Watch key={video.id} video={video} />}
     </main>
@@ -30,6 +32,7 @@ export function WatchPage() {
 }
 
 function Watch({ video }: { video: Video }) {
+  const t = useMessages();
   const { data: user } = useQuery(meQuery);
   const isOwner = user?.channelId === video.channel.id;
 
@@ -42,9 +45,7 @@ function Watch({ video }: { video: Video }) {
         startMs={video.resumeAtMs ?? 0}
       />
       <div className="watch-text">
-        {video.status !== 'published' && (
-          <p className="notice">Відео ще не опубліковане: його бачать лише автор і модератори.</p>
-        )}
+        {video.status !== 'published' && <p className="notice">{t.watch.notPublished}</p>}
         <h1>{video.title}</h1>
         <div className="watch-bar">
           <p className="watch-channel">
@@ -59,16 +60,16 @@ function Watch({ video }: { video: Video }) {
         <p className="watch-facts">
           {video.publishedAt && (
             <>
-              <span>{formatViews(video.viewCount)}</span>
-              <span>{formatDate(video.publishedAt)}</span>
+              <span>{t.common.views(video.viewCount)}</span>
+              <span>{t.format.date(video.publishedAt)}</span>
             </>
           )}
           <Link to={catalogUrl({ categoryId: video.category.id })}>{video.category.name}</Link>
-          {isOwner && <Link to={`/studio/videos/${video.id}`}>Редагувати</Link>}
+          {isOwner && <Link to={`/studio/videos/${video.id}`}>{t.watch.editVideo}</Link>}
         </p>
         {video.description && <p className="watch-description">{video.description}</p>}
         {video.tags.length > 0 && (
-          <ul className="tags" aria-label="Теги">
+          <ul className="tags" aria-label={t.common.tags}>
             {video.tags.map((tag) => (
               <li key={tag}>
                 <Link to={catalogUrl({ tag })}>{tag}</Link>

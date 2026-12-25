@@ -1,30 +1,28 @@
 import type { StudioVideo, VideoStatus } from '../api/client.ts';
+import { labelOf, type Messages } from '../i18n/messages.ts';
 
-export const statusLabels: Record<VideoStatus, string> = {
-  awaiting_upload: 'Файл не завантажено',
-  uploaded: 'У черзі на обробку',
-  processing: 'Обробляється',
-  failed: 'Не вдалося обробити',
-  moderation: 'На перевірці',
-  review: 'Перевіряє модератор',
-  published: 'Опубліковано',
-  rejected: 'Відхилено',
+// An object, so TypeScript notices a status that is missing here.
+const known: Record<VideoStatus, true> = {
+  awaiting_upload: true,
+  uploaded: true,
+  processing: true,
+  failed: true,
+  moderation: true,
+  review: true,
+  published: true,
+  rejected: true,
 };
+export const videoStatuses = Object.keys(known) as VideoStatus[];
 
 export function isVideoStatus(value: string | null): value is VideoStatus {
-  return value !== null && Object.hasOwn(statusLabels, value);
+  return value !== null && Object.hasOwn(known, value);
 }
 
-const failures: Record<string, string> = {
-  not_a_video: 'У файлі немає відео або він пошкоджений. Завантажте інший файл.',
-  too_long: 'Відео довше за 15 хвилин. Скоротіть його й завантажте ще раз.',
-  unsupported_resolution: 'Така роздільність не підтримується. Завантажте інший файл.',
-  processing_failed: 'Під час обробки стався збій. Завантажте файл ще раз.',
-};
-
 /** Tells the author what to do about a failed or rejected video. */
-export function explainReason({ status, reason }: StudioVideo): string | null {
-  if (status === 'failed') return failures[reason ?? ''] ?? failures.processing_failed ?? null;
+export function explainReason(t: Messages, { status, reason }: StudioVideo): string | null {
+  if (status === 'failed') {
+    return labelOf(t.studio.failures, reason ?? '') ?? t.studio.failures.processing_failed;
+  }
   if (status === 'rejected') return reason;
   return null;
 }

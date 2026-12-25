@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { QueueItem } from '../api/client.ts';
+import { messages as uk } from '../i18n/uk/index.ts';
 import { guest, mockServer, openPage, user } from '../test/app.tsx';
 import { describeFindings } from './findings.ts';
 
@@ -226,17 +227,19 @@ it('shows the statistics of both periods', async () => {
 it('describes findings in the language of the interface', () => {
   const base = { label: 'frame', analyzer: 'rules', category: 'x', confidence: 1, explanation: '' };
   expect(
-    describeFindings([
+    describeFindings(uk, [
       { ...base, label: 'title', explanation: 'contains the stop word "казино"' },
       { ...base, label: 'comment', explanation: '300 characters, the limit is 200' },
       { ...base, analyzer: 'dispatcher', category: 'unchecked', confidence: 0 },
       { ...base, analyzer: 'dispatcher', category: 'unchecked', confidence: 0 },
       { ...base, analyzer: 'model', category: 'nudity', confidence: 0.874 },
+      { ...base, analyzer: 'model', label: 'comment', category: 'toxicity', confidence: 0.91 },
     ]),
   ).toEqual([
     'Назва: заборонене слово «казино»',
     'Коментар: символів 300, дозволено 200',
     'Кадри: не перевірено автоматично',
     'Кадри: nudity, впевненість 87%',
+    'Коментар: токсичність, впевненість 91%',
   ]);
 });

@@ -3,8 +3,10 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, unwrap, type VideoInput } from '../api/client.ts';
 import { studioKey } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
+import { pageTitle } from '../ui/title.ts';
 import { onlyErrors } from '../ui/validate.ts';
 import { acceptedFiles, checkFile, uploads } from './uploads.ts';
 import { validateVideo } from './validation.ts';
@@ -23,6 +25,7 @@ function titleFrom(file: File): string {
 }
 
 export function NewVideoPage() {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const fields = useRef<HTMLDivElement>(null);
@@ -52,10 +55,10 @@ export function NewVideoPage() {
 
   return (
     <main className="page">
-      <title>Нове відео — lumen-stream</title>
-      <h1>Нове відео</h1>
+      <title>{pageTitle(t.studio.newVideo)}</title>
+      <h1>{t.studio.newVideo}</h1>
       <Form<NewVideo>
-        submitLabel="Завантажити"
+        submitLabel={t.studio.upload}
         read={(data) => ({
           ...readVideo(data),
           file,
@@ -65,22 +68,20 @@ export function NewVideoPage() {
           onlyErrors({
             file: checkFile(form.file),
             ...validateVideo(form),
-            rights: form.rights
-              ? undefined
-              : 'Підтвердьте права: без цього відео не можна завантажити',
+            rights: form.rights ? undefined : (t) => t.studio.rightsRequired,
           })
         }
         onSubmit={create}
-        actions={<Link to="/studio">Скасувати</Link>}
+        actions={<Link to="/studio">{t.common.cancel}</Link>}
       >
         {(errors) => (
           <>
             <Field
-              label="Файл"
+              label={t.studio.file}
               name="file"
               type="file"
               accept={acceptedFiles}
-              hint="MP4, MOV, WebM або MKV до 500 МБ і 15 хвилин. Файл можна перетягнути сюди."
+              hint={t.studio.fileDropHint}
               error={errors.file}
               onChange={({ target }) => choose(target.files?.[0] ?? null)}
             />
@@ -95,11 +96,11 @@ export function NewVideoPage() {
                   aria-invalid={errors.rights ? true : undefined}
                   aria-describedby={errors.rights ? 'rights-error' : undefined}
                 />
-                <span>Я маю права на це відео або воно має вільну ліцензію</span>
+                <span>{t.studio.rights}</span>
               </label>
               {errors.rights && (
                 <p id="rights-error" className="field-error">
-                  {errors.rights}
+                  {errors.rights(t)}
                 </p>
               )}
             </div>

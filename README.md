@@ -102,6 +102,22 @@ The API server reads its settings from environment variables:
 
 `make api` fills in the connection strings for the local Docker services.
 
+### Languages of the interface
+
+The web client speaks Ukrainian and English. It takes the language that the user chose in the header, then the first known language of the browser, otherwise Ukrainian. The texts of a language are a separate file, and only the needed one is downloaded.
+
+The texts are plain TypeScript objects in `frontend/src/i18n/uk` and `frontend/src/i18n/en`, one file for each part of the site. There is no library: a text with values is a function, so TypeScript checks the keys and the values, and `Intl` chooses the forms of words and formats dates and numbers.
+
+```ts
+subscribers: (n: number) =>
+  count(n, { one: 'підписник', few: 'підписники', many: 'підписників' }),
+noAccount: (link: Wrap) => <>Ще немає акаунта? {link('Створіть його')}</>,
+```
+
+To add a text, put it into both languages and use it in a component as `t.catalog.subscribers(5)`, where `t` comes from `useMessages()`. An error or a notice that stays on the screen is kept as a function, `(t) => t.common.offline`, so it changes together with the language.
+
+`pnpm messages` fails when a key is missing in one of the languages, is extra or is not used. `pnpm lint` fails when a component has a text outside the dictionaries. Both run in CI. Names of categories and the reasons that the server writes are not translated yet.
+
 ### Accounts
 
 Registration gives the `viewer` role. An administrator changes roles through the API; the first administrator is appointed from the command line:

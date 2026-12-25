@@ -1,11 +1,14 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { catalogQuery, categoriesQuery } from '../api/queries.ts';
-import { catalogUrl, isSort, readFilter, sortLabels, type CatalogFilter } from './filter.ts';
+import { useMessages } from '../i18n/context.ts';
+import { pageTitle, siteName } from '../ui/title.ts';
+import { catalogUrl, isSort, readFilter, sorts, type CatalogFilter } from './filter.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
 /** All published videos. The address keeps the search, the filters and the order. */
 export function CatalogPage() {
+  const t = useMessages();
   const [params] = useSearchParams();
   const filter = readFilter(params);
   const { data: categories = [] } = useQuery(categoriesQuery);
@@ -13,40 +16,36 @@ export function CatalogPage() {
   const list = useInfiniteQuery(catalogQuery(filter));
   const isFiltered = Boolean(filter.q || filter.tag || filter.categoryId);
 
-  const heading = filter.q ? `Пошук: ${filter.q}` : (category?.name ?? 'Відео');
+  const name = filter.q ? t.catalog.searchHeading(filter.q) : category?.name;
 
   return (
     <main className="page page-catalog">
-      <title>{heading === 'Відео' ? 'lumen-stream' : `${heading} — lumen-stream`}</title>
+      <title>{name ? pageTitle(name) : siteName}</title>
       <div className="page-head">
-        <h1>{heading}</h1>
+        <h1>{name ?? t.catalog.heading}</h1>
         <SortSelect filter={filter} />
       </div>
-      <nav className="categories" aria-label="Категорії">
-        <CategoryLink filter={filter} id={undefined} name="Усі" />
+      <nav className="categories" aria-label={t.catalog.categories}>
+        <CategoryLink filter={filter} id={undefined} name={t.catalog.allCategories} />
         {categories.map(({ id, name }) => (
           <CategoryLink key={id} filter={filter} id={id} name={name} />
         ))}
       </nav>
       {filter.tag && (
         <p className="catalog-tag">
-          Лише з тегом <strong>{filter.tag}</strong>.{' '}
-          <Link to={catalogUrl({ ...filter, tag: undefined })}>Прибрати тег</Link>
+          {t.catalog.onlyTag(<strong>{filter.tag}</strong>, (text) => (
+            <Link to={catalogUrl({ ...filter, tag: undefined })}>{text}</Link>
+          ))}
         </p>
       )}
       <VideoGrid
         list={list}
         empty={
-          isFiltered ? (
-            <p className="lead">
-              Нічого не знайдено. Спробуйте інші слова або <Link to="/">перегляньте всі відео</Link>
-              .
-            </p>
-          ) : (
-            <p className="lead">
-              Тут поки немає відео. <Link to="/studio">Додайте перше</Link>.
-            </p>
-          )
+          <p className="lead">
+            {isFiltered
+              ? t.catalog.nothingFound((text) => <Link to="/">{text}</Link>)
+              : t.catalog.empty((text) => <Link to="/studio">{text}</Link>)}
+          </p>
         }
       />
     </main>
@@ -66,12 +65,13 @@ function CategoryLink(props: { filter: CatalogFilter; id: number | undefined; na
 }
 
 function SortSelect({ filter }: { filter: CatalogFilter }) {
+  const t = useMessages();
   const navigate = useNavigate();
-  const options = Object.entries(sortLabels).filter(([sort]) => filter.q || sort !== 'relevance');
+  const options = sorts.filter((sort) => filter.q || sort !== 'relevance');
 
   return (
     <div className="filter">
-      <label htmlFor="sort">Порядок</label>
+      <label htmlFor="sort">{t.catalog.order}</label>
       <select
         id="sort"
         value={filter.sort}
@@ -80,9 +80,9 @@ function SortSelect({ filter }: { filter: CatalogFilter }) {
           void navigate(catalogUrl({ ...filter, sort: target.value }), { replace: true });
         }}
       >
-        {options.map(([sort, label]) => (
+        {options.map((sort) => (
           <option key={sort} value={sort}>
-            {label}
+            {t.catalog.sorts[sort]}
           </option>
         ))}
       </select>

@@ -1,4 +1,4 @@
-import { formatDuration } from './format.ts';
+import { useMessages } from '../i18n/context.ts';
 
 const reuseTime = 30 * 60 * 1000; // the links are valid for an hour
 const known = new Map<string, { url: string; since: number }>();
@@ -18,11 +18,12 @@ function stableUrl(url: string): string {
 type Pictured = { thumbnailUrl: string | null; durationMs: number | null };
 
 export function Thumbnail({ video }: { video: Pictured }) {
+  const t = useMessages();
   return (
     <div className="thumbnail">
       {video.thumbnailUrl && <img src={stableUrl(video.thumbnailUrl)} alt="" loading="lazy" />}
       {video.durationMs !== null && (
-        <span className="thumbnail-duration">{formatDuration(video.durationMs)}</span>
+        <span className="thumbnail-duration">{t.format.duration(video.durationMs)}</span>
       )}
     </div>
   );

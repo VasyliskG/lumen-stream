@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { VideoCard } from '../api/client.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { formatDate, formatViews } from '../ui/format.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 
 type VideoList = UseInfiniteQueryResult<InfiniteData<{ items: VideoCard[] }>>;
@@ -17,13 +17,14 @@ type VideoGridProps = {
 };
 
 export function VideoGrid({ list, empty, hideChannel }: VideoGridProps) {
+  const t = useMessages();
   const videos = list.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
     <>
-      {list.isPending && <p role="status">Завантажуємо відео…</p>}
+      {list.isPending && <p role="status">{t.common.loadingVideos}</p>}
       <div role="alert">
-        {list.error && <p className="form-error">{errorMessage(list.error)}</p>}
+        {list.error && <p className="form-error">{errorMessage(list.error)(t)}</p>}
       </div>
       {list.data && videos.length === 0 && empty}
       <ul className="cards" aria-busy={list.isPlaceholderData}>
@@ -39,8 +40,8 @@ export function VideoGrid({ list, empty, hideChannel }: VideoGridProps) {
               </p>
             )}
             <p className="card-facts">
-              <span>{formatViews(video.viewCount)}</span>
-              <span>{formatDate(video.publishedAt)}</span>
+              <span>{t.common.views(video.viewCount)}</span>
+              <span>{t.format.date(video.publishedAt)}</span>
             </p>
           </li>
         ))}
@@ -52,7 +53,7 @@ export function VideoGrid({ list, empty, hideChannel }: VideoGridProps) {
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
         >
-          Показати ще
+          {t.common.showMore}
         </button>
       )}
     </>

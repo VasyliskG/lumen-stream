@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import type { Rule, RuleInput } from '../api/client.ts';
+import { useMessages } from '../i18n/context.ts';
 import { Field, SelectField } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
-import { actionLabels, hasLatin, ruleKinds, validateRule, type RuleKind } from './rules.ts';
+import { actions as ruleActions, hasLatin, ranges, validateRule, type RuleKind } from './rules.ts';
 
 type RuleFormProps = {
   kind: RuleKind;
@@ -22,8 +23,9 @@ export function RuleForm({
   onSubmit,
   actions,
 }: RuleFormProps) {
+  const t = useMessages();
   const [value, setValue] = useState(rule?.value ?? '');
-  const { valueLabel, range } = ruleKinds[kind];
+  const range = ranges[kind];
 
   return (
     <Form<RuleInput>
@@ -42,11 +44,11 @@ export function RuleForm({
         <>
           <div>
             <Field
-              label={valueLabel}
+              label={t.moderation.kinds[kind].value}
               name="value"
               autoComplete="off"
               inputMode={range ? 'numeric' : undefined}
-              hint={range && `Ціле число від ${range.min} до ${range.max}`}
+              hint={range && t.moderation.rangeHint(range.min, range.max)}
               value={value}
               onChange={({ target }) => setValue(target.value)}
               // The moderator has just asked for this form.
@@ -57,20 +59,19 @@ export function RuleForm({
             <div role="status">
               {!range && hasLatin(value) && (
                 <p className="notice latin-warning">
-                  Слово латиницею може збігтися зі схожим українським: «cop» і «сор» для перевірки
-                  однакові. Краще оберіть дію «{actionLabels.review}».
+                  {t.moderation.latinWarning(t.moderation.actions.review)}
                 </p>
               )}
             </div>
           </div>
           <SelectField
-            label="Що робити з контентом"
+            label={t.moderation.action}
             name="action"
             defaultValue={rule?.action ?? 'review'}
           >
-            {Object.entries(actionLabels).map(([action, label]) => (
+            {ruleActions.map((action) => (
               <option key={action} value={action}>
-                {label}
+                {t.moderation.actions[action]}
               </option>
             ))}
           </SelectField>

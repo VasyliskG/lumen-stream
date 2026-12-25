@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Playlist, type PlaylistInput } from '../api/client.ts';
 import { playlistQuery, playlistsKey, playlistsQuery } from '../api/queries.ts';
+import { useMessages, useText } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { PlaylistForm } from './PlaylistForm.tsx';
@@ -9,6 +11,7 @@ import { playlistFacts } from './playlistInput.ts';
 
 /** Opens the list of own playlists with marks for this video. */
 export function AddToPlaylist({ videoId }: { videoId: string }) {
+  const t = useMessages();
   const { user, goToSignIn } = useSignInRedirect();
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
@@ -25,7 +28,7 @@ export function AddToPlaylist({ videoId }: { videoId: string }) {
           dialog.current?.showModal();
         }}
       >
-        Додати до плейлиста
+        {t.playlists.add}
       </button>
       <dialog
         ref={dialog}
@@ -33,10 +36,10 @@ export function AddToPlaylist({ videoId }: { videoId: string }) {
         aria-labelledby={titleId}
         onClose={() => setOpen(false)}
       >
-        <h2 id={titleId}>Додати до плейлиста</h2>
+        <h2 id={titleId}>{t.playlists.add}</h2>
         {open && <Choice videoId={videoId} />}
         <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-          Закрити
+          {t.playlists.close}
         </button>
       </dialog>
     </div>
@@ -44,21 +47,20 @@ export function AddToPlaylist({ videoId }: { videoId: string }) {
 }
 
 function Choice({ videoId }: { videoId: string }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { data: playlists, error, isPending } = useQuery(playlistsQuery(videoId));
   const [formKey, setFormKey] = useState(0);
-  const [notAdded, setNotAdded] = useState<string>();
+  const [notAdded, setNotAdded] = useText();
 
   async function create(body: PlaylistInput) {
-    setNotAdded(undefined);
+    setNotAdded();
     const { id: playlistId } = await unwrap(api.POST('/playlists', { body }));
     try {
       await putVideo(playlistId, videoId, true);
     } catch {
       // The playlist exists already, so another try of the form would make a copy.
-      setNotAdded(
-        `Плейлист «${body.title}» створено, але відео не додано. Позначте його у списку.`,
-      );
+      setNotAdded((t) => t.playlists.notAdded(body.title));
     }
     setFormKey((n) => n + 1);
     await queryClient.invalidateQueries({ queryKey: playlistsKey });
@@ -66,9 +68,9 @@ function Choice({ videoId }: { videoId: string }) {
 
   return (
     <>
-      {isPending && <p role="status">Завантажуємо плейлисти…</p>}
+      {isPending && <p role="status">{t.playlists.loadingAll}</p>}
       <div role="alert">
-        {error && <p className="form-error">{errorMessage(error)}</p>}
+        {error && <p className="form-error">{errorMessage(error)(t)}</p>}
         {notAdded && <p className="form-error">{notAdded}</p>}
       </div>
       {playlists && playlists.length > 0 && (
@@ -78,12 +80,13 @@ function Choice({ videoId }: { videoId: string }) {
           ))}
         </ul>
       )}
-      <PlaylistForm key={formKey} submitLabel="Створити й додати" onSave={create} />
+      <PlaylistForm key={formKey} submitLabel={t.playlists.createAndAdd} onSave={create} />
     </>
   );
 }
 
 function PlaylistMark({ playlist, videoId }: { playlist: Playlist; videoId: string }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { recover401 } = useSignInRedirect();
   const { queryKey } = playlistsQuery(videoId);
@@ -114,10 +117,12 @@ function PlaylistMark({ playlist, videoId }: { playlist: Playlist; videoId: stri
         />
         <span className="playlist-name">
           {playlist.title}
-          <span className="playlist-facts">{playlistFacts(playlist)}</span>
+          <span className="playlist-facts">{playlistFacts(t, playlist)}</span>
         </span>
       </label>
-      <div role="alert">{mark.error && <p className="form-error">{markError(mark.error)}</p>}</div>
+      <div role="alert">
+        {mark.error && <p className="form-error">{markError(mark.error)(t)}</p>}
+      </div>
     </li>
   );
 }
@@ -131,9 +136,9 @@ function putVideo(playlistId: string, videoId: string, contains: boolean) {
   );
 }
 
-function markError(error: unknown): string {
+function markError(error: unknown): Text {
   if (error instanceof ApiError && error.status === 409) {
-    return 'У цьому плейлисті вже 500 відео, більше додати не можна.';
+    return (t) => t.playlists.full;
   }
   return errorMessage(error);
 }

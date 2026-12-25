@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, unwrap, type Credentials } from '../api/client.ts';
 import { startSession } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import type { FormFailure } from '../ui/Form.tsx';
@@ -10,6 +12,7 @@ import { nextPath } from './guards.ts';
 import { validateCredentials } from './validation.ts';
 
 export function LoginPage() {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { search } = useLocation();
@@ -27,31 +30,29 @@ export function LoginPage() {
 
   return (
     <AuthForm<Credentials>
-      title="Вхід"
-      submitLabel="Увійти"
+      title={t.auth.signInTitle}
+      submitLabel={t.common.signIn}
       read={(data) => ({
         email: String(data.get('email')).trim(),
         password: String(data.get('password')),
       })}
       validate={validateCredentials}
       onSubmit={login}
-      footer={
-        <>
-          Ще немає акаунта? <Link to={`/register${search}`}>Створіть його</Link>
-        </>
-      }
+      footer={t.auth.noAccount((text) => (
+        <Link to={`/register${search}`}>{text}</Link>
+      ))}
     >
       {(errors) => (
         <>
           <Field
-            label="Електронна пошта"
+            label={t.auth.email}
             name="email"
             type="email"
             autoComplete="username"
             error={errors.email}
           />
           <Field
-            label="Пароль"
+            label={t.auth.password}
             name="password"
             type="password"
             autoComplete="current-password"
@@ -63,10 +64,10 @@ export function LoginPage() {
   );
 }
 
-function loginError(error: unknown): string {
+function loginError(error: unknown): Text {
   if (error instanceof ApiError) {
-    if (error.status === 401) return 'Неправильна пошта або пароль.';
-    if (error.status === 403) return 'Цей акаунт заблоковано адміністратором.';
+    if (error.status === 401) return (t) => t.auth.wrongCredentials;
+    if (error.status === 403) return (t) => t.auth.blocked;
   }
   return errorMessage(error);
 }

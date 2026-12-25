@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { api, unwrap, type Threshold } from '../api/client.ts';
 import { thresholdsQuery } from '../api/queries.ts';
+import { useMessages, useText } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
@@ -22,25 +24,19 @@ import {
 } from './thresholdInput.ts';
 
 export function Thresholds() {
+  const t = useMessages();
   const { data, error, isPending } = useQuery(thresholdsQuery);
   // Another number starts the form again with the saved values.
   const [version, setVersion] = useState(0);
 
   return (
     <section className="settings-section" aria-labelledby="thresholds-title">
-      <h2 id="thresholds-title">Пороги для категорій</h2>
-      <p>
-        Автоматичні аналізатори називають категорію порушення й упевненість у ній. Пороги
-        визначають, з якої впевненості контент іде модератору, а з якої відхиляється. На правила для
-        текстів вони не впливають.
-      </p>
-      <p>
-        Категорія, якої тут немає, має типові значення: на перевірку від 50&nbsp;%, відхилити від
-        90&nbsp;%.
-      </p>
-      {isPending && <p role="status">Завантажуємо пороги…</p>}
+      <h2 id="thresholds-title">{t.moderation.thresholdsTitle}</h2>
+      <p>{t.moderation.thresholdsLead}</p>
+      <p>{t.moderation.thresholdsDefault}</p>
+      {isPending && <p role="status">{t.moderation.loadingThresholds}</p>}
       <div role="alert">
-        {error && <p className="form-error">{errorMessage(error, noService)}</p>}
+        {error && <p className="form-error">{errorMessage(error, noService)(t)}</p>}
       </div>
       {data && (
         <ThresholdsForm key={version} initial={data} onReload={() => setVersion((n) => n + 1)} />
@@ -50,6 +46,7 @@ export function Thresholds() {
 }
 
 function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload: () => void }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { recover401 } = useSignInRedirect();
   // What the server had when the moderator last saw it. The query may load newer
@@ -59,26 +56,22 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
     initial.map((threshold, key) => ({ key, threshold })),
   );
   const nextKey = useRef(initial.length);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useText();
   const add = useRef<HTMLButtonElement>(null);
 
   async function save(typed: Typed): Promise<FormFailure<Typed> | undefined> {
-    setMessage('');
+    setMessage();
     try {
       const current = await queryClient.fetchQuery({ ...thresholdsQuery, staleTime: 0 });
       if (!sameThresholds(current, seen)) {
         setSeen(current);
         return {
-          message: (
-            <>
-              Поки ви редагували, пороги змінили. Зараз збережено: {describeThresholds(current)}.
-              Збережіть ще раз, щоб замінити їх своїми, або{' '}
+          message: (t) =>
+            t.moderation.thresholdsChanged(describeThresholds(t, current), (text) => (
               <button type="button" className="link-button" onClick={onReload}>
-                покажіть збережені
+                {text}
               </button>
-              .
-            </>
-          ),
+            )),
         };
       }
       const saved = await unwrap(
@@ -87,7 +80,7 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
       await queryClient.cancelQueries(thresholdsQuery);
       queryClient.setQueryData(thresholdsQuery.queryKey, saved);
       setSeen(saved);
-      setMessage('Пороги збережено.');
+      setMessage((t) => t.moderation.thresholdsSaved);
     } catch (error) {
       return recover401(error) ? undefined : thresholdsFailure(error, rows);
     }
@@ -97,7 +90,7 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
   return (
     <>
       <Form<Typed>
-        submitLabel="Зберегти пороги"
+        submitLabel={t.moderation.saveThresholds}
         read={readThresholds}
         validate={(typed) => validateThresholds(rows, typed)}
         onSubmit={save}
@@ -108,25 +101,23 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
               type="button"
               className="link-button"
               onClick={() => {
-                setMessage('');
+                setMessage();
                 setRows([...rows, { key: nextKey.current++ }]);
               }}
             >
-              Додати категорію
+              {t.moderation.addCategory}
             </button>
           )
         }
       >
         {(errors) => (
           <>
-            {rows.length === 0 && (
-              <p className="playlist-facts">Для всіх категорій діють типові значення.</p>
-            )}
+            {rows.length === 0 && <p className="playlist-facts">{t.moderation.onlyDefaults}</p>}
             <ul className="thresholds">
               {rows.map((row) => (
                 <li key={row.key} className="threshold">
                   <Field
-                    label="Категорія"
+                    label={t.moderation.category}
                     name={fieldName(row, 'category')}
                     autoComplete="off"
                     defaultValue={row.threshold?.category}
@@ -135,13 +126,13 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
                     error={errors[fieldName(row, 'category')]}
                   />
                   <Percent
-                    label="На перевірку від"
+                    label={t.moderation.reviewFrom}
                     name={fieldName(row, 'reviewAt')}
                     share={row.threshold?.reviewAt ?? 0.5}
                     error={errors[fieldName(row, 'reviewAt')]}
                   />
                   <Percent
-                    label="Відхиляти від"
+                    label={t.moderation.rejectFrom}
                     name={fieldName(row, 'rejectAt')}
                     share={row.threshold?.rejectAt ?? 0.9}
                     error={errors[fieldName(row, 'rejectAt')]}
@@ -150,12 +141,12 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
                     type="button"
                     className="link-button danger"
                     onClick={() => {
-                      setMessage('Категорію прибрано. Збережіть пороги, щоб зміна подіяла.');
+                      setMessage((t) => t.moderation.categoryRemoved);
                       setRows(rows.filter(({ key }) => key !== row.key));
                       add.current?.focus();
                     }}
                   >
-                    Прибрати категорію
+                    {t.moderation.removeCategory}
                   </button>
                 </li>
               ))}
@@ -170,7 +161,7 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
   );
 }
 
-type PercentProps = { label: string; name: string; share: number; error?: string };
+type PercentProps = { label: string; name: string; share: number; error?: Text };
 
 function Percent({ share, ...field }: PercentProps) {
   return (

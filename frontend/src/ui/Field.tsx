@@ -6,12 +6,14 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { useMessages } from '../i18n/context.ts';
+import type { Text } from '../i18n/messages.ts';
 
 type Labels = {
   label: string;
   name: string;
   hint?: string;
-  error?: string;
+  error?: Text;
 };
 
 type ControlProps = {
@@ -25,6 +27,7 @@ function FieldFrame(
   props: Omit<Labels, 'name'> & { children: (control: ControlProps) => ReactNode },
 ) {
   const { label, hint, error, children } = props;
+  const t = useMessages();
   const id = useId();
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
 
@@ -40,7 +43,7 @@ function FieldFrame(
       </div>
       {error && (
         <p id={`${id}-error`} className="field-error">
-          {error}
+          {error(t)}
         </p>
       )}
       {hint && !error && (
@@ -60,6 +63,7 @@ export function Field({
   ...input
 }: Labels & InputHTMLAttributes<HTMLInputElement>) {
   const [revealed, setRevealed] = useState(false);
+  const t = useMessages();
   const isPassword = type === 'password';
 
   return (
@@ -71,10 +75,10 @@ export function Field({
             <button
               type="button"
               className="field-reveal"
-              aria-label={revealed ? 'Сховати пароль' : 'Показати пароль'}
+              aria-label={revealed ? t.common.hidePassword : t.common.showPassword}
               onClick={() => setRevealed(!revealed)}
             >
-              {revealed ? 'Сховати' : 'Показати'}
+              {revealed ? t.common.hide : t.common.show}
             </button>
           )}
         </>

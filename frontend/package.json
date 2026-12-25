@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "lint": "eslint .",
     "knip": "knip",
+    "messages": "node scripts/check-messages.js",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "types": "openapi-typescript ../api/platform.yaml -o src/api/platform.ts && prettier --write src/api/platform.ts",

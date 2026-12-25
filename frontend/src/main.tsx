@@ -6,6 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { newQueryClient } from './api/queries.ts';
+import { LanguageProvider } from './i18n/LanguageProvider.tsx';
+import { loadLanguage, preferredLanguage } from './i18n/languages.ts';
 import { createRoutes } from './routes.tsx';
 
 const root = document.getElementById('root');
@@ -14,12 +16,16 @@ if (!root) {
 }
 
 const queryClient = newQueryClient();
+// The router starts to load the data of the page while the texts are on the way.
 const router = createBrowserRouter(createRoutes(queryClient));
+const language = await loadLanguage(preferredLanguage());
 
 createRoot(root).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>
+    <LanguageProvider initial={language}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </LanguageProvider>
   </StrictMode>,
 );

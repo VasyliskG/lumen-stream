@@ -2,15 +2,17 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { StudioVideo } from '../api/client.ts';
 import { studioVideosQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { formatDate } from '../ui/format.ts';
-import { isVideoStatus, statusLabels } from './status.ts';
+import { pageTitle } from '../ui/title.ts';
+import { isVideoStatus, videoStatuses } from './status.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
 import { VideoStatus } from './VideoStatus.tsx';
 
 /** All videos of the author. */
 export function StudioPage() {
+  const t = useMessages();
   const [params, setParams] = useSearchParams();
   const wanted = params.get('status');
   const status = isVideoStatus(wanted) ? wanted : undefined;
@@ -20,20 +22,20 @@ export function StudioPage() {
 
   return (
     <main className="page page-wide">
-      <title>Мої відео — lumen-stream</title>
+      <title>{pageTitle(t.studio.myVideos)}</title>
       <div className="page-head">
-        <h1>Мої відео</h1>
+        <h1>{t.studio.myVideos}</h1>
         <div className="page-actions">
-          <Link to="/studio/channel">Канал</Link>
+          <Link to="/studio/channel">{t.studio.channel}</Link>
           <Link to="/studio/new" className="button">
-            Додати відео
+            {t.studio.addVideo}
           </Link>
         </div>
       </div>
 
       {(status || videos.length > 0) && (
         <div className="filter">
-          <label htmlFor="status">Стан</label>
+          <label htmlFor="status">{t.studio.status}</label>
           <select
             id="status"
             value={status ?? ''}
@@ -41,24 +43,20 @@ export function StudioPage() {
               setParams(target.value ? { status: target.value } : {}, { replace: true })
             }
           >
-            <option value="">Усі</option>
-            {Object.entries(statusLabels).map(([value, label]) => (
+            <option value="">{t.studio.allStatuses}</option>
+            {videoStatuses.map((value) => (
               <option key={value} value={value}>
-                {label}
+                {t.studio.statuses[value]}
               </option>
             ))}
           </select>
         </div>
       )}
 
-      {isPending && <p role="status">Завантажуємо список…</p>}
-      <div role="alert">{error && <p className="form-error">{errorMessage(error)}</p>}</div>
+      {isPending && <p role="status">{t.studio.loadingList}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       {data && videos.length === 0 && (
-        <p className="lead">
-          {status
-            ? 'Відео в такому стані немає.'
-            : 'Тут з’являться ваші відео. Додайте перше: MP4, MOV, WebM або MKV до 500 МБ і 15 хвилин.'}
-        </p>
+        <p className="lead">{status ? t.studio.noneWithStatus : t.studio.empty}</p>
       )}
       <ul className="videos">
         {videos.map((video) => (
@@ -72,7 +70,7 @@ export function StudioPage() {
           disabled={isFetchingNextPage}
           onClick={() => void fetchNextPage()}
         >
-          Показати ще
+          {t.common.showMore}
         </button>
       )}
     </main>
@@ -80,6 +78,7 @@ export function StudioPage() {
 }
 
 function VideoRow({ video }: { video: StudioVideo }) {
+  const t = useMessages();
   return (
     <li className="video">
       <Thumbnail video={video} />
@@ -89,7 +88,7 @@ function VideoRow({ video }: { video: StudioVideo }) {
         </h2>
         <VideoStatus video={video} />
         <UploadProgress videoId={video.id} />
-        <p className="video-date">Створено {formatDate(video.createdAt)}</p>
+        <p className="video-date">{t.studio.created(t.format.date(video.createdAt))}</p>
       </div>
     </li>
   );

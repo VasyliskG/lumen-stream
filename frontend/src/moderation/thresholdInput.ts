@@ -1,4 +1,5 @@
 import { ApiError, type Threshold } from '../api/client.ts';
+import type { Messages, Text } from '../i18n/messages.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import type { FieldErrors, FormFailure } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
@@ -34,16 +35,16 @@ export function toThresholds(rows: Row[], typed: Typed): Threshold[] {
 }
 
 export function validateThresholds(rows: Row[], typed: Typed): FieldErrors<Typed> {
-  const errors: Record<string, string | undefined> = {};
+  const errors: Record<string, Text | undefined> = {};
   const seen = new Set<string>();
   for (const row of rows) {
     const category = typed[fieldName(row, 'category')] ?? '';
     errors[fieldName(row, 'category')] = !category
-      ? 'Вкажіть категорію'
+      ? (t) => t.moderation.categoryRequired
       : characters(category) > maxCategoryLength
-        ? `Не довше за ${maxCategoryLength} символів`
+        ? (t) => t.moderation.categoryLong(maxCategoryLength)
         : seen.has(category)
-          ? 'Ця категорія вже є'
+          ? (t) => t.moderation.categoryRepeated
           : undefined;
     seen.add(category);
 
@@ -52,24 +53,25 @@ export function validateThresholds(rows: Row[], typed: Typed): FieldErrors<Typed
     const isReversed =
       Number(typed[fieldName(row, 'reviewAt')]) > Number(typed[fieldName(row, 'rejectAt')]);
     errors[fieldName(row, 'reviewAt')] =
-      review ?? (!reject && isReversed ? 'Не більше за «Відхиляти від»' : undefined);
+      review ?? (!reject && isReversed ? (t) => t.moderation.reviewAboveReject : undefined);
     errors[fieldName(row, 'rejectAt')] = reject;
   }
   return onlyErrors(errors) as FieldErrors<Typed>;
 }
 
-function percentError(text: string | undefined): string | undefined {
+function percentError(text: string | undefined): Text | undefined {
   const n = Number(text);
-  return !text || !(n >= 0 && n <= 100) ? 'Число від 0 до 100' : undefined;
+  return !text || !(n >= 0 && n <= 100) ? (t) => t.moderation.percentWrong : undefined;
 }
 
 export function thresholdsFailure(error: unknown, rows: Row[]): FormFailure<Typed> {
   if (error instanceof ApiError && error.status === 400) {
+    const refused: Text = (t) => t.moderation.thresholdRefused;
     // The service names the fields by the position in the list: "0.category".
     const fields = Object.keys(error.fields).flatMap((field) => {
       const [position, part] = field.split('.');
       const row = rows[Number(position)];
-      return row && part ? [[`${row.key}.${part}`, 'Це значення не підходить']] : [];
+      return row && part ? [[`${row.key}.${part}`, refused]] : [];
     });
     if (fields.length > 0) return { fields: Object.fromEntries(fields) as FieldErrors<Typed> };
   }
@@ -88,12 +90,11 @@ export const sameThresholds = (a: Threshold[], b: Threshold[]) =>
   });
 
 /** "nudity: 40 % / 80 %; spam: 50\u00a0% / 90 %". */
-export function describeThresholds(thresholds: Threshold[]): string {
-  if (thresholds.length === 0) return 'жодного порога';
+export function describeThresholds(t: Messages, thresholds: Threshold[]): string {
+  if (thresholds.length === 0) return t.moderation.noThresholds;
   return thresholds
-    .map(
-      ({ category, reviewAt, rejectAt }) =>
-        `${categoryLabel(category)}: ${toPercent(reviewAt)}\u00a0% / ${toPercent(rejectAt)}\u00a0%`,
+    .map(({ category, reviewAt, rejectAt }) =>
+      t.moderation.threshold(categoryLabel(t, category), toPercent(reviewAt), toPercent(rejectAt)),
     )
     .join('; ');
 }

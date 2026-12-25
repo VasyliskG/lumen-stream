@@ -1,8 +1,8 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Video } from '../api/client.ts';
+import { count } from '../i18n/uk/format.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
-import { count } from '../ui/format.ts';
 
 type Listener = (event: string, data: Record<string, unknown>) => void;
 
@@ -111,6 +111,18 @@ it('lets the viewer choose the quality', async () => {
   expect(await screen.findByRole('option', { name: 'Автоматично (720p)' })).toBeInTheDocument();
   await actions.selectOptions(select, '360p');
   expect(FakeHls.last.nextLevel).toBe(0);
+});
+
+it('goes on playing when the language changes', async () => {
+  const { actions } = await open();
+  const player = FakeHls.last;
+  const element = screen.getByLabelText(video.title, { selector: 'video' });
+  await actions.click(screen.getByRole('button', { name: 'English' }));
+  expect(await screen.findByText('1,234 views')).toBeInTheDocument();
+  expect(screen.getByLabelText(video.title, { selector: 'video' })).toBe(element);
+  expect(FakeHls.last).toBe(player);
+  expect(player.destroyed).toBe(false);
+  expect(player.sources).toHaveLength(1);
 });
 
 it('loads the playlist again when the links have expired', async () => {

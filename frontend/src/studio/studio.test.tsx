@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StudioVideo } from '../api/client.ts';
-import { formatDuration } from '../ui/format.ts';
+import { format } from '../i18n/uk/format.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
 import { uploads } from './uploads.ts';
 import { parseTags } from './validation.ts';
@@ -309,7 +309,7 @@ it('filters the list by status', async () => {
 });
 
 it('formats and parses', () => {
-  expect(formatDuration(65_400)).toBe('1:05');
-  expect(formatDuration(3_601_000)).toBe('1:00:01');
+  expect(format.duration(65_400)).toBe('1:05');
+  expect(format.duration(3_601_000)).toBe('1:00:01');
   expect(parseTags(' Go, веб ,go,, ')).toEqual(['go', 'веб']);
 });

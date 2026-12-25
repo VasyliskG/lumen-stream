@@ -76,7 +76,7 @@ test: ## Run all tests; with make services running, integration tests run too
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
 	cd moderation && go vet ./...
-	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check && pnpm knip
+	cd frontend && pnpm lint && pnpm typecheck && pnpm format:check && pnpm knip && pnpm messages
 
 audit: ## Look for secrets and vulnerable dependencies (needs make tools)
 	.tools/gitleaks git --redact --no-banner

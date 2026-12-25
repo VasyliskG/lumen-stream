@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Playlist, PlaylistInput } from '../api/client.ts';
+import { useMessages } from '../i18n/context.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form } from '../ui/Form.tsx';
@@ -15,6 +16,7 @@ type PlaylistFormProps = {
 };
 
 export function PlaylistForm({ submitLabel, playlist, onSave, actions }: PlaylistFormProps) {
+  const t = useMessages();
   const { recover401 } = useSignInRedirect();
 
   return (
@@ -35,7 +37,7 @@ export function PlaylistForm({ submitLabel, playlist, onSave, actions }: Playlis
       {(errors) => (
         <>
           <Field
-            label="Назва плейлиста"
+            label={t.playlists.title}
             name="title"
             autoComplete="off"
             defaultValue={playlist?.title}
@@ -43,7 +45,7 @@ export function PlaylistForm({ submitLabel, playlist, onSave, actions }: Playlis
           />
           <label className="check">
             <input type="checkbox" name="isPublic" defaultChecked={playlist?.isPublic} />
-            <span>Публічний: його відкриє кожен, хто має посилання</span>
+            <span>{t.playlists.isPublic}</span>
           </label>
         </>
       )}

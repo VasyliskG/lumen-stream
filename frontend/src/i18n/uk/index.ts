@@ -1,0 +1,23 @@
+import { auth } from './auth.tsx';
+import { catalog } from './catalog.tsx';
+import { common } from './common.tsx';
+import { format } from './format.ts';
+import { history } from './history.ts';
+import { moderation } from './moderation.tsx';
+import { playlists } from './playlists.ts';
+import { social } from './social.ts';
+import { studio } from './studio.ts';
+import { watch } from './watch.ts';
+
+export const messages = {
+  format,
+  common,
+  auth,
+  catalog,
+  watch,
+  social,
+  playlists,
+  history,
+  studio,
+  moderation,
+};

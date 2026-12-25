@@ -2,9 +2,9 @@ import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-q
 import { useState } from 'react';
 import { api, ApiError, unwrap, type Comment, type CommentInput } from '../api/client.ts';
 import { commentsQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
-import { formatDate } from '../ui/format.ts';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { useSignInRedirect } from './signIn.ts';
@@ -12,6 +12,7 @@ import { useSignInRedirect } from './signIn.ts';
 const maxCommentLength = 2000;
 
 export function Comments({ videoId }: { videoId: string }) {
+  const t = useMessages();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const queryClient = useQueryClient();
   const list = useInfiniteQuery(commentsQuery(videoId));
@@ -57,32 +58,32 @@ export function Comments({ videoId }: { videoId: string }) {
 
   return (
     <section className="comments" aria-labelledby="comments-heading">
-      <h2 id="comments-heading">Коментарі</h2>
+      <h2 id="comments-heading">{t.social.comments}</h2>
       {user ? (
         <Form<CommentInput>
           key={formKey}
-          submitLabel="Коментувати"
+          submitLabel={t.social.send}
           read={readComment}
           validate={validateComment}
           onSubmit={add}
         >
           {(errors) => (
-            <TextAreaField label="Ваш коментар" name="body" rows={3} error={errors.body} />
+            <TextAreaField label={t.social.yourComment} name="body" rows={3} error={errors.body} />
           )}
         </Form>
       ) : (
         <p>
           <button type="button" className="button" onClick={goToSignIn}>
-            Написати коментар
+            {t.social.writeComment}
           </button>
         </p>
       )}
 
-      {list.isPending && <p role="status">Завантажуємо коментарі…</p>}
+      {list.isPending && <p role="status">{t.social.loadingComments}</p>}
       <div role="alert">
-        {list.error && <p className="form-error">{errorMessage(list.error)}</p>}
+        {list.error && <p className="form-error">{errorMessage(list.error)(t)}</p>}
       </div>
-      {list.data && comments.length === 0 && <p className="comment-empty">Коментарів ще немає.</p>}
+      {list.data && comments.length === 0 && <p className="comment-empty">{t.social.noComments}</p>}
 
       <ul className="comment-list">
         {comments.map((comment) => (
@@ -102,7 +103,7 @@ export function Comments({ videoId }: { videoId: string }) {
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
         >
-          Показати ще
+          {t.common.showMore}
         </button>
       )}
     </section>
@@ -118,6 +119,7 @@ function CommentItem({
   comment: Comment;
   isOwn: boolean;
 }) {
+  const t = useMessages();
   const queryClient = useQueryClient();
   const { recover401 } = useSignInRedirect();
   const [editing, setEditing] = useState(false);
@@ -177,29 +179,29 @@ function CommentItem({
     <li className="comment">
       <div className="comment-head">
         <span className="comment-author">{comment.author.displayName}</span>
-        <span className="comment-date">{formatDate(comment.createdAt)}</span>
+        <span className="comment-date">{t.format.date(comment.createdAt)}</span>
         {comment.status !== 'published' && (
           <span className={`status status-${comment.status}`}>
-            {comment.status === 'rejected' ? 'Відхилено' : 'На перевірці'}
+            {comment.status === 'rejected' ? t.social.rejected : t.social.inReview}
           </span>
         )}
       </div>
 
       {editing ? (
         <Form<CommentInput>
-          submitLabel="Зберегти"
+          submitLabel={t.common.save}
           read={readComment}
           validate={validateComment}
           onSubmit={save}
           actions={
             <button type="button" className="link-button" onClick={() => setEditing(false)}>
-              Скасувати
+              {t.common.cancel}
             </button>
           }
         >
           {(errors) => (
             <TextAreaField
-              label="Редагувати коментар"
+              label={t.social.editComment}
               name="body"
               rows={3}
               defaultValue={comment.body}
@@ -213,7 +215,7 @@ function CommentItem({
           {isOwn && (
             <div className="comment-actions">
               <button type="button" className="link-button" onClick={() => setEditing(true)}>
-                Редагувати
+                {t.social.edit}
               </button>
               <button
                 type="button"
@@ -221,12 +223,12 @@ function CommentItem({
                 disabled={remove.isPending}
                 onClick={() => remove.mutate()}
               >
-                Видалити
+                {t.common.delete}
               </button>
             </div>
           )}
           <div role="alert">
-            {removeError && <p className="form-error">{errorMessage(removeError)}</p>}
+            {removeError && <p className="form-error">{errorMessage(removeError)(t)}</p>}
           </div>
         </>
       )}
@@ -241,16 +243,16 @@ function readComment(data: FormData): CommentInput {
 function validateComment({ body }: CommentInput): FieldErrors<CommentInput> {
   return onlyErrors({
     body: !body
-      ? 'Напишіть коментар'
+      ? (t) => t.social.commentRequired
       : characters(body) > maxCommentLength
-        ? `Коментар має бути не довший за ${maxCommentLength} символів`
+        ? (t) => t.social.commentLong(maxCommentLength)
         : undefined,
   });
 }
 
 function commentFailure(error: unknown): FormFailure<CommentInput> {
   if (error instanceof ApiError && error.status === 400 && error.fields.body) {
-    return { fields: { body: 'Цей коментар не підходить, перевірте довжину тексту' } };
+    return { fields: { body: (t) => t.social.commentRefused } };
   }
   return { message: errorMessage(error) };
 }

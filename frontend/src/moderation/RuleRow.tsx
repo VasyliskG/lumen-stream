@@ -1,33 +1,36 @@
 import { useMutation } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import type { Rule, RuleInput } from '../api/client.ts';
+import { useMessages } from '../i18n/context.ts';
+import type { Messages, Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import type { FormFailure } from '../ui/Form.tsx';
 import { RuleForm } from './RuleForm.tsx';
-import { actionLabels, noService, ruleFailure, ruleName } from './rules.ts';
+import { noService, ruleFailure, ruleName } from './rules.ts';
 import { RuleChanged, useRules } from './useRules.ts';
 
 type Props = {
   rule: Rule;
   ruleCount: number;
   /** Tells the moderator what has happened. `isGone` means that the row disappears. */
-  onDone: (message: string, isGone?: boolean) => void;
+  onDone: (message: Text, isGone?: boolean) => void;
 };
 
-const facts = ({ action, isEnabled }: Rule) =>
-  `${actionLabels[action]} · ${isEnabled ? 'увімкнено' : 'вимкнено'}`;
+const facts = (t: Messages, { action, isEnabled }: Rule) =>
+  t.moderation.ruleFacts(t.moderation.actions[action], isEnabled);
 
 export function RuleRow({ rule, ruleCount, onDone }: Props) {
+  const t = useMessages();
   // The rule that the open form started from.
   const [edited, setEdited] = useState<Rule | null>(null);
   const change = useRef<HTMLButtonElement>(null);
   const rules = useRules();
   const { recover401 } = useSignInRedirect();
-  const name = ruleName(rule);
+  const name = ruleName(t, rule);
 
   function gone() {
-    onDone(`Правило ${name} вже видалили.`, true);
+    onDone((t) => t.moderation.ruleGone(ruleName(t, rule)), true);
   }
 
   function close() {
@@ -46,14 +49,16 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
           gone();
           return undefined;
         }
-        setEdited(error.current);
+        const { current } = error;
+        setEdited(current);
         return {
-          message: `Поки ви редагували, правило змінили. Зараз: ${ruleName(error.current)}, ${facts(error.current)}. Збережіть ще раз, щоб замінити його своїм.`,
+          message: (t) =>
+            t.moderation.ruleChangedWhileEditing(ruleName(t, current), facts(t, current)),
         };
       }
       return ruleFailure(error, ruleCount);
     }
-    onDone(`Збережено: ${ruleName(input)}.`);
+    onDone((t) => t.moderation.ruleSaved(ruleName(t, input)));
     close();
     return undefined;
   }
@@ -63,7 +68,12 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
       const { kind, value, action, isEnabled } = rule;
       return rules.update(rule, { kind, value, action, isEnabled: !isEnabled });
     },
-    onSuccess: () => onDone(`${rule.isEnabled ? 'Вимкнено' : 'Увімкнено'}: ${name}.`),
+    onSuccess: () =>
+      onDone((t) =>
+        rule.isEnabled
+          ? t.moderation.ruleDisabled(ruleName(t, rule))
+          : t.moderation.ruleEnabled(ruleName(t, rule)),
+      ),
     onError: (error) => {
       if (!recover401(error) && error instanceof RuleChanged && !error.current) gone();
     },
@@ -72,17 +82,17 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
   return (
     <li className={`rule${rule.isEnabled ? '' : ' rule-off'}`}>
       <p className="rule-value">{name}</p>
-      <p className="playlist-facts">{facts(rule)}</p>
+      <p className="playlist-facts">{facts(t, rule)}</p>
       {edited ? (
         <RuleForm
           kind={edited.kind}
           rule={edited}
-          submitLabel="Зберегти"
+          submitLabel={t.common.save}
           startsFocused
           onSubmit={(input) => save(edited, input)}
           actions={
             <button type="button" className="link-button" onClick={close}>
-              Скасувати
+              {t.common.cancel}
             </button>
           }
         />
@@ -93,30 +103,35 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
               ref={change}
               type="button"
               className="link-button"
-              aria-label={`Змінити: ${name}`}
+              aria-label={t.moderation.editRule(name)}
               onClick={() => {
                 toggle.reset();
                 setEdited(rule);
               }}
             >
-              Змінити
+              {t.common.edit}
             </button>
             {/* aria-disabled keeps the focus on the button. */}
             <button
               type="button"
               className="link-button"
-              aria-label={`${rule.isEnabled ? 'Вимкнути' : 'Увімкнути'}: ${name}`}
+              aria-label={
+                rule.isEnabled ? t.moderation.disableRule(name) : t.moderation.enableRule(name)
+              }
               aria-disabled={toggle.isPending}
               onClick={() => {
                 if (!toggle.isPending) toggle.mutate();
               }}
             >
-              {rule.isEnabled ? 'Вимкнути' : 'Увімкнути'}
+              {rule.isEnabled ? t.moderation.disable : t.moderation.enable}
             </button>
-            <DeleteRule rule={rule} onDeleted={() => onDone(`Видалено: ${name}.`, true)} />
+            <DeleteRule
+              rule={rule}
+              onDeleted={() => onDone((t) => t.moderation.ruleDeleted(ruleName(t, rule)), true)}
+            />
           </div>
           <div role="alert">
-            {toggle.error && <p className="form-error">{toggleError(toggle.error)}</p>}
+            {toggle.error && <p className="form-error">{toggleError(toggle.error)(t)}</p>}
           </div>
         </>
       )}
@@ -124,19 +139,20 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
   );
 }
 
-function toggleError(error: Error): string {
+function toggleError(error: Error): Text {
   if (error instanceof RuleChanged) {
-    return 'Правило тим часом змінили. Перевірте його й спробуйте ще раз.';
+    return (t) => t.moderation.ruleChanged;
   }
   return errorMessage(error, noService);
 }
 
 function DeleteRule({ rule, onDeleted }: { rule: Rule; onDeleted: () => void }) {
+  const t = useMessages();
   const { recover401 } = useSignInRedirect();
   const rules = useRules();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const name = ruleName(rule);
+  const name = ruleName(t, rule);
   const remove = useMutation({
     mutationFn: () => rules.remove(rule.id),
     // Not in the options of mutate: the row is gone by then and would not call them.
@@ -155,19 +171,19 @@ function DeleteRule({ rule, onDeleted }: { rule: Rule; onDeleted: () => void }) 
       <button
         type="button"
         className="link-button danger"
-        aria-label={`Видалити: ${name}`}
+        aria-label={t.moderation.deleteRule(name)}
         onClick={() => {
           remove.reset();
           dialog.current?.showModal();
         }}
       >
-        Видалити
+        {t.common.delete}
       </button>
       <dialog ref={dialog} className="dialog" aria-labelledby={titleId}>
-        <h2 id={titleId}>Видалити правило {name}?</h2>
-        <p>Якщо правило ще може знадобитися, його можна просто вимкнути.</p>
+        <h2 id={titleId}>{t.moderation.deleteRuleQuestion(name)}</h2>
+        <p>{t.moderation.deleteRuleText}</p>
         <div role="alert">
-          {remove.error && <p className="form-error">{errorMessage(remove.error, noService)}</p>}
+          {remove.error && <p className="form-error">{errorMessage(remove.error, noService)(t)}</p>}
         </div>
         <div className="form-actions">
           <button
@@ -176,10 +192,10 @@ function DeleteRule({ rule, onDeleted }: { rule: Rule; onDeleted: () => void }) 
             disabled={remove.isPending}
             onClick={() => remove.mutate()}
           >
-            Видалити
+            {t.common.delete}
           </button>
           <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            Залишити
+            {t.common.keep}
           </button>
         </div>
       </dialog>
