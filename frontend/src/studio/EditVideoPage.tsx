@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError, unwrap, type StudioVideo, type VideoInput } from '../api/client.ts';
 import { studioKey, studioVideoQuery } from '../api/queries.ts';
+import { useLive } from '../live/useLive.ts';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -21,7 +22,15 @@ import { VideoStatus } from './VideoStatus.tsx';
 export function EditVideoPage() {
   const t = useMessages();
   const { videoId = '' } = useParams();
-  const { data: video, error, isPending } = useQuery(studioVideoQuery(videoId));
+  const isLive = useLive();
+  const {
+    data: video,
+    error,
+    isPending,
+  } = useQuery({
+    ...studioVideoQuery(videoId),
+    ...(isLive && { refetchInterval: false }),
+  });
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
@@ -65,7 +74,9 @@ function Editor({ video }: { video: StudioVideo }) {
       <div className="video video-single">
         <Thumbnail video={video} />
         <div className="video-text">
-          <VideoStatus video={video} />
+          <div role="status">
+            <VideoStatus video={video} />
+          </div>
           <UploadProgress videoId={video.id} />
           {canWatch(video.status) && (
             <p>

@@ -1,5 +1,5 @@
 import type { Messages } from '../messages.ts';
-import { format } from './format.ts';
+import { count, format } from './format.ts';
 
 export const social: Messages['social'] = {
   likes: (n) => `Like · ${format.number(n)}`,
@@ -15,6 +15,7 @@ export const social: Messages['social'] = {
   writeComment: 'Write a comment',
   loadingComments: 'Loading comments…',
   noComments: 'There are no comments yet.',
+  showNew: (n) => `Show ${count(n, { one: 'new comment', other: 'new comments' })}`,
   rejected: 'Rejected',
   inReview: 'In review',
   edit: 'Edit',

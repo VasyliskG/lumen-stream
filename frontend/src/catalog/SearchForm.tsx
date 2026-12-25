@@ -28,7 +28,12 @@ export function SearchForm() {
         defaultValue={current}
         maxLength={maxLength}
       />
-      <button type="submit">{t.catalog.searchButton}</button>
+      <button type="submit" aria-label={t.catalog.searchButton}>
+        <span className="header-label">{t.catalog.searchButton}</span>
+        <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M16 16l4.5 4.5M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0" />
+        </svg>
+      </button>
     </form>
   );
 }

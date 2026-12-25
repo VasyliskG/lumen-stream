@@ -93,6 +93,12 @@ func (s *Service) watchable(ctx context.Context, viewer Viewer, id uuid.UUID) (v
 	return getWatchable(ctx, s.q, viewer, id)
 }
 
+// CheckWatchable is the same rule for callers without a transaction.
+func (s *Service) CheckWatchable(ctx context.Context, viewer Viewer, id uuid.UUID) error {
+	_, err := s.watchable(ctx, viewer, id)
+	return err
+}
+
 // CheckWatchable returns ErrNotFound unless the viewer may see the video. Other
 // modules call it in their own transactions before they act on a video, so the
 // rule of who sees what stays in one place.

@@ -842,11 +842,10 @@ paths:
       operationId: streamComments
       tags:
       - engagement
-      summary: New comments of a video
-      description: Server-Sent Events. Each `data` field holds one published `Comment` as JSON.
-      security:
-      - {}
-      - session: []
+      summary: Signals about new comments of a video
+      description: 'Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected.
+        The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in
+        `/notifications/stream`. A user can have 3 such streams.'
       parameters:
       - name: videoId
         in: path
@@ -861,8 +860,14 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyStreams'
+        '503':
+          $ref: '#/components/responses/Stopping'
   /comments/{commentId}:
     put:
       operationId: updateComment
@@ -1227,15 +1232,55 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /notifications/unread-count:
+    get:
+      operationId: countUnreadNotifications
+      tags:
+      - notifications
+      summary: Number of unread notifications
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+                    minimum: 0
+                    maximum: 100
+                    description: 100 means 100 or more
+                required:
+                - count
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /notifications/read:
     post:
       operationId: markNotificationsRead
       tags:
       - notifications
-      summary: Mark all as read
+      summary: Mark notifications as read
+      description: Marks all notifications that are not newer than `until`, so one that the user has not seen yet stays
+        unread.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                until:
+                  type: string
+                  format: date-time
+                  description: '`createdAt` of the newest notification that the user has seen'
+              required:
+              - until
       responses:
         '204':
           description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
   /notifications/stream:
@@ -1243,9 +1288,12 @@ paths:
       operationId: streamNotifications
       tags:
       - notifications
-      summary: Live notifications
-      description: 'Server-Sent Events: `notification` with a `Notification`, and `video_status` with a `StudioVideo`
-        whose processing status has changed.'
+      summary: Signals about news
+      description: 'Server-Sent Events that say what to read again: `notification` when the notifications of the user have
+        changed, and `video_status` with `{"videoId": "..."}` when a video of the user has another status. `sync` means that
+        some events may be lost, so the page reads everything again; it does the same after every new connection. `ping`
+        comes every 25 seconds. The stream closes within a minute after the end of the session. A user can have 8 such
+        streams.'
       responses:
         '200':
           description: Event stream
@@ -1255,6 +1303,10 @@ paths:
                 type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyStreams'
+        '503':
+          $ref: '#/components/responses/Stopping'
   /moderation/queue:
     get:
       operationId: listQueue
@@ -1913,6 +1965,18 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+    TooManyStreams:
+      description: The user has too many open streams
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Stopping:
+      description: The server is stopping, connect again later
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     BadGateway:
       description: Moderation service is unavailable
       content:
@@ -2437,8 +2501,7 @@ components:
           - new_video
           - new_comment
         payload:
-          type: object
-          additionalProperties: true
+          $ref: '#/components/schemas/NotificationPayload'
         readAt:
           type:
           - string
@@ -2453,6 +2516,46 @@ components:
       - payload
       - readAt
       - createdAt
+    NotificationPayload:
+      type: object
+      description: What the notification is about, as the user may see it now. The fields are null when they do not belong
+        to this kind, or when the video or the comment is deleted or hidden from the user.
+      properties:
+        videoId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        videoTitle:
+          type:
+          - string
+          - 'null'
+        channelTitle:
+          type:
+          - string
+          - 'null'
+        commentAuthor:
+          type:
+          - string
+          - 'null'
+        commentBody:
+          type:
+          - string
+          - 'null'
+          description: The first 200 characters
+        reason:
+          type:
+          - string
+          - 'null'
+          description: Why the video or the comment was rejected. For `video_failed` it is a code, the same as in
+            `StudioVideo`.
+      required:
+      - videoId
+      - videoTitle
+      - channelTitle
+      - commentAuthor
+      - commentBody
+      - reason
     Finding:
       type: object
       properties:

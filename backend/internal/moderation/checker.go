@@ -115,7 +115,7 @@ type outcome struct {
 // begin stores a pending check and returns what to send.
 func (c *Checker) begin(ctx context.Context, event outbox.VideoEvent) (content, error) {
 	var found content
-	err := c.current(ctx, event, func(q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
+	err := c.current(ctx, event, func(_ pgx.Tx, q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
 		row, err := q.GetContext(ctx, event.VideoID)
 		if err != nil {
 			return fmt.Errorf("read video: %w", err)
@@ -235,7 +235,7 @@ func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result ou
 	case VerdictReject:
 		videoStatus = video.StatusRejected
 	}
-	return c.current(ctx, event, func(q *moderationdb.Queries, _ moderationdb.LockVideoRow) error {
+	return c.current(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
 		if err := q.FinishCheck(ctx, moderationdb.FinishCheckParams{
 			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
@@ -243,12 +243,22 @@ func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result ou
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}
-		if err := q.SetVideoStatus(ctx, moderationdb.SetVideoStatusParams{
-			ID: event.VideoID, Status: string(videoStatus),
-		}); err != nil {
-			return fmt.Errorf("save the video status: %w", err)
-		}
-		return nil
+		return setVideoStatus(ctx, tx, q, event.VideoID, v, videoStatus)
+	})
+}
+
+// setVideoStatus saves the result and tells the notification module about it. A
+// verdict and a decision of a moderator both come here, so the author cannot
+// tell them apart.
+func setVideoStatus(
+	ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, id uuid.UUID, v moderationdb.LockVideoRow, status video.Status,
+) error {
+	if err := q.SetVideoStatus(ctx, moderationdb.SetVideoStatusParams{ID: id, Status: string(status)}); err != nil {
+		return fmt.Errorf("save the video status: %w", err)
+	}
+	return outbox.AddVideoStatus(ctx, tx, outbox.VideoStatusEvent{
+		VideoID: id, ContentVersion: v.ContentVersion, Status: string(status),
+		IsFirstPublication: status == video.StatusPublished && v.PublishedAt == nil,
 	})
 }
 
@@ -266,7 +276,7 @@ func checkStatus(verdict Verdict) string {
 // current locks the video and runs fn if this version still waits for a check.
 func (c *Checker) current(
 	ctx context.Context, event outbox.VideoEvent,
-	fn func(*moderationdb.Queries, moderationdb.LockVideoRow) error,
+	fn func(pgx.Tx, *moderationdb.Queries, moderationdb.LockVideoRow) error,
 ) error {
 	return database.InTx(ctx, c.pool, func(tx pgx.Tx) error {
 		q := c.q.WithTx(tx)
@@ -280,6 +290,6 @@ func (c *Checker) current(
 		if video.Status(v.Status) != video.StatusModeration || v.ContentVersion != event.ContentVersion {
 			return errStale
 		}
-		return fn(q, v)
+		return fn(tx, q, v)
 	})
 }

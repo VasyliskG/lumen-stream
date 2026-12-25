@@ -46,7 +46,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 | Backend | Go (standard library HTTP router), pgx, sqlc, goose migrations |
 | Moderation | Go, ONNX Runtime |
 | Media | FFmpeg, HLS |
-| Data | PostgreSQL, Redis (streams, rate limits), SeaweedFS (S3-compatible storage) |
+| Data | PostgreSQL, Redis (streams, rate limits, live signals), SeaweedFS (S3-compatible storage) |
 | Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
 | Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
 
@@ -276,6 +276,14 @@ While a signed-in user watches, the player sends events: the start, the position
 Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
+
+### Notifications and live updates
+
+The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment and a new comment under a video, for subscribers about the first publication of a video. They are deleted after 90 days.
+
+Open pages learn about changes from server-sent events. The worker sends a signal through Redis Pub/Sub, every API server passes it to its streams, and the page reads the data again from the ordinary API. A signal has only the kind of the change and the identifier of the video, so a lost one costs nothing but time: after a new connection the page reads everything again, and without a stream it asks the server from time to time.
+
+All tabs of a browser share one stream with the Web Locks API, because a browser opens only about six HTTP/1.1 connections to a site. Browsers have this API only on HTTPS and on localhost; on other addresses the pages work without the stream. A proxy in front of the API server must not buffer the streams or close them before 25 seconds of silence; the nginx settings in `frontend/` need nothing more.
 
 ### Demo data
 

@@ -1,4 +1,4 @@
-import { format } from './format.ts';
+import { count, format } from './format.ts';
 
 export const social = {
   likes: (n: number) => `Подобається · ${format.number(n)}`,
@@ -14,6 +14,8 @@ export const social = {
   writeComment: 'Написати коментар',
   loadingComments: 'Завантажуємо коментарі…',
   noComments: 'Коментарів ще немає.',
+  showNew: (n: number) =>
+    `Показати ${count(n, { one: 'новий коментар', few: 'нові коментарі', many: 'нових коментарів' })}`,
   rejected: 'Відхилено',
   inReview: 'На перевірці',
   edit: 'Редагувати',

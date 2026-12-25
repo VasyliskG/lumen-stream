@@ -1,0 +1,120 @@
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import { Link } from 'react-router';
+import { api, unwrap, type Notification } from '../api/client.ts';
+import { notificationsQuery, unreadQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
+import { labelOf, type Messages } from '../i18n/messages.ts';
+import { useVisible } from '../live/useLive.ts';
+import { errorMessage } from '../ui/errorMessage.ts';
+import { pageTitle } from '../ui/title.ts';
+
+/** News of the user. What is on the screen counts as read. */
+export function NotificationsPage() {
+  const t = useMessages();
+  const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    useInfiniteQuery(notificationsQuery);
+  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  useReading(items);
+
+  return (
+    <main className="page">
+      <title>{pageTitle(t.notifications.title)}</title>
+      <h1>{t.notifications.title}</h1>
+      {isPending && <p role="status">{t.notifications.loading}</p>}
+      <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
+      {data && items.length === 0 && <p className="lead">{t.notifications.empty}</p>}
+      <ul className="notifications">
+        {items.map((item) => (
+          <NotificationRow key={item.id} item={item} />
+        ))}
+      </ul>
+      {hasNextPage && (
+        <button
+          type="button"
+          className="button"
+          disabled={isFetchingNextPage}
+          onClick={() => void fetchNextPage()}
+        >
+          {t.common.showMore}
+        </button>
+      )}
+    </main>
+  );
+}
+
+/**
+ * Loads news that comes while the page is open and marks everything on it as
+ * read. The marks stay in the loaded list, so the user sees what was new.
+ */
+function useReading(items: Notification[]) {
+  const queryClient = useQueryClient();
+  const isVisible = useVisible();
+  const { data: unread = 0, dataUpdatedAt } = useQuery(unreadQuery);
+  const { mutate: markRead } = useMutation({
+    mutationFn: (until: string) => unwrap(api.POST('/notifications/read', { body: { until } })),
+    onSuccess: () => queryClient.invalidateQueries(unreadQuery),
+  });
+
+  useEffect(() => {
+    if (unread === 0) return;
+    // The first load of the page may be running already.
+    void queryClient.invalidateQueries(notificationsQuery, { cancelRefetch: false });
+    // The number can stay the same when one is read and another one comes, so the
+    // time of the answer counts too.
+  }, [queryClient, unread, dataUpdatedAt]);
+
+  // Only the time of the newest one goes to the server, so one that comes in the
+  // meantime stays unread.
+  const newest = items[0]?.createdAt;
+  const hasUnread = items.some((item) => !item.readAt);
+  useEffect(() => {
+    if (isVisible && hasUnread && newest) markRead(newest);
+  }, [isVisible, hasUnread, newest, markRead]);
+}
+
+function NotificationRow({ item }: { item: Notification }) {
+  const t = useMessages();
+  const { kind, payload, readAt, createdAt } = item;
+  const isAboutFile = kind === 'video_failed' || kind === 'video_rejected';
+  const text = describe(t, item);
+  const reason =
+    kind === 'video_failed' ? labelOf(t.studio.failures, payload.reason ?? '') : payload.reason;
+
+  return (
+    <li className={`notification${readAt ? '' : ' notification-new'}`}>
+      <p className="notification-text">
+        {!readAt && <span className="visually-hidden">{t.notifications.isNew} </span>}
+        {payload.videoId ? (
+          <Link to={`${isAboutFile ? '/studio' : ''}/videos/${payload.videoId}`}>{text}</Link>
+        ) : (
+          text
+        )}
+      </p>
+      {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
+      {reason && <p>{reason}</p>}
+      <p className="notification-facts">
+        <span>{t.format.date(createdAt)}</span>
+        {!payload.videoId && <span>{t.notifications.unavailable}</span>}
+      </p>
+    </li>
+  );
+}
+
+function describe(t: Messages, { kind, payload }: Notification): string {
+  const { videoTitle: title, channelTitle, commentAuthor } = payload;
+  switch (kind) {
+    case 'video_published':
+      return t.notifications.videoPublished(title);
+    case 'video_rejected':
+      return t.notifications.videoRejected(title);
+    case 'video_failed':
+      return t.notifications.videoFailed(title);
+    case 'comment_rejected':
+      return t.notifications.commentRejected(title);
+    case 'new_video':
+      return t.notifications.newVideo(title, channelTitle);
+    case 'new_comment':
+      return t.notifications.newComment(title, commentAuthor);
+  }
+}

@@ -3,6 +3,7 @@ import {
   keepPreviousData,
   QueryClient,
   queryOptions,
+  type QueryKey,
 } from '@tanstack/react-query';
 import {
   api,
@@ -24,6 +25,15 @@ export function newQueryClient() {
       },
     },
   });
+}
+
+/**
+ * Reads the data again after a signal from the server. The first request of a query
+ * is not repeated by invalidateQueries, and its answer may be older than the signal.
+ */
+export async function reload(queryClient: QueryClient, queryKey: QueryKey) {
+  await queryClient.cancelQueries({ queryKey });
+  await queryClient.invalidateQueries({ queryKey });
 }
 
 /** The signed-in user, or null for a guest. */
@@ -151,7 +161,42 @@ export const commentsQuery = (videoId: string) =>
       ),
     initialPageParam: firstPage,
     getNextPageParam: (page) => page.nextCursor,
+    // New comments would move the text that the user reads, see useComments.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
+
+/** The newest comments, to compare with the list on the page. */
+export const latestCommentsQuery = (videoId: string) =>
+  queryOptions({
+    queryKey: ['video', videoId, 'latest-comments'],
+    queryFn: () =>
+      unwrap(
+        api.GET('/videos/{videoId}/comments', {
+          params: { path: { videoId }, query: { limit: 20 } },
+        }),
+      ),
+  });
+
+export const notificationsQuery = infiniteQueryOptions({
+  queryKey: ['notifications'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/notifications', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+  // What was new on an earlier visit must not look new again.
+  refetchOnMount: 'always',
+});
+
+/** The number of unread notifications, 100 means 100 or more. */
+export const unreadQuery = queryOptions({
+  queryKey: ['unread-notifications'],
+  queryFn: async () => (await unwrap(api.GET('/notifications/unread-count'))).count,
+});
 
 /** Everything the author sees in the studio. */
 export const studioKey = ['studio'];

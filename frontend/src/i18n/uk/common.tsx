@@ -15,6 +15,7 @@ export const common = {
   studio: 'Студія',
   moderation: 'Модерація',
   signOut: 'Вийти',
+  menu: (name: string) => `Меню: ${name}`,
 
   // Buttons
   save: 'Зберегти',

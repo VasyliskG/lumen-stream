@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
@@ -26,14 +26,21 @@ export const user = {
 /** Replaces the server. Keys look like "POST /auth/login". */
 export function mockServer(handlers: Record<string, Handler>) {
   const calls: { key: string; body: unknown; query?: Query }[] = [];
-  const all: Record<string, Handler> = { 'GET /me': guest, ...handlers };
+  const all: Record<string, Handler> = {
+    'GET /me': guest,
+    'GET /notifications/unread-count': { status: 200, body: { count: 0 } },
+    ...handlers,
+  };
   vi.stubGlobal('fetch', async (request: Request) => {
     const url = new URL(request.url);
     const key = `${request.method} ${url.pathname.replace('/api/v1', '')}`;
     const query = Object.fromEntries(url.searchParams);
     const text = await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
-    calls.push({ key, body, query: url.search ? query : undefined });
+    // The header asks for it on every page.
+    if (key !== 'GET /notifications/unread-count' || handlers[key]) {
+      calls.push({ key, body, query: url.search ? query : undefined });
+    }
     const handler = all[key];
     if (!handler) throw new Error(`Unexpected request: ${key}`);
     const reply = typeof handler === 'function' ? handler(body, query) : handler;
@@ -44,6 +51,10 @@ export function mockServer(handlers: Record<string, Handler>) {
   });
   return calls;
 }
+
+/** An item of the user menu. jsdom cannot open a popover, so the item is always hidden. */
+export const menuItem = (role: 'link' | 'button', name: string) =>
+  screen.findByRole(role, { name, hidden: true });
 
 export function openPage(path: string, language: Language = 'uk') {
   const queryClient = newQueryClient();

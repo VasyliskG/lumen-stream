@@ -1,5 +1,5 @@
 -- name: LockVideo :one
-SELECT status, content_version, title, description FROM videos WHERE id = $1 FOR UPDATE;
+SELECT status, content_version, title, description, published_at FROM videos WHERE id = $1 FOR UPDATE;
 
 -- name: GetContext :one
 -- Runs after LockVideo as a separate statement: a query that waits for the lock

@@ -28,6 +28,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -101,6 +102,11 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 
+	// The hub ends the open streams when it stops, otherwise the shutdown would
+	// wait for them.
+	hub := notification.NewHub(rdb, logger)
+	go hub.Run(ctx)
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.NewRouter(httpapi.Deps{
@@ -116,6 +122,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Playlists:      playlist.NewService(pool, files),
 			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
 			Rules:          moderation.NewSettings(pool, moderationClient, logger),
+			Notifications:  notification.NewService(pool, notification.NewSignals(rdb), logger),
+			Hub:            hub,
 			Limiter:        ratelimit.New(rdb),
 			SecureCookies:  cfg.Production(),
 			TrustedProxies: cfg.TrustedProxies,
