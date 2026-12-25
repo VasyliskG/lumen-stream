@@ -33,7 +33,7 @@ type queueItemBody struct {
 	ID          uuid.UUID              `json:"id"`
 	ContentType moderation.ContentType `json:"contentType"`
 	ContentID   uuid.UUID              `json:"contentId"`
-	VideoID     uuid.UUID              `json:"videoId"`
+	VideoID     *uuid.UUID             `json:"videoId"`
 	Author      queueAuthorBody        `json:"author"`
 	Texts       []labeledTextBody      `json:"texts"`
 	FrameURLs   []string               `json:"frameUrls"`

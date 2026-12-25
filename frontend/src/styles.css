@@ -1130,6 +1130,11 @@ textarea {
   background: linear-gradient(45deg, transparent 42%, var(--error) 42% 58%, transparent 58%);
 }
 
+.name-status {
+  display: grid;
+  gap: 0.25rem;
+}
+
 .upload progress {
   display: block;
   width: 100%;

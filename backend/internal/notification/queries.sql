@@ -40,6 +40,12 @@ FROM users u
 WHERE u.id = sqlc.arg(user_id)
 ON CONFLICT (dedup_key) DO NOTHING;
 
+-- name: GetChannelOwner :one
+SELECT owner_id FROM channels WHERE id = $1;
+
+-- name: GetPlaylistOwner :one
+SELECT owner_id FROM playlists WHERE id = $1;
+
 -- name: ListNotifications :many
 -- The payload has only identifiers. The texts are read now and only if the user
 -- may see them now, so a deleted video and a hidden one look the same.
@@ -58,7 +64,13 @@ SELECT n.id, n.kind, n.read_at, n.created_at,
                SELECT k.reason FROM content_checks k
                WHERE k.comment_id = c.id AND k.status = 'rejected'
                  AND k.content_version = (n.payload->>'contentVersion')::integer)
-       END, '')::text AS reason
+           ELSE (
+               SELECT k.reason FROM content_checks k
+               WHERE (k.channel_id = (n.payload->>'channelId')::uuid OR k.playlist_id = p.id) AND k.status = 'rejected'
+                 AND k.content_version = (n.payload->>'contentVersion')::integer)
+       END, '')::text AS reason,
+       COALESCE(CASE WHEN p.content_version = (n.payload->>'contentVersion')::integer
+            THEN p.title END, '')::text AS playlist_title
 FROM notifications n
 LEFT JOIN videos v ON v.id = (n.payload->>'videoId')::uuid
     AND (v.status = 'published'
@@ -67,6 +79,7 @@ LEFT JOIN channels h ON h.id = v.channel_id
 LEFT JOIN comments c ON c.id = (n.payload->>'commentId')::uuid
     AND (c.status = 'published' OR c.author_id = n.user_id)
 LEFT JOIN users u ON u.id = c.author_id
+LEFT JOIN playlists p ON p.id = (n.payload->>'playlistId')::uuid AND p.owner_id = n.user_id
 WHERE n.user_id = sqlc.arg(user_id)
   AND (sqlc.narg(before_id)::uuid IS NULL
        OR (n.created_at, n.id) < (sqlc.narg(before_time)::timestamptz, sqlc.narg(before_id)::uuid))

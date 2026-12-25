@@ -10,7 +10,6 @@ MovieLens 32M, 198,979 users, K = 10. Mean over users and its 95 % confidence in
 | --- | --- | --- | --- | --- |
 | `popular` | 0.0551 (0.0547-0.0556) | 0.0529 (0.0523-0.0535) | 0.0713 (0.0706-0.0719) | 0.30 % (262 films) |
 | `popular-recent` | 0.0703 (0.0698-0.0707) | 0.0772 (0.0764-0.0779) | 0.0942 (0.0935-0.0948) | 1.21 % (1060 films) |
-
 | `item-based` | 0.0923 (0.0917-0.0929) | 0.0994 (0.0987-0.1003) | 0.1261 (0.1253-0.1269) | 3.00 % (2631 films) |
 | `item-based-content` | **0.0946** (0.0940-0.0952) | **0.1022** (0.1014-0.1030) | **0.1293** (0.1285-0.1301) | 3.25 % (2846 films) |
 
@@ -62,7 +61,6 @@ The command stops with an error if a method returns more than 10 items, a repeat
 
 - `popular`: the number of positive interactions in the training part, for everyone the same list without the seen films.
 - `popular-recent`: the same number, but only for the 30 full days before the day of the request; empty places are filled from `popular`. Every user has an own boundary, so there is no common "last month". In the evaluation the request comes at the time of the last known rating of the user, on the platform it will be the current time. The length of 30 days was chosen before the first run and not tuned, because tuning on the test would make the result too good.
-
 - `item-based`: "who liked this also liked that". The films similar to those that the user liked get the sum of the similarities; empty places are filled from `popular-recent`.
 - `item-based-content`: the same, but common genres also make films similar.
 

@@ -7,11 +7,14 @@ SELECT pg_advisory_xact_lock(hashtextextended('playlists' || sqlc.arg(owner_id):
 SELECT count(*) FROM playlists WHERE owner_id = $1;
 
 -- name: CreatePlaylist :one
-INSERT INTO playlists (owner_id, title, is_public) VALUES ($1, $2, $3)
-RETURNING id;
+INSERT INTO playlists (owner_id, title, is_public, status) VALUES ($1, $2, $3, $4)
+RETURNING id, content_version;
 
 -- name: ListPlaylists :many
-SELECT p.id, p.owner_id, p.title, p.is_public,
+SELECT p.id, p.owner_id, p.title, p.is_public, p.status,
+       COALESCE(CASE WHEN p.status = 'rejected' THEN (
+           SELECT k.reason FROM content_checks k
+           WHERE k.playlist_id = p.id AND k.content_version = p.content_version) END, '')::text AS reason,
        (SELECT count(*) FROM playlist_items i JOIN videos v ON v.id = i.video_id
         WHERE i.playlist_id = p.id AND v.status = 'published')::integer AS item_count,
        EXISTS (SELECT 1 FROM playlist_items i
@@ -21,9 +24,15 @@ WHERE p.owner_id = sqlc.arg(owner_id)
 ORDER BY p.created_at DESC, p.id DESC;
 
 -- name: GetVisible :one
--- A private playlist exists only for its owner.
-SELECT id, owner_id, title, is_public FROM playlists
-WHERE id = sqlc.arg(id) AND (is_public OR owner_id = sqlc.narg(viewer_id)::uuid);
+-- A private playlist and one with a title that is not approved exist only for
+-- their owner.
+SELECT p.id, p.owner_id, p.title, p.is_public, p.status,
+       COALESCE(CASE WHEN p.status = 'rejected' THEN (
+           SELECT k.reason FROM content_checks k
+           WHERE k.playlist_id = p.id AND k.content_version = p.content_version) END, '')::text AS reason
+FROM playlists p
+WHERE p.id = sqlc.arg(id)
+  AND ((p.is_public AND p.status = 'published') OR p.owner_id = sqlc.narg(viewer_id)::uuid);
 
 -- name: ListVideos :many
 SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
@@ -35,18 +44,17 @@ JOIN channels c ON c.id = v.channel_id
 WHERE i.playlist_id = $1 AND v.status = 'published'
 ORDER BY i.position;
 
--- name: UpdatePlaylist :one
-UPDATE playlists p SET title = sqlc.arg(title), is_public = sqlc.arg(is_public)
-WHERE p.id = sqlc.arg(id) AND p.owner_id = sqlc.arg(owner_id)
-RETURNING (SELECT count(*) FROM playlist_items i JOIN videos v ON v.id = i.video_id
-           WHERE i.playlist_id = p.id AND v.status = 'published')::integer AS item_count;
+-- name: UpdatePlaylist :exec
+UPDATE playlists
+SET title = $2, is_public = $3, status = $4, content_version = $5
+WHERE id = $1;
 
 -- name: DeletePlaylist :execrows
 DELETE FROM playlists WHERE id = $1 AND owner_id = $2;
 
 -- name: LockOwn :one
--- Changes of the videos of one playlist go one after another.
-SELECT id FROM playlists WHERE id = $1 AND owner_id = $2 FOR UPDATE;
+-- Changes of one playlist go one after another.
+SELECT title, status, content_version FROM playlists WHERE id = $1 AND owner_id = $2 FOR UPDATE;
 
 -- name: GetFill :one
 -- Hidden videos take places too.

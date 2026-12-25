@@ -6,6 +6,7 @@ import { playlistQuery, playlistsKey, playlistsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { NameStatus } from '../ui/NameStatus.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { PlaylistForm } from './PlaylistForm.tsx';
 import { playlistFacts } from './playlistInput.ts';
@@ -63,6 +64,10 @@ function PlaylistRow({ playlist }: { playlist: Playlist }) {
         <Link to={`/playlists/${playlist.id}`}>{playlist.title}</Link>
       </h2>
       <p className="playlist-facts">{playlistFacts(t, playlist)}</p>
+      <NameStatus
+        check={playlist.check}
+        note={playlist.isPublic ? t.playlists.hiddenUntilChecked : undefined}
+      />
       {editing ? (
         <PlaylistForm
           submitLabel={t.common.save}

@@ -163,6 +163,8 @@ export const admin = {
   },
   decidedVideo: (target: string) => `Ухвалено рішення про відео «${target}»`,
   decidedComment: (author: string) => `Ухвалено рішення про коментар, автор ${author}`,
+  decidedChannel: (target: string) => `Ухвалено рішення про назву й опис каналу ${target}`,
+  decidedPlaylist: (owner: string) => `Ухвалено рішення про назву плейлиста, власник ${owner}`,
   deleted: (id: string) => `видалено, ${id}`,
   target: 'Об’єкт',
   fields: {

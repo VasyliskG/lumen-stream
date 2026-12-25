@@ -41,7 +41,7 @@ const (
 // errStale means that the version is checked already, replaced or deleted.
 var errStale = errors.New("the check is no longer needed")
 
-// Checker decides whether videos and comments may be published.
+// Checker decides whether videos, comments and names may be published.
 type Checker struct {
 	pool   *pgxpool.Pool
 	q      *moderationdb.Queries
@@ -80,8 +80,7 @@ func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) erro
 	result, err := c.check(ctx, event, content)
 	if errors.Is(err, ErrContent) {
 		log.Error("the video needs a moderator", "error", err)
-		reason := reasonNotChecked
-		result = outcome{verdict: VerdictReview, reason: &reason, categories: []string{}, escalated: true}
+		result = notChecked(videoReasons)
 	} else if err != nil {
 		return fmt.Errorf("check video %s: %w", event.VideoID, err)
 	}
@@ -158,13 +157,12 @@ func (c *Checker) check(ctx context.Context, event outbox.VideoEvent, v content)
 		items = append(items, frames...)
 	}
 
-	return c.send(ctx, "video:"+event.VideoID.String(), event.ContentVersion, items, reasonGeneral)
+	return c.send(ctx, "video:"+event.VideoID.String(), event.ContentVersion, items, videoReasons)
 }
 
-// send asks the service about one version of the content. The general reason
-// explains a rejection when the service does not say which item is wrong.
+// send asks the service about one version of the content.
 func (c *Checker) send(
-	ctx context.Context, reference string, version int32, items []Item, generalReason string,
+	ctx context.Context, reference string, version int32, items []Item, texts reasons,
 ) (outcome, error) {
 	key := fmt.Sprintf("%s:%d", reference, version)
 	check, err := c.client.Check(ctx, key, reference, items)
@@ -184,7 +182,7 @@ func (c *Checker) send(
 		result.verdict = check.Decision.Outcome
 	}
 	if result.verdict == VerdictReject {
-		reason := rejectReason(check, items, generalReason)
+		reason := rejectReason(check, items, texts)
 		result.reason = &reason
 	}
 	return result, nil

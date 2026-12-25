@@ -15,6 +15,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist/playlistdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
@@ -42,6 +43,20 @@ var (
 	ErrChanged  = errors.New("the videos of the playlist have changed, load it again")
 )
 
+// Status tells what is known about the title. Others see only a public playlist
+// with an approved title.
+type Status string
+
+// Statuses of a title.
+const (
+	// StatusUnchecked is the title of a private playlist: nobody else sees it.
+	StatusUnchecked  Status = "unchecked"
+	StatusModeration Status = "moderation"
+	StatusReview     Status = "review"
+	StatusPublished  Status = "published"
+	StatusRejected   Status = "rejected"
+)
+
 // Input is what the owner sets.
 type Input struct {
 	Title    string
@@ -66,6 +81,8 @@ type Playlist struct {
 	Title     string
 	IsPublic  bool
 	ItemCount int
+	Status    Status
+	Reason    *string // explains a rejection
 }
 
 // Own is a playlist in the list of its owner.
@@ -98,19 +115,32 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, videoID *uuid.UUID
 	playlists := make([]Own, 0, len(rows))
 	for _, r := range rows {
 		playlists = append(playlists, Own{
-			Playlist:      Playlist{ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: int(r.ItemCount)},
+			Playlist: Playlist{
+				ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: int(r.ItemCount),
+				Status: Status(r.Status), Reason: optional(r.Reason),
+			},
 			ContainsVideo: r.ContainsVideo,
 		})
 	}
 	return playlists, nil
 }
 
-// Create adds an empty playlist.
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// Create adds an empty playlist. The title of a public one is checked first.
 func (s *Service) Create(ctx context.Context, userID uuid.UUID, in Input) (Playlist, error) {
 	if err := in.clean(); err != nil {
 		return Playlist{}, err
 	}
-	p := Playlist{OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic}
+	p := Playlist{OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic, Status: StatusUnchecked}
+	if p.IsPublic {
+		p.Status = StatusModeration
+	}
 	err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if err := q.LockOwner(ctx, userID); err != nil {
@@ -123,13 +153,17 @@ func (s *Service) Create(ctx context.Context, userID uuid.UUID, in Input) (Playl
 		if n >= MaxPlaylists {
 			return ErrTooMany
 		}
-		p.ID, err = q.CreatePlaylist(ctx, playlistdb.CreatePlaylistParams{
-			OwnerID: userID, Title: p.Title, IsPublic: p.IsPublic,
+		row, err := q.CreatePlaylist(ctx, playlistdb.CreatePlaylistParams{
+			OwnerID: userID, Title: p.Title, IsPublic: p.IsPublic, Status: string(p.Status),
 		})
 		if err != nil {
 			return fmt.Errorf("create playlist: %w", err)
 		}
-		return nil
+		p.ID = row.ID
+		if p.Status != StatusModeration {
+			return nil
+		}
+		return submit(ctx, tx, row.ID, row.ContentVersion)
 	})
 	if err != nil {
 		return Playlist{}, err
@@ -168,24 +202,54 @@ func (s *Service) Get(ctx context.Context, viewerID *uuid.UUID, id uuid.UUID) (P
 	}
 	return Playlist{
 		ID: r.ID, OwnerID: r.OwnerID, Title: r.Title, IsPublic: r.IsPublic, ItemCount: len(cards),
+		Status: Status(r.Status), Reason: optional(r.Reason),
 	}, cards, nil
 }
 
-// Update changes the title and the visibility of the user's own playlist.
+// Update changes the title and the visibility of the user's own playlist. Others
+// see a public playlist after its title is checked.
 func (s *Service) Update(ctx context.Context, userID, id uuid.UUID, in Input) (Playlist, error) {
 	if err := in.clean(); err != nil {
 		return Playlist{}, err
 	}
-	count, err := s.q.UpdatePlaylist(ctx, playlistdb.UpdatePlaylistParams{
-		ID: id, OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic,
+	err := s.changeOwn(ctx, userID, id, func(tx pgx.Tx, q *playlistdb.Queries, old playlistdb.LockOwnRow) error {
+		status, version := nextStatus(old, in)
+		if err := q.UpdatePlaylist(ctx, playlistdb.UpdatePlaylistParams{
+			ID: id, Title: in.Title, IsPublic: *in.IsPublic, Status: string(status), ContentVersion: version,
+		}); err != nil {
+			return fmt.Errorf("update playlist: %w", err)
+		}
+		if status != StatusModeration || Status(old.Status) == StatusModeration && version == old.ContentVersion {
+			return nil
+		}
+		return submit(ctx, tx, id, version)
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Playlist{}, ErrNotFound
-	}
 	if err != nil {
-		return Playlist{}, fmt.Errorf("update playlist: %w", err)
+		return Playlist{}, err
 	}
-	return Playlist{ID: id, OwnerID: userID, Title: in.Title, IsPublic: *in.IsPublic, ItemCount: int(count)}, nil
+	p, _, err := s.Get(ctx, &userID, id)
+	return p, err
+}
+
+// nextStatus returns the status and the version of the title after the change. A
+// title keeps its result, so a rejected one gets no second try with another
+// visibility.
+func nextStatus(old playlistdb.LockOwnRow, in Input) (Status, int32) {
+	status, version := Status(old.Status), old.ContentVersion
+	isWaiting := status == StatusModeration || status == StatusReview
+	if in.Title != old.Title || (!*in.IsPublic && isWaiting) {
+		// The new version also takes a private title away from the moderators.
+		status, version = StatusUnchecked, version+1
+	}
+	if *in.IsPublic && status == StatusUnchecked {
+		status = StatusModeration
+	}
+	return status, version
+}
+
+// submit asks the worker to check this version of the title.
+func submit(ctx context.Context, tx pgx.Tx, id uuid.UUID, version int32) error {
+	return outbox.Add(ctx, tx, outbox.PlaylistSubmitted, outbox.PlaylistEvent{PlaylistID: id, ContentVersion: version})
 }
 
 // Delete removes the user's own playlist. The videos stay.
@@ -206,7 +270,7 @@ func (s *Service) AddVideo(ctx context.Context, viewer video.Viewer, id, videoID
 	if viewer.ID == nil {
 		return errors.New("viewer must be signed in")
 	}
-	return s.changeOwn(ctx, *viewer.ID, id, func(tx pgx.Tx, q *playlistdb.Queries) error {
+	return s.changeOwn(ctx, *viewer.ID, id, func(tx pgx.Tx, q *playlistdb.Queries, _ playlistdb.LockOwnRow) error {
 		if err := video.CheckWatchable(ctx, tx, viewer, videoID); err != nil {
 			return err
 		}
@@ -234,7 +298,7 @@ func (s *Service) AddVideo(ctx context.Context, viewer video.Viewer, id, videoID
 // RemoveVideo takes a video out of the user's own playlist, also one that is
 // hidden now. Removing a missing video changes nothing.
 func (s *Service) RemoveVideo(ctx context.Context, userID, id, videoID uuid.UUID) error {
-	return s.changeOwn(ctx, userID, id, func(_ pgx.Tx, q *playlistdb.Queries) error {
+	return s.changeOwn(ctx, userID, id, func(_ pgx.Tx, q *playlistdb.Queries, _ playlistdb.LockOwnRow) error {
 		if err := q.RemoveItem(ctx, playlistdb.RemoveItemParams{PlaylistID: id, VideoID: videoID}); err != nil {
 			return fmt.Errorf("remove video from playlist: %w", err)
 		}
@@ -250,7 +314,7 @@ func (s *Service) Reorder(ctx context.Context, userID, id uuid.UUID, videoIDs []
 	if err := checkOrder(videoIDs); err != nil {
 		return err
 	}
-	return s.changeOwn(ctx, userID, id, func(_ pgx.Tx, q *playlistdb.Queries) error {
+	return s.changeOwn(ctx, userID, id, func(_ pgx.Tx, q *playlistdb.Queries, _ playlistdb.LockOwnRow) error {
 		places, err := q.ListPlaces(ctx, id)
 		if err != nil {
 			return fmt.Errorf("list places in playlist: %w", err)
@@ -291,16 +355,18 @@ func checkOrder(videoIDs []uuid.UUID) error {
 }
 
 // changeOwn locks the user's own playlist and runs fn in the same transaction.
-func (s *Service) changeOwn(ctx context.Context, userID, id uuid.UUID, fn func(pgx.Tx, *playlistdb.Queries) error) error {
+func (s *Service) changeOwn(
+	ctx context.Context, userID, id uuid.UUID, fn func(pgx.Tx, *playlistdb.Queries, playlistdb.LockOwnRow) error,
+) error {
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		_, err := q.LockOwn(ctx, playlistdb.LockOwnParams{ID: id, OwnerID: userID})
+		old, err := q.LockOwn(ctx, playlistdb.LockOwnParams{ID: id, OwnerID: userID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("lock playlist: %w", err)
 		}
-		return fn(tx, q)
+		return fn(tx, q, old)
 	})
 }

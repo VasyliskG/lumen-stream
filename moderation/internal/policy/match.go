@@ -56,6 +56,23 @@ func (w word) imitates(stop word) bool {
 	return true
 }
 
+// plainForm is the text as the matcher sees it. Two stop words with the same form
+// find the same texts.
+func plainForm(text string) string {
+	var b strings.Builder
+	for i, w := range words(text) {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		for _, run := range w {
+			for range run.count {
+				b.WriteRune(run.letter)
+			}
+		}
+	}
+	return b.String()
+}
+
 // words splits a text into words in the form in which they are compared.
 func words(text string) []word {
 	// Invisible characters go first: they would keep a letter and its accent apart.

@@ -1,0 +1,38 @@
+{{define "content"}}
+<section aria-labelledby="new">
+  <h1 id="new">Як вам у нас?</h1>
+  <form method="post" action="/reviews" enctype="multipart/form-data">
+    {{with .Errors.form}}<p class="error" role="alert">{{.}}</p>{{end}}
+    <label for="name">Ім'я</label>
+    <input id="name" name="name" value="{{.Name}}" maxlength="{{.MaxName}}" autocomplete="name" required
+      {{if .Errors.name}}aria-invalid="true" aria-describedby="name-error"{{end}} />
+    {{with .Errors.name}}<p class="error" id="name-error">{{.}}</p>{{end}}
+    <label for="text">Відгук</label>
+    <textarea id="text" name="text" rows="5" maxlength="{{.MaxText}}" required
+      {{if .Errors.text}}aria-invalid="true" aria-describedby="text-error"{{end}}>
+{{.Text}}</textarea>
+    {{with .Errors.text}}<p class="error" id="text-error">{{.}}</p>{{end}}
+    <label for="photo">Фото, якщо хочете</label>
+    <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp"
+      aria-describedby="photo-hint{{if .Errors.photo}} photo-error{{end}}"
+      {{if .Errors.photo}}aria-invalid="true"{{end}} />
+    <p class="hint" id="photo-hint">JPEG, PNG або WebP, до 2 МБ.{{if .PhotoAgain}} Виберіть фото ще раз.{{end}}</p>
+    {{with .Errors.photo}}<p class="error" id="photo-error">{{.}}</p>{{end}}
+    <button>Надіслати</button>
+  </form>
+</section>
+<section aria-labelledby="published">
+  <h2 id="published">Що кажуть гості</h2>
+  {{range .Reviews}}
+  <article>
+    <h3>{{.Name}}</h3>
+    <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{date .CreatedAt}}</time>
+    <p class="text">{{.Text}}</p>
+    {{if .PhotoType}}<img src="/photos/{{.ID}}" alt="Фото до відгуку, автор: {{.Name}}" loading="lazy" />{{end}}
+  </article>
+  {{else}}
+  <p>Відгуків ще немає. Ваш може стати першим.</p>
+  {{end}}
+  {{if .HasMore}}<p class="hint">Показано останні відгуки.</p>{{end}}
+</section>
+{{end}}

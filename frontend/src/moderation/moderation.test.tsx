@@ -143,6 +143,47 @@ it('explains why the content waits and publishes it', async () => {
   expect(queueRequests(calls)).toHaveLength(1);
 });
 
+it('decides on names of channels and playlists', async () => {
+  const channelItem: QueueItem = {
+    ...videoItem,
+    id: 'k3',
+    contentType: 'channel',
+    contentId: 'c1',
+    videoId: null,
+    frameUrls: [],
+  };
+  const playlistItem: QueueItem = {
+    ...channelItem,
+    id: 'k4',
+    contentType: 'playlist',
+    contentId: 'p1',
+    texts: [{ label: 'title', text: 'Купуйте тут' }],
+  };
+  queueServer([[channelItem, playlistItem]]);
+  const { actions } = openPage('/moderation');
+
+  const channel = await screen.findByRole('listitem', { name: 'Говерла' });
+  expect(within(channel).getByRole('link', { name: 'Говерла' })).toHaveAttribute(
+    'href',
+    '/channels/c1',
+  );
+  expect(within(channel).getByText('Канал')).toBeVisible();
+  expect(within(channel).getByText('Дивіться a.com')).toBeVisible();
+  const playlist = screen.getByRole('listitem', { name: 'Купуйте тут' });
+  expect(within(playlist).getByText('Плейлист')).toBeVisible();
+  // Others cannot open it, moderators too.
+  expect(within(playlist).queryByRole('link')).not.toBeInTheDocument();
+
+  await actions.click(
+    within(channel).getByRole('button', { name: 'Опублікувати канал «Говерла»' }),
+  );
+  expect(await screen.findByText('Опубліковано: канал «Говерла».')).toBeVisible();
+  await actions.click(
+    within(playlist).getByRole('button', { name: 'Відхилити плейлист «Купуйте тут»' }),
+  );
+  expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Цей текст побачить автор');
+});
+
 it('rejects only with a reason', async () => {
   const calls = queueServer([[videoItem]]);
   const { actions } = openPage('/moderation');

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{block "title" .}}Відгуки{{end}} · Кав'ярня «Зерно»</title>
+    <link rel="stylesheet" href="/static/style.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/">Кав'ярня «Зерно»</a>
+      <p>Книга відгуків</p>
+    </header>
+    <main>{{template "content" .}}</main>
+    <footer><a href="/owner">Для власника</a></footer>
+  </body>
+</html>

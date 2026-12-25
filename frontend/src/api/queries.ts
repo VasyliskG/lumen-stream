@@ -9,6 +9,7 @@ import {
   api,
   ApiError,
   unwrap,
+  type NameCheck,
   type StudioVideo,
   type User,
   type VideoFilter,
@@ -62,10 +63,18 @@ export const categoriesQuery = queryOptions({
   staleTime: Infinity,
 });
 
+const pollInterval = 3000;
+
+/** The service checks the name now. A moderator would take longer. */
+function isChecked(named: { check: NameCheck } | undefined): boolean {
+  return named?.check?.status === 'moderation';
+}
+
 export const channelQuery = (channelId: string) =>
   queryOptions({
     queryKey: ['channel', channelId],
     queryFn: () => unwrap(api.GET('/channels/{channelId}', { params: { path: { channelId } } })),
+    refetchInterval: ({ state }) => (isChecked(state.data) ? pollInterval : false),
   });
 
 const firstPage = null as string | null;
@@ -146,12 +155,14 @@ export const playlistsQuery = (videoId?: string) =>
   queryOptions({
     queryKey: videoId ? [...playlistsKey, videoId] : playlistsKey,
     queryFn: () => unwrap(api.GET('/playlists', { params: { query: { videoId } } })),
+    refetchInterval: ({ state }) => (state.data?.some(isChecked) ? pollInterval : false),
   });
 
 export const playlistQuery = (playlistId: string) =>
   queryOptions({
     queryKey: ['playlist', playlistId],
     queryFn: () => unwrap(api.GET('/playlists/{playlistId}', { params: { path: { playlistId } } })),
+    refetchInterval: ({ state }) => (isChecked(state.data) ? pollInterval : false),
   });
 
 export const commentsQuery = (videoId: string) =>
@@ -207,8 +218,6 @@ export const unreadQuery = queryOptions({
 
 /** Everything the author sees in the studio. */
 export const studioKey = ['studio'];
-
-const pollInterval = 3000;
 
 /** The server works on the file, so the status will change by itself. */
 function inProgress(video: StudioVideo | undefined): boolean {

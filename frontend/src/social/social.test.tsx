@@ -33,6 +33,7 @@ const channel: Channel = {
   description: 'Про гори',
   subscriberCount: 2,
   isSubscribed: false,
+  check: null,
 };
 
 const video: Video = {

@@ -103,7 +103,7 @@ export interface paths {
     put?: never;
     /**
      * Create own channel
-     * @description Grants the `author` role.
+     * @description Grants the `author` role. Others see the title and the description after a check, and until then `@handle` instead of the title.
      */
     post: operations['createChannel'];
     delete?: never;
@@ -123,7 +123,7 @@ export interface paths {
     get: operations['getChannel'];
     /**
      * Update own channel
-     * @description Requires the `author` role.
+     * @description A new title or description is checked first, and until then others see the last approved ones. Requires the `author` role.
      */
     put: operations['updateChannel'];
     post?: never;
@@ -523,10 +523,14 @@ export interface paths {
     /**
      * Playlist with videos
      * @description Only published videos are listed. A video that is hidden now stays in the playlist and returns to its place
-     *     when it is published again. A private playlist exists only for its owner.
+     *     when it is published again. A private playlist exists only for its owner, and so does a public one until its
+     *     title is approved.
      */
     get: operations['getPlaylist'];
-    /** Rename or change visibility */
+    /**
+     * Rename or change visibility
+     * @description The title of a public playlist is checked when it is new or when the playlist becomes public.
+     */
     put: operations['updatePlaylist'];
     post?: never;
     /** Delete a playlist */
@@ -1064,6 +1068,12 @@ export interface components {
       email: string;
       password: string;
     };
+    /** @description The check of the current name. Only the owner gets it, others get null. It is also null for a private playlist whose title was not checked. */
+    NameCheck: {
+      status: components['schemas']['CommentStatus'];
+      /** @description Why the name was rejected */
+      reason: string | null;
+    } | null;
     ChannelInput: {
       handle: string;
       title: string;
@@ -1077,6 +1087,7 @@ export interface components {
       description: string;
       subscriberCount: number;
       isSubscribed: boolean;
+      check: components['schemas']['NameCheck'];
     };
     ChannelRef: {
       /** Format: uuid */
@@ -1213,6 +1224,7 @@ export interface components {
       itemCount: number;
       /** @description Only in the list of own playlists that was requested with `videoId` */
       containsVideo?: boolean;
+      check: components['schemas']['NameCheck'];
     };
     PlaylistDetails: components['schemas']['Playlist'] & {
       videos: components['schemas']['VideoCard'][];
@@ -1227,7 +1239,9 @@ export interface components {
         | 'video_failed'
         | 'comment_rejected'
         | 'new_video'
-        | 'new_comment';
+        | 'new_comment'
+        | 'channel_rejected'
+        | 'playlist_rejected';
       payload: components['schemas']['NotificationPayload'];
       /** Format: date-time */
       readAt: string | null;
@@ -1243,7 +1257,9 @@ export interface components {
       commentAuthor: string | null;
       /** @description The first 200 characters */
       commentBody: string | null;
-      /** @description Why the video or the comment was rejected. For `video_failed` it is a code, the same as in `StudioVideo`. */
+      /** @description The rejected title, if the playlist still has it */
+      playlistTitle: string | null;
+      /** @description Why the content was rejected. For `video_failed` it is a code, the same as in `StudioVideo`. */
       reason: string | null;
     };
     Finding: {
@@ -1257,14 +1273,14 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      contentType: 'video' | 'comment';
+      contentType: 'video' | 'comment' | 'channel' | 'playlist';
       /** Format: uuid */
       contentId: string;
       /**
        * Format: uuid
-       * @description The video itself or the video of the comment
+       * @description The video itself or the video of the comment, null for channels and playlists
        */
-      videoId: string;
+      videoId: string | null;
       author: {
         /** Format: uuid */
         id: string;
@@ -1287,7 +1303,7 @@ export interface components {
     DecisionInput: {
       /** @enum {string} */
       outcome: 'allow' | 'reject';
-      /** @description Required for `reject`; the author of a video sees it */
+      /** @description Required for `reject`; the author sees it */
       reason?: string;
     };
     ModerationStats: {
@@ -1328,7 +1344,7 @@ export interface components {
       action: string;
       targetType: string;
       targetId: string;
-      /** @description Name and email of a user, title of a video or author of a comment. Null when the target is deleted or its name is in `details` */
+      /** @description Name and email of a user, title of a video, address of a channel, author of a comment or owner of a playlist. Null when the target is deleted or its name is in `details` */
       targetName: string | null;
       details: {
         [key: string]: unknown;

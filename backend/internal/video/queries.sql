@@ -82,6 +82,9 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO video_tags (video_id, tag_id)
 SELECT sqlc.arg(video_id), t.id FROM tags t WHERE t.name = ANY (sqlc.arg(names)::text[]);
 
+-- name: ListUnprocessed :many
+SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id;
+
 -- name: LockForProcessing :one
 SELECT v.status, v.content_version, j.attempts, j.status AS job_status
 FROM videos v

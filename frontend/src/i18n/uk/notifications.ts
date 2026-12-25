@@ -4,7 +4,7 @@ export const notifications = {
   title: 'Сповіщення',
   linkWithUnread: (n: string) => `Сповіщення, непрочитаних: ${n}`,
   loading: 'Завантажуємо сповіщення…',
-  empty: 'Тут з’являться новини про ваші відео, коментарі та підписки.',
+  empty: 'Тут з’являться новини про ваші відео, канал, плейлисти, коментарі та підписки.',
   isNew: 'Нове:',
   unavailable: 'Відео недоступне',
 
@@ -12,6 +12,9 @@ export const notifications = {
   videoRejected: (title: string | null) => `Ваше відео${quoted(title)} відхилено`,
   videoFailed: (title: string | null) => `Не вдалося обробити ваше відео${quoted(title)}`,
   commentRejected: (title: string | null) => `Ваш коментар під відео${quoted(title)} відхилено`,
+  channelRejected: 'Нову назву або опис вашого каналу відхилено',
+  playlistRejected: (title: string | null) =>
+    `Назву вашого публічного плейлиста${quoted(title)} відхилено`,
   newVideo: (title: string | null, channel: string | null) =>
     `Нове відео${quoted(title)} на каналі${channel ? quoted(channel) : ' з ваших підписок'}`,
   newComment: (title: string | null, author: string | null) =>

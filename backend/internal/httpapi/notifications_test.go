@@ -78,6 +78,10 @@ func (a *testApp) deliver(t *testing.T) {
 			err = a.notifier.HandleVideoStatus(t.Context(), e.payload)
 		case outbox.CommentChecked:
 			err = a.notifier.HandleComment(t.Context(), e.payload)
+		case outbox.ChannelRejected:
+			err = a.notifier.HandleChannelRejected(t.Context(), e.payload)
+		case outbox.PlaylistRejected:
+			err = a.notifier.HandlePlaylistRejected(t.Context(), e.payload)
 		}
 		if err != nil {
 			t.Fatalf("%s: %v", e.topic, err)
@@ -125,6 +129,7 @@ func text(s *string) string {
 func TestVideoNotifications(t *testing.T) {
 	app := newTestApp(t)
 	owner, channel := app.author(t)
+	app.approve(t, "channel", channel.ID)
 	subscriber, late, stranger := app.client(t), app.client(t), app.client(t)
 	for _, c := range []*client{subscriber, late, stranger} {
 		c.register(newEmail())

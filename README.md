@@ -59,6 +59,7 @@ moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
 infra/             Docker Compose, gateway and deployment configs
 docs/              diagrams and technical notes
+examples/          applications that use the moderation service from outside
 experiments/       measurements that support technical decisions
 ```
 
@@ -98,7 +99,7 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
-| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos and comments wait and are not published, and the moderator queue answers `502` |
+| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and the moderator queue answers `502` |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
 
 `make api` fills in the connection strings for the local Docker services.
@@ -187,7 +188,7 @@ call $api/checks -H 'Idempotency-Key: post-1' \
 
 How the verdict is made:
 
-- Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, but other word forms need their own rules.
+- Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, so such a variant of an existing word is the same rule and answers 409, but other word forms need their own rules.
 - Analyzers return categories with a confidence from 0 to 1, and the client's thresholds turn it into a verdict. A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9.
 - The strictest result wins. An item that no analyzer understands or can read, for example a broken image, gives at least `review` with the category `unchecked`. If an analyzer fails or is late, the answer is `503`, never `allow`.
 - `Idempotency-Key` is required. A repeated key returns the first result, even if the content differs.
@@ -289,6 +290,10 @@ Then the worker sends the title, description, tags and frames to the moderation 
 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
+The title and description of a channel and the title of a public playlist are checked too. The owner sees a new name at once with its status, everyone else sees the last approved one. A channel that was never approved is shown as `@handle`, and a public playlist answers 404 until its title is approved. Private playlists are not checked.
+
+A Redis Stream keeps a limited number of events, so a long outage or a restart of Redis without its data can lose some of them. At the start and every five minutes the worker compares the waiting videos, comments and names with the events that are still queued and repeats only the missing ones. While the moderation service is down, the queued events are not repeated, so the queue does not grow.
+
 Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
 
 On the page `/moderation/rules` they change the rules and thresholds that the service applies to the platform. New values work from the next check; published content is not checked again. Every change goes to the audit log with the old and the new values. The key of the platform needs the scope `configure` for this. The scopes of a key do not change, so a platform with an older key needs a new one: add a key to the same client on the page `/admin/clients` or, without the scope `admin`, [with curl](#administration). A new client would start without the rules and the checks of the old one.
@@ -297,7 +302,7 @@ The player gets its playlists from the API, which checks access every time and s
 
 While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video. Clearing the history does not change the number of views.
 
-Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
+Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one, after the check of its title, to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
 
@@ -369,6 +374,47 @@ cd backend && go run ./cmd/receval -data ../experiments/recommendations/data/ml-
 ```
 
 The data is [MovieLens 32M](https://grouplens.org/datasets/movielens/32m/) by GroupLens, University of Minnesota, which does not endorse this project. It is free for research; commercial use needs permission. Source: F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems 5, 4: 19:1-19:19. <https://doi.org/10.1145/2827872>
+
+### Example client of the moderation service
+
+`examples/reviews` is a small site with reviews of a coffee shop. It shares no code, database or accounts with the platform and knows the moderation service only from its [contract](api/moderation.yaml), like an application of another team. It is one Go program without dependencies; the reviews and the photos are files in `examples/reviews/data`.
+
+A new review is saved first and then checked. It is published, rejected with a reason, or waits for the owner of the coffee shop, who decides on the page `/owner`. If the service does not answer, refuses the key or answers `429`, the review stays hidden and the check is repeated with the same `Idempotency-Key`. The API key stays on the server and needs only the scopes `check` and `review`.
+
+```bash
+cd examples/reviews
+read -rs REVIEWS_MODERATION_KEY && export REVIEWS_MODERATION_KEY
+read -rs REVIEWS_OWNER_PASSWORD && export REVIEWS_OWNER_PASSWORD   # at least 10 characters
+go run .   # http://localhost:8070, the page of the owner is /owner with any user name
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REVIEWS_ADDR` | `127.0.0.1:8070` | listen address |
+| `REVIEWS_DATA_DIR` | `data` | directory for the reviews and photos |
+| `REVIEWS_MODERATION_URL` | `http://localhost:8090` | address of the moderation service |
+| `REVIEWS_MODERATION_KEY` | required | API key with the scopes `check,review` |
+| `REVIEWS_OWNER_PASSWORD` | required | password for the page `/owner` |
+
+The password goes with every request to `/owner`, so outside of localhost the site needs HTTPS. Photos are published as they are, together with their EXIF data.
+
+#### Demonstration
+
+The steps take about two minutes, and the limit in step 4 up to two more. Before them, start the platform with a `MODERATION_API_KEY` that has the scope `admin`, and sign in as an administrator.
+
+1. On the page `/admin/clients` add the client "Кав'ярня" with 60 requests per minute. Issue it a key with the scopes `check` and `review` and start the site with it. Issue a second key with the scope `configure`: the page `/moderation/rules` changes only the rules of the platform, so the rules of the coffee shop are set with this key.
+2. Add a stop word for the coffee shop, then send the review "Просто жах": it is rejected. The same text as a comment in lumen-stream is not touched by this rule.
+
+   ```bash
+   read -rs CONFIGURE_KEY
+   curl -H "Authorization: Bearer $CONFIGURE_KEY" -H 'Content-Type: application/json' \
+     http://localhost:8090/v1/rules \
+     -d '{"kind":"stop_word","value":"жах","action":"reject","isEnabled":true}'
+   ```
+
+3. For a review that waits, add one more rule in the same way, with the value `холодна` and the action `review`, and send "Кава холодна". It is on the page `/owner` and not on the page `/moderation` of the platform; the waiting content of the platform is not on `/owner`. Approve or reject it: the page of the review shows the result.
+4. Lower the limit of the client to 5 requests per minute, wait a minute and send six reviews. The last one waits and is published by itself within a minute. All requests of the client count, also opening `/owner` and the reading of waiting checks every 30 seconds, so decide on all waiting reviews before this step.
+5. Set the limit back to 60, revoke the first key and send one more review. The site works and the review waits. After a start with a new key it is published.
 
 ## License
 

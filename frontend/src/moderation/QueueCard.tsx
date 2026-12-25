@@ -35,16 +35,19 @@ export function QueueCard({ item, onDone }: Props) {
       ),
   });
 
-  const isVideo = item.contentType === 'video';
+  const { contentType } = item;
+  const isComment = contentType === 'comment';
   const ownTitle = item.texts.find(({ label }) => label === 'title')?.text;
   const title = ownTitle ?? t.moderation.untitled;
   const nameIn: Text = ({ moderation }) =>
-    isVideo
-      ? moderation.videoName(ownTitle ?? moderation.untitled)
-      : moderation.commentName(item.author.displayName);
+    isComment
+      ? moderation.commentName(item.author.displayName)
+      : moderation.names[contentType](ownTitle ?? moderation.untitled);
   const name = nameIn(t);
-  // The title of a video is the heading of the card.
-  const texts = item.texts.filter(({ label }) => !isVideo || label !== 'title');
+  // The title is the heading of the card.
+  const texts = item.texts.filter(({ label }) => isComment || label !== 'title');
+  // Nobody but the owner can open a playlist that waits.
+  const page = { video: `/videos/${item.contentId}`, channel: `/channels/${item.contentId}` };
   const findings = describeFindings(t, item.findings);
   const titleId = `queue-${item.id}`;
 
@@ -73,14 +76,20 @@ export function QueueCard({ item, onDone }: Props) {
   return (
     <li ref={card} className="queue-item" tabIndex={-1} aria-labelledby={titleId}>
       <h2 id={titleId}>
-        {isVideo ? <Link to={`/videos/${item.videoId}`}>{title}</Link> : t.moderation.comment}
+        {isComment ? (
+          t.moderation.comment
+        ) : contentType === 'playlist' ? (
+          title
+        ) : (
+          <Link to={page[contentType]}>{title}</Link>
+        )}
       </h2>
       <p className="queue-facts">
         <span>
-          {isVideo ? (
-            t.common.video
-          ) : (
+          {isComment ? (
             <Link to={`/videos/${item.videoId}`}>{t.moderation.toVideo}</Link>
+          ) : (
+            t.moderation.contentTypes[contentType]
           )}
         </span>
         <span>{item.author.displayName}</span>
@@ -143,7 +152,7 @@ export function QueueCard({ item, onDone }: Props) {
               // The moderator has just asked for this form.
               // eslint-disable-next-line jsx-a11y-x/no-autofocus
               autoFocus
-              hint={isVideo ? t.moderation.rejectReasonHint : undefined}
+              hint={isComment ? undefined : t.moderation.rejectReasonHint}
               error={errors.reason}
             />
           )}

@@ -38,6 +38,18 @@ func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) er
 	return err
 }
 
+const approveChannel = `-- name: ApproveChannel :exec
+UPDATE channels
+SET title = draft_title, description = draft_description, draft_title = NULL, draft_description = NULL,
+    status = 'published', was_approved = true
+WHERE id = $1
+`
+
+func (q *Queries) ApproveChannel(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, approveChannel, id)
+	return err
+}
+
 const countCategories = `-- name: CountCategories :many
 SELECT category::text AS category, count(*) AS checks
 FROM content_checks, unnest(categories) AS category
@@ -147,6 +159,24 @@ func (q *Queries) DropOutdatedCommentChecks(ctx context.Context, arg DropOutdate
 	return err
 }
 
+const dropOutdatedNameChecks = `-- name: DropOutdatedNameChecks :exec
+DELETE FROM content_checks
+WHERE (channel_id = $1::uuid OR playlist_id = $2::uuid)
+  AND content_version < $3 AND status = 'pending'
+`
+
+type DropOutdatedNameChecksParams struct {
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+// One of the identifiers is null here and in the next two queries.
+func (q *Queries) DropOutdatedNameChecks(ctx context.Context, arg DropOutdatedNameChecksParams) error {
+	_, err := q.db.Exec(ctx, dropOutdatedNameChecks, arg.ChannelID, arg.PlaylistID, arg.ContentVersion)
+	return err
+}
+
 const finishCheck = `-- name: FinishCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
@@ -209,13 +239,49 @@ func (q *Queries) FinishCommentCheck(ctx context.Context, arg FinishCommentCheck
 	return err
 }
 
+const finishNameCheck = `-- name: FinishNameCheck :exec
+UPDATE content_checks
+SET status = $1, external_id = $2, reason = $3,
+    categories = $4::text[], is_escalated = $5,
+    decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
+WHERE (channel_id = $6::uuid OR playlist_id = $7::uuid)
+  AND content_version = $8
+`
+
+type FinishNameCheckParams struct {
+	Status         string
+	ExternalID     *uuid.UUID
+	Reason         *string
+	Categories     []string
+	IsEscalated    bool
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) FinishNameCheck(ctx context.Context, arg FinishNameCheckParams) error {
+	_, err := q.db.Exec(ctx, finishNameCheck,
+		arg.Status,
+		arg.ExternalID,
+		arg.Reason,
+		arg.Categories,
+		arg.IsEscalated,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.ContentVersion,
+	)
+	return err
+}
+
 const getCheck = `-- name: GetCheck :one
-SELECT video_id, comment_id, content_version, external_id, status FROM content_checks WHERE id = $1
+SELECT video_id, comment_id, channel_id, playlist_id, content_version, external_id, status FROM content_checks WHERE id = $1
 `
 
 type GetCheckRow struct {
 	VideoID        *uuid.UUID
 	CommentID      *uuid.UUID
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
 	ContentVersion int32
 	ExternalID     *uuid.UUID
 	Status         string
@@ -227,6 +293,8 @@ func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, erro
 	err := row.Scan(
 		&i.VideoID,
 		&i.CommentID,
+		&i.ChannelID,
+		&i.PlaylistID,
 		&i.ContentVersion,
 		&i.ExternalID,
 		&i.Status,
@@ -256,20 +324,23 @@ func (q *Queries) GetContext(ctx context.Context, videoID uuid.UUID) (GetContext
 }
 
 const listQueue = `-- name: ListQueue :many
-SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, v.id AS video_id,
+SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, k.channel_id, k.playlist_id, v.id AS video_id,
        u.id AS author_id, u.display_name AS author_name,
-       v.title, v.description, COALESCE(c.body, '')::text AS body,
+       COALESCE(v.title, h.draft_title, p.title, '')::text AS title,
+       COALESCE(v.description, h.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags
 FROM content_checks k
 LEFT JOIN comments c ON c.id = k.comment_id
-JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
-JOIN channels h ON h.id = v.channel_id
-JOIN users u ON u.id = COALESCE(c.author_id, h.owner_id)
+LEFT JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
+LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
+LEFT JOIN playlists p ON p.id = k.playlist_id
+JOIN users u ON u.id = COALESCE(c.author_id, p.owner_id, h.owner_id)
 WHERE k.status = 'review'
-  AND CASE WHEN k.comment_id IS NULL
-           THEN v.status = 'review' AND v.content_version = k.content_version
-           ELSE c.status = 'review' AND c.content_version = k.content_version END
+  AND CASE WHEN k.comment_id IS NOT NULL THEN c.status = 'review' AND c.content_version = k.content_version
+           WHEN k.channel_id IS NOT NULL THEN h.status = 'review' AND h.content_version = k.content_version
+           WHEN k.playlist_id IS NOT NULL THEN p.status = 'review' AND p.content_version = k.content_version
+           ELSE v.status = 'review' AND v.content_version = k.content_version END
   AND ($1::text = '' OR $1 = ANY (k.categories))
   AND ($2::uuid IS NULL
        OR (k.created_at, k.id) > ($3::timestamptz, $2::uuid))
@@ -290,7 +361,9 @@ type ListQueueRow struct {
 	Reason      *string
 	CreatedAt   time.Time
 	CommentID   *uuid.UUID
-	VideoID     uuid.UUID
+	ChannelID   *uuid.UUID
+	PlaylistID  *uuid.UUID
+	VideoID     *uuid.UUID
 	AuthorID    uuid.UUID
 	AuthorName  string
 	Title       string
@@ -320,6 +393,8 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 			&i.Reason,
 			&i.CreatedAt,
 			&i.CommentID,
+			&i.ChannelID,
+			&i.PlaylistID,
 			&i.VideoID,
 			&i.AuthorID,
 			&i.AuthorName,
@@ -338,6 +413,147 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 	return items, nil
 }
 
+const listWaitingChannels = `-- name: ListWaitingChannels :many
+SELECT id, content_version FROM channels WHERE status = 'moderation' ORDER BY created_at, id
+`
+
+type ListWaitingChannelsRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) ListWaitingChannels(ctx context.Context) ([]ListWaitingChannelsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingChannels)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingChannelsRow
+	for rows.Next() {
+		var i ListWaitingChannelsRow
+		if err := rows.Scan(&i.ID, &i.ContentVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingComments = `-- name: ListWaitingComments :many
+SELECT id, content_version FROM comments WHERE status = 'moderation' ORDER BY updated_at, id
+`
+
+type ListWaitingCommentsRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) ListWaitingComments(ctx context.Context) ([]ListWaitingCommentsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingComments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingCommentsRow
+	for rows.Next() {
+		var i ListWaitingCommentsRow
+		if err := rows.Scan(&i.ID, &i.ContentVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingPlaylists = `-- name: ListWaitingPlaylists :many
+SELECT id, content_version FROM playlists WHERE status = 'moderation' ORDER BY created_at, id
+`
+
+type ListWaitingPlaylistsRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) ListWaitingPlaylists(ctx context.Context) ([]ListWaitingPlaylistsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingPlaylists)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingPlaylistsRow
+	for rows.Next() {
+		var i ListWaitingPlaylistsRow
+		if err := rows.Scan(&i.ID, &i.ContentVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingVideos = `-- name: ListWaitingVideos :many
+SELECT id, content_version FROM videos WHERE status = 'moderation' ORDER BY created_at, id
+`
+
+type ListWaitingVideosRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) ListWaitingVideos(ctx context.Context) ([]ListWaitingVideosRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingVideos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingVideosRow
+	for rows.Next() {
+		var i ListWaitingVideosRow
+		if err := rows.Scan(&i.ID, &i.ContentVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockChannel = `-- name: LockChannel :one
+SELECT status, content_version, COALESCE(draft_title, '')::text AS draft_title,
+       COALESCE(draft_description, '')::text AS draft_description
+FROM channels WHERE id = $1 FOR UPDATE
+`
+
+type LockChannelRow struct {
+	Status           string
+	ContentVersion   int32
+	DraftTitle       string
+	DraftDescription string
+}
+
+func (q *Queries) LockChannel(ctx context.Context, id uuid.UUID) (LockChannelRow, error) {
+	row := q.db.QueryRow(ctx, lockChannel, id)
+	var i LockChannelRow
+	err := row.Scan(
+		&i.Status,
+		&i.ContentVersion,
+		&i.DraftTitle,
+		&i.DraftDescription,
+	)
+	return i, err
+}
+
 const lockComment = `-- name: LockComment :one
 SELECT status, content_version, body FROM comments WHERE id = $1 FOR UPDATE
 `
@@ -352,6 +568,23 @@ func (q *Queries) LockComment(ctx context.Context, id uuid.UUID) (LockCommentRow
 	row := q.db.QueryRow(ctx, lockComment, id)
 	var i LockCommentRow
 	err := row.Scan(&i.Status, &i.ContentVersion, &i.Body)
+	return i, err
+}
+
+const lockPlaylist = `-- name: LockPlaylist :one
+SELECT status, content_version, title FROM playlists WHERE id = $1 FOR UPDATE
+`
+
+type LockPlaylistRow struct {
+	Status         string
+	ContentVersion int32
+	Title          string
+}
+
+func (q *Queries) LockPlaylist(ctx context.Context, id uuid.UUID) (LockPlaylistRow, error) {
+	row := q.db.QueryRow(ctx, lockPlaylist, id)
+	var i LockPlaylistRow
+	err := row.Scan(&i.Status, &i.ContentVersion, &i.Title)
 	return i, err
 }
 
@@ -389,6 +622,20 @@ func (q *Queries) LockVideo(ctx context.Context, id uuid.UUID) (LockVideoRow, er
 	return i, err
 }
 
+const setChannelStatus = `-- name: SetChannelStatus :exec
+UPDATE channels SET status = $2 WHERE id = $1
+`
+
+type SetChannelStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetChannelStatus(ctx context.Context, arg SetChannelStatusParams) error {
+	_, err := q.db.Exec(ctx, setChannelStatus, arg.ID, arg.Status)
+	return err
+}
+
 const setCommentStatus = `-- name: SetCommentStatus :exec
 UPDATE comments SET status = $2 WHERE id = $1
 `
@@ -401,6 +648,20 @@ type SetCommentStatusParams struct {
 // updated_at stays: it is the time when the author changed the text.
 func (q *Queries) SetCommentStatus(ctx context.Context, arg SetCommentStatusParams) error {
 	_, err := q.db.Exec(ctx, setCommentStatus, arg.ID, arg.Status)
+	return err
+}
+
+const setPlaylistStatus = `-- name: SetPlaylistStatus :exec
+UPDATE playlists SET status = $2 WHERE id = $1
+`
+
+type SetPlaylistStatusParams struct {
+	ID     uuid.UUID
+	Status string
+}
+
+func (q *Queries) SetPlaylistStatus(ctx context.Context, arg SetPlaylistStatusParams) error {
+	_, err := q.db.Exec(ctx, setPlaylistStatus, arg.ID, arg.Status)
 	return err
 }
 
@@ -450,5 +711,22 @@ type StartCommentCheckParams struct {
 
 func (q *Queries) StartCommentCheck(ctx context.Context, arg StartCommentCheckParams) error {
 	_, err := q.db.Exec(ctx, startCommentCheck, arg.CommentID, arg.ContentVersion)
+	return err
+}
+
+const startNameCheck = `-- name: StartNameCheck :exec
+INSERT INTO content_checks (channel_id, playlist_id, content_version)
+VALUES ($1::uuid, $2::uuid, $3)
+ON CONFLICT DO NOTHING
+`
+
+type StartNameCheckParams struct {
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) StartNameCheck(ctx context.Context, arg StartNameCheckParams) error {
+	_, err := q.db.Exec(ctx, startNameCheck, arg.ChannelID, arg.PlaylistID, arg.ContentVersion)
 	return err
 }

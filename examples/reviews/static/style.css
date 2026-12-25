@@ -1,0 +1,156 @@
+:root {
+  --paper: #fbf5ea;
+  --card: #fffdf8;
+  --ink: #33231a;
+  --muted: #6d5748;
+  --line: #dcc9b0;
+  --coffee: #6f3f1f;
+  --green: #2f6135;
+  --red: #a32a1c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0 1rem 2rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1.0625rem/1.55 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+
+header {
+  padding: 1.5rem 0 1rem;
+  border-bottom: 3px double var(--line);
+  text-align: center;
+}
+
+header a {
+  color: var(--coffee);
+  font-size: 1.6rem;
+  font-weight: bold;
+  text-decoration: none;
+}
+
+header p {
+  margin: 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+footer {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  text-align: center;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+
+a {
+  color: var(--coffee);
+}
+
+:focus-visible {
+  outline: 3px solid var(--coffee);
+  outline-offset: 2px;
+}
+
+label {
+  display: block;
+  margin-top: 1rem;
+  font-weight: bold;
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+[aria-invalid] {
+  border-color: var(--red);
+}
+
+button {
+  margin-top: 1rem;
+  padding: 0.6rem 1.4rem;
+  border: 0;
+  border-radius: 4px;
+  background: var(--coffee);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.danger {
+  background: var(--red);
+}
+
+article {
+  margin: 1rem 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--card);
+}
+
+article h2,
+article h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+article img {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  border-radius: 4px;
+}
+
+time,
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.text {
+  white-space: pre-line;
+}
+
+.error {
+  margin: 0.4rem 0;
+  color: var(--red);
+  font-weight: bold;
+}
+
+.status {
+  padding: 1rem;
+  border-left: 5px solid var(--coffee);
+  background: var(--card);
+}
+
+.status p {
+  margin: 0.3rem 0 0;
+}
+
+.status.published {
+  border-color: var(--green);
+}
+
+.status.rejected {
+  border-color: var(--red);
+}

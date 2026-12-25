@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -85,6 +86,9 @@ func (s *Service) CreateRule(ctx context.Context, clientID uuid.UUID, in RuleInp
 		if count >= maxRules {
 			return ErrTooManyRules
 		}
+		if err := checkRepeated(ctx, q, clientID, uuid.Nil, in); err != nil {
+			return err
+		}
 		row, err := q.CreateRule(ctx, policydb.CreateRuleParams{
 			ClientID: clientID, Kind: string(in.Kind), Value: in.Value, Action: string(in.Action), IsEnabled: in.IsEnabled,
 		})
@@ -103,17 +107,55 @@ func (s *Service) UpdateRule(ctx context.Context, clientID, id uuid.UUID, in Rul
 	if err != nil {
 		return Rule{}, err
 	}
-	row, err := s.q.UpdateRule(ctx, policydb.UpdateRuleParams{
-		ID: id, ClientID: clientID,
-		Kind: string(in.Kind), Value: in.Value, Action: string(in.Action), IsEnabled: in.IsEnabled,
+	var rule Rule
+	err = database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		// Parallel requests could save the same word in two forms.
+		if err := q.LockClient(ctx, clientID); err != nil {
+			return fmt.Errorf("lock client: %w", err)
+		}
+		if err := checkRepeated(ctx, q, clientID, id, in); err != nil {
+			return err
+		}
+		row, err := q.UpdateRule(ctx, policydb.UpdateRuleParams{
+			ID: id, ClientID: clientID,
+			Kind: string(in.Kind), Value: in.Value, Action: string(in.Action), IsEnabled: in.IsEnabled,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRuleNotFound
+		}
+		if err != nil {
+			return saveRuleError(err)
+		}
+		rule = newRule(policydb.ListRulesRow(row))
+		return nil
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Rule{}, ErrRuleNotFound
+	return rule, err
+}
+
+// checkRepeated returns ErrRuleExists if another rule has the same stop word,
+// maybe written in another way. The database compares only the exact values. The
+// rule with this id is the one that changes; it may keep its word even if an
+// older version of the service has let a copy in.
+func checkRepeated(ctx context.Context, q *policydb.Queries, clientID, id uuid.UUID, in RuleInput) error {
+	if in.Kind != KindStopWord {
+		return nil
 	}
+	rows, err := q.ListRules(ctx, clientID)
 	if err != nil {
-		return Rule{}, saveRuleError(err)
+		return fmt.Errorf("list rules: %w", err)
 	}
-	return newRule(policydb.ListRulesRow(row)), nil
+	form := plainForm(in.Value)
+	var same []uuid.UUID
+	for _, row := range rows {
+		if RuleKind(row.Kind) == KindStopWord && plainForm(row.Value) == form {
+			same = append(same, row.ID)
+		}
+	}
+	if len(same) == 0 || slices.Contains(same, id) {
+		return nil
+	}
+	return ErrRuleExists
 }
 
 // DeleteRule removes a rule. Old findings stay without a link to it.
