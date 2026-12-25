@@ -1,0 +1,351 @@
+package httpapi
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
+)
+
+// routesFromCode reads the patterns from the source of the router, so a new route
+// cannot be forgotten in the tables below.
+func routesFromCode(t *testing.T) []string {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "router.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := []string{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if f, ok := call.Fun.(*ast.SelectorExpr); !ok || (f.Sel.Name != "HandleFunc" && f.Sel.Name != "Handle") {
+			return true
+		}
+		literal, ok := call.Args[0].(*ast.BasicLit)
+		if !ok {
+			t.Fatal("the pattern of a route must be a string literal, otherwise the tests of access do not see it")
+		}
+		pattern, err := strconv.Unquote(literal.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes = append(routes, pattern)
+		return true
+	})
+	if len(routes) == 0 {
+		t.Fatal("no routes in router.go")
+	}
+	return routes
+}
+
+// wantRows compares the rows of a table with the routes.
+func wantRows[T any](t *testing.T, table map[string]T, routes []string) {
+	t.Helper()
+	rows := slices.Collect(maps.Keys(table))
+	for _, route := range without(routes, rows) {
+		t.Errorf("%s has no row in the table", route)
+	}
+	for _, route := range without(rows, routes) {
+		t.Errorf("%s is in the table, but not in the router", route)
+	}
+}
+
+// Who may use a route. A role gives nothing that is not written here: a
+// moderator is not an author, and an administrator needs a channel to upload.
+var (
+	everyone   = []string{"guest", "blocked", "viewer", "author", "moderator", "admin"}
+	users      = []string{"viewer", "author", "moderator", "admin"}
+	authors    = []string{"author"}
+	moderators = []string{"moderator", "admin"}
+	admins     = []string{"admin"}
+)
+
+var access = map[string][]string{
+	"GET /healthz":               everyone,
+	"GET /api/v1/version":        everyone,
+	"POST /api/v1/auth/register": everyone,
+	"POST /api/v1/auth/login":    everyone,
+	"POST /api/v1/auth/logout":   users,
+	"GET /api/v1/me":             users,
+	"PUT /api/v1/me/categories":  users,
+	"GET /api/v1/categories":     everyone,
+
+	"POST /api/v1/channels":                            users,
+	"GET /api/v1/channels/{channelId}":                 everyone,
+	"PUT /api/v1/channels/{channelId}":                 authors,
+	"PUT /api/v1/channels/{channelId}/subscription":    users,
+	"DELETE /api/v1/channels/{channelId}/subscription": users,
+	"GET /api/v1/channels/{channelId}/videos":          everyone,
+	"GET /api/v1/subscriptions":                        users,
+
+	"GET /api/v1/feed":                                       everyone,
+	"GET /api/v1/videos":                                     everyone,
+	"GET /api/v1/videos/{videoId}":                           everyone,
+	"GET /api/v1/videos/{videoId}/hls/{playlist}":            everyone,
+	"GET /api/v1/videos/{videoId}/similar":                   everyone,
+	"PUT /api/v1/videos/{videoId}/like":                      users,
+	"DELETE /api/v1/videos/{videoId}/like":                   users,
+	"GET /api/v1/videos/{videoId}/comments":                  everyone,
+	"POST /api/v1/videos/{videoId}/comments":                 users,
+	"GET /api/v1/videos/{videoId}/comments/stream":           users,
+	"PUT /api/v1/comments/{commentId}":                       users,
+	"DELETE /api/v1/comments/{commentId}":                    users,
+	"POST /api/v1/videos/{videoId}/watch-events":             users,
+	"GET /api/v1/history":                                    users,
+	"DELETE /api/v1/history":                                 users,
+	"DELETE /api/v1/history/{videoId}":                       users,
+	"GET /api/v1/playlists":                                  users,
+	"POST /api/v1/playlists":                                 users,
+	"GET /api/v1/playlists/{playlistId}":                     everyone,
+	"PUT /api/v1/playlists/{playlistId}":                     users,
+	"DELETE /api/v1/playlists/{playlistId}":                  users,
+	"PUT /api/v1/playlists/{playlistId}/videos":              users,
+	"PUT /api/v1/playlists/{playlistId}/videos/{videoId}":    users,
+	"DELETE /api/v1/playlists/{playlistId}/videos/{videoId}": users,
+
+	"POST /api/v1/reports/{contentType}/{contentId}":           users,
+	"GET /api/v1/rejections/{contentType}/{contentId}":         users,
+	"POST /api/v1/rejections/{contentType}/{contentId}/appeal": users,
+
+	"GET /api/v1/notifications":              users,
+	"GET /api/v1/notifications/unread-count": users,
+	"POST /api/v1/notifications/read":        users,
+	"GET /api/v1/notifications/stream":       users,
+
+	"POST /api/v1/studio/videos":                           authors,
+	"GET /api/v1/studio/videos":                            authors,
+	"GET /api/v1/studio/videos/{videoId}":                  authors,
+	"PUT /api/v1/studio/videos/{videoId}":                  authors,
+	"DELETE /api/v1/studio/videos/{videoId}":               authors,
+	"POST /api/v1/studio/videos/{videoId}/upload":          authors,
+	"POST /api/v1/studio/videos/{videoId}/upload/complete": authors,
+	// Without a channel or for a foreign video the answer is 404, not 403.
+	"GET /api/v1/studio/stats":                  users,
+	"GET /api/v1/studio/videos/{videoId}/stats": users,
+
+	"GET /api/v1/moderation/queue":                    moderators,
+	"POST /api/v1/moderation/queue/{itemId}/decision": moderators,
+	"GET /api/v1/moderation/stats":                    moderators,
+	"GET /api/v1/moderation/thresholds":               moderators,
+	"PUT /api/v1/moderation/thresholds":               moderators,
+	"GET /api/v1/moderation/rules":                    moderators,
+	"POST /api/v1/moderation/rules":                   moderators,
+	"PUT /api/v1/moderation/rules/{ruleId}":           moderators,
+	"DELETE /api/v1/moderation/rules/{ruleId}":        moderators,
+
+	"GET /api/v1/admin/users":                                         admins,
+	"PATCH /api/v1/admin/users/{userId}":                              admins,
+	"POST /api/v1/admin/categories":                                   admins,
+	"PATCH /api/v1/admin/categories/{categoryId}":                     admins,
+	"GET /api/v1/admin/audit-log":                                     admins,
+	"GET /api/v1/admin/moderation-clients":                            admins,
+	"POST /api/v1/admin/moderation-clients":                           admins,
+	"PUT /api/v1/admin/moderation-clients/{clientId}":                 admins,
+	"GET /api/v1/admin/moderation-clients/{clientId}/keys":            admins,
+	"POST /api/v1/admin/moderation-clients/{clientId}/keys":           admins,
+	"DELETE /api/v1/admin/moderation-clients/{clientId}/keys/{keyId}": admins,
+}
+
+var pathParam = regexp.MustCompile(`\{(\w+)\}`)
+
+// fill puts the values into the pattern and returns the method and the path for
+// a client of the API. Without a value a parameter gets an unknown identifier.
+func fill(pattern string, values map[string]string) (method, path string) {
+	method, path, _ = strings.Cut(pattern, " ")
+	path = pathParam.ReplaceAllStringFunc(path, func(param string) string {
+		if value := values[strings.Trim(param, "{}")]; value != "" {
+			return value
+		}
+		return uuid.NewString()
+	})
+	return method, strings.TrimPrefix(path, "/api/v1")
+}
+
+func TestAccessOfEveryRoute(t *testing.T) {
+	routes := routesFromCode(t)
+	wantRows(t, access, routes)
+
+	app := newTestApp(t)
+	clients := map[string]*client{"guest": app.client(t), "viewer": app.viewer(t), "blocked": app.client(t)}
+	clients["author"], _ = app.author(t)
+	clients["moderator"], _ = app.moderator(t)
+	clients["admin"], _ = app.admin(t)
+	// The browser of a blocked user still has the cookie.
+	blocked := clients["blocked"].register(newEmail())
+	clients["admin"].want(http.StatusOK, "PATCH", "/admin/users/"+blocked.ID.String(), object{"isBlocked": true}, nil)
+
+	values := map[string]string{"contentType": "video", "playlist": "master.m3u8", "categoryId": "30000"}
+	for _, route := range routes {
+		for _, who := range everyone {
+			c := *clients[who]
+			method, path := fill(route, values)
+			if route == "GET /healthz" {
+				c.url = app.url
+			}
+			if route == "POST /api/v1/auth/logout" && slices.Contains(users, who) {
+				c = *app.viewer(t) // the others still need their sessions
+			}
+			// An empty body stops the allowed requests that would change something.
+			var answer errorBody
+			resp := c.do(method, path, nil, nil)
+			if resp.StatusCode == http.StatusForbidden {
+				c.do(method, path, nil, &answer)
+			}
+			noSession := resp.StatusCode == http.StatusUnauthorized
+			noRole := answer.Error == "not enough permissions"
+
+			switch isAllowed := slices.Contains(access[route], who); {
+			case isAllowed && (noSession || noRole):
+				t.Errorf("%s: %s is refused with %d, want access", route, who, resp.StatusCode)
+			case !isAllowed && slices.Contains(users, who) && !noRole:
+				t.Errorf("%s: %s gets %d, want 403", route, who, resp.StatusCode)
+			case !isAllowed && !slices.Contains(users, who) && !noSession:
+				t.Errorf("%s: %s gets %d, want 401", route, who, resp.StatusCode)
+			}
+		}
+	}
+}
+
+// foreign says what a user gets for the hidden content of somebody else. Routes of
+// moderators and administrators are not here: they are for the content of others.
+var foreign = map[string]struct {
+	body   object
+	status int
+}{
+	"GET /api/v1/channels/{channelId}":                 {nil, 200}, // public, without the draft
+	"PUT /api/v1/channels/{channelId}":                 {object{"handle": "stolen", "title": "Чуже", "description": ""}, 404},
+	"PUT /api/v1/channels/{channelId}/subscription":    {nil, 204}, // public
+	"DELETE /api/v1/channels/{channelId}/subscription": {nil, 204},
+	"GET /api/v1/channels/{channelId}/videos":          {nil, 200}, // only published ones
+
+	"GET /api/v1/videos/{videoId}":                 {nil, 404},
+	"GET /api/v1/videos/{videoId}/hls/{playlist}":  {nil, 404},
+	"GET /api/v1/videos/{videoId}/similar":         {nil, 404},
+	"PUT /api/v1/videos/{videoId}/like":            {nil, 404},
+	"DELETE /api/v1/videos/{videoId}/like":         {nil, 404},
+	"GET /api/v1/videos/{videoId}/comments":        {nil, 404},
+	"POST /api/v1/videos/{videoId}/comments":       {object{"body": "Чуже"}, 404},
+	"GET /api/v1/videos/{videoId}/comments/stream": {nil, 404},
+	"POST /api/v1/videos/{videoId}/watch-events": {
+		object{"viewId": uuid.NewString(), "kind": "start", "positionMs": 0}, 404},
+	"DELETE /api/v1/history/{videoId}": {nil, 404},
+
+	"PUT /api/v1/comments/{commentId}":    {object{"body": "Чуже"}, 404},
+	"DELETE /api/v1/comments/{commentId}": {nil, 404},
+
+	"GET /api/v1/playlists/{playlistId}":                     {nil, 404},
+	"PUT /api/v1/playlists/{playlistId}":                     {object{"title": "Чуже", "isPublic": true}, 404},
+	"DELETE /api/v1/playlists/{playlistId}":                  {nil, 404},
+	"PUT /api/v1/playlists/{playlistId}/videos":              {object{"videoIds": []string{}}, 404},
+	"PUT /api/v1/playlists/{playlistId}/videos/{videoId}":    {nil, 404},
+	"DELETE /api/v1/playlists/{playlistId}/videos/{videoId}": {nil, 404},
+
+	"POST /api/v1/reports/{contentType}/{contentId}":           {object{"reason": "spam", "details": ""}, 404},
+	"GET /api/v1/rejections/{contentType}/{contentId}":         {nil, 404},
+	"POST /api/v1/rejections/{contentType}/{contentId}/appeal": {object{"text": "Поверніть, будь ласка"}, 404},
+
+	"GET /api/v1/studio/videos/{videoId}": {nil, 404},
+	"PUT /api/v1/studio/videos/{videoId}": {
+		object{"title": "Чуже", "description": "", "categoryId": 1, "tags": []string{}}, 404},
+	"DELETE /api/v1/studio/videos/{videoId}":               {nil, 404},
+	"POST /api/v1/studio/videos/{videoId}/upload":          {object{"contentType": "video/mp4", "sizeBytes": 10}, 404},
+	"POST /api/v1/studio/videos/{videoId}/upload/complete": {nil, 404},
+	"GET /api/v1/studio/videos/{videoId}/stats":            {nil, 404},
+}
+
+func TestForeignContent(t *testing.T) {
+	routes := slices.DeleteFunc(routesFromCode(t), func(route string) bool {
+		return !strings.Contains(route, "{") || strings.Contains(route, "/admin/") || strings.Contains(route, "/moderation/")
+	})
+	wantRows(t, foreign, routes)
+
+	app := newTestApp(t)
+	owner, channel := app.author(t)
+	videoID := app.processedVideo(t, owner)
+	app.setStatus(t, uuid.MustParse(videoID), video.StatusPublished)
+	commentID := app.newComment(t, owner, uuid.MustParse(videoID), "reject")
+	app.setStatus(t, uuid.MustParse(videoID), video.StatusRejected)
+	playlistID := owner.newPlaylist(false).ID
+	owner.addToPlaylist(http.StatusNoContent, playlistID, uuid.MustParse(videoID))
+	app.exec(t, "UPDATE playlists SET status = 'rejected' WHERE id = $1", playlistID)
+	app.exec(t, "UPDATE channels SET status = 'rejected' WHERE id = $1", channel.ID)
+
+	content := map[string]string{
+		"video": videoID, "comment": commentID.String(), "playlist": playlistID.String(), "channel": channel.ID.String(),
+	}
+	ownPages := []string{"/channels/" + channel.ID.String(), "/studio/videos/" + videoID, "/playlists", playlistPath(playlistID)}
+	for kind, id := range content {
+		ownPages = append(ownPages, "/rejections/"+kind+"/"+id)
+	}
+	snapshot := func() string {
+		var all strings.Builder
+		for _, page := range ownPages {
+			// Signatures of links change with the time.
+			all.WriteString(regexp.MustCompile(`X-Amz-[^"]*`).ReplaceAllString(owner.raw(page), "") + "\n")
+		}
+		return all.String()
+	}
+	before := snapshot()
+
+	stranger, _ := app.author(t)
+	for _, route := range routes {
+		row := foreign[route]
+		for kind, id := range content {
+			if !strings.Contains(route, "{contentType}") && kind != "video" {
+				continue
+			}
+			if strings.Contains(route, "/reports/") && kind != "video" && kind != "comment" {
+				continue // cannot be reported
+			}
+			method, path := fill(route, map[string]string{
+				"videoId": videoID, "commentId": commentID.String(), "playlistId": playlistID.String(),
+				"channelId": channel.ID.String(), "contentType": kind, "contentId": id, "playlist": "master.m3u8",
+			})
+			if strings.HasSuffix(route, "/stats") {
+				path += "?timezone=UTC" // required, without it the answer is 400
+			}
+			var body any
+			if row.body != nil {
+				body = row.body
+			}
+			if got := stranger.do(method, path, body, nil).StatusCode; got != row.status {
+				t.Errorf("%s with the %s of another user: status = %d, want %d", route, kind, got, row.status)
+			}
+		}
+	}
+
+	var seen channelBody
+	stranger.want(http.StatusOK, "GET", "/channels/"+channel.ID.String(), nil, &seen)
+	if seen.Title == channel.Title || seen.Check != nil {
+		t.Errorf("a stranger sees the rejected name of a channel: %+v", seen)
+	}
+	if got := stranger.raw("/channels/" + channel.ID.String() + "/videos"); strings.Contains(got, videoID) {
+		t.Errorf("a stranger sees a rejected video in the list: %s", got)
+	}
+	if after := snapshot(); after != before {
+		t.Errorf("a stranger has changed the content:\n%s\nwas:\n%s", after, before)
+	}
+
+	// Moderators see hidden videos, but the studio of the author is closed to them too.
+	moderator, user := app.moderator(t)
+	if _, err := app.identity.GrantRole(t.Context(), user.Email, identity.RoleAuthor); err != nil {
+		t.Fatal(err)
+	}
+	moderator.want(http.StatusOK, "GET", "/videos/"+videoID, nil, nil)
+	moderator.want(http.StatusNotFound, "GET", "/studio/videos/"+videoID, nil, nil)
+	moderator.want(http.StatusNotFound, "GET", playlistPath(playlistID), nil, nil)
+}

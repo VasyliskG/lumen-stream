@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -70,6 +72,47 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 			}
 			if _, err := Load(); err == nil {
 				t.Fatal("Load() error = nil, want an error")
+			}
+		})
+	}
+}
+
+// The names of the passwords in .env.example and the code must not drift apart.
+func TestProductionRejectsExamplePasswords(t *testing.T) {
+	raw, err := os.ReadFile("../../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	example := map[string]string{}
+	for line := range strings.Lines(string(raw)) {
+		if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			example[name] = value
+		}
+	}
+	password, secret := example["POSTGRES_PASSWORD"], example["S3_SECRET_KEY"]
+	if password == "" || secret == "" {
+		t.Fatal(".env.example has no passwords")
+	}
+	for name, tc := range map[string]struct {
+		env, database, secret string
+		want                  string // part of the error
+	}{
+		"development":      {"development", password, secret, ""},
+		"own passwords":    {"production", "own", "own", ""},
+		"example database": {"production", password, "own", "POSTGRES_PASSWORD"},
+		"example storage":  {"production", "own", secret, "S3_SECRET_KEY"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setRequired(t)
+			t.Setenv("APP_ENV", tc.env)
+			t.Setenv("DATABASE_URL", "postgres://lumen:"+tc.database+"@postgres:5432/lumen")
+			t.Setenv("S3_SECRET_KEY", tc.secret)
+			_, err := Load()
+			if tc.want == "" && err != nil {
+				t.Errorf("Load() error = %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Load() error = %v, want it to name %s", err, tc.want)
 			}
 		})
 	}

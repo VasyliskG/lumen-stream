@@ -307,6 +307,9 @@ func TestModerationSettingsRefused(t *testing.T) {
 				{"PUT", "/moderation/rules/" + rule.ID.String(), tc.rule, stopWord("слово")},
 				{"PUT", "/moderation/thresholds", tc.other, []object{}},
 			} {
+				if tc.answer.status == 409 && request.path == "/moderation/thresholds" {
+					continue // the contract of the service has no conflict here
+				}
 				var got errorBody
 				moderator.want(request.status, request.method, request.path, request.body, &got)
 				if tc.message != "" && got.Error != tc.message {
@@ -316,7 +319,9 @@ func TestModerationSettingsRefused(t *testing.T) {
 					t.Errorf("%s %s: fields = %v", request.method, request.path, got.Fields)
 				}
 			}
-			if tc.answer.status != 200 { // a deletion has no answer to check
+			// A deletion has no answer to check, and by its contract the service does not
+			// refuse it as invalid or as a conflict.
+			if !slices.Contains([]int{200, 400, 409}, tc.answer.status) {
 				moderator.want(tc.rule, "DELETE", "/moderation/rules/"+rule.ID.String(), nil, nil)
 			}
 		})
@@ -343,10 +348,10 @@ func TestModerationSettingsWithoutService(t *testing.T) {
 		check()
 	}
 
-	srv := httptest.NewServer(NewRouter(Deps{
-		Logger: app.logger, Identity: app.identity, Limiter: app.limiter,
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1,
 		Rules: moderation.NewSettings(app.pool, nil, app.logger),
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	moderator, _ = app.moderator(t)
@@ -360,10 +365,10 @@ func TestModerationSettingsWithoutAuditLog(t *testing.T) {
 	app := newTestApp(t)
 	var log bytes.Buffer
 	app.logger = slog.New(slog.NewTextHandler(&log, nil))
-	srv := httptest.NewServer(NewRouter(Deps{
-		Logger: slog.New(slog.DiscardHandler), Identity: app.identity, Limiter: app.limiter,
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: slog.New(slog.DiscardHandler), Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1,
 		Rules: app.moderation.settings(t, app),
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	moderator, user := app.moderator(t)

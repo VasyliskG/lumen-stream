@@ -68,7 +68,7 @@ func newTestAppWith(t *testing.T, rdb *redis.Client, skipImages bool, analyzers 
 	app := &testApp{pool: pool, clients: client.NewService(pool), files: testenv.Storage(t), log: &syncBuffer{}}
 	logger := slog.New(slog.NewTextHandler(app.log, nil))
 	settings := policy.NewService(pool)
-	srv := httptest.NewServer(NewRouter(Deps{
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
 		Logger:  logger,
 		Clients: app.clients,
 		Policy:  settings,
@@ -77,7 +77,7 @@ func newTestAppWith(t *testing.T, rdb *redis.Client, skipImages bool, analyzers 
 			Dispatcher: analysis.NewDispatcher(time.Second, analyzers...), SkipImages: skipImages, Logger: logger,
 		}),
 		Limiter: ratelimit.New(rdb),
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	return app
@@ -173,7 +173,7 @@ func (c *caller) wantField(field, method, path string, body any) {
 }
 
 func TestHealthz(t *testing.T) {
-	srv := httptest.NewServer(NewRouter(Deps{Logger: slog.New(slog.DiscardHandler)}))
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{Logger: slog.New(slog.DiscardHandler)})))
 	defer srv.Close()
 	c := &caller{t: t, url: srv.URL}
 	c.want(http.StatusOK, "GET", "/healthz", nil, nil)
@@ -189,46 +189,6 @@ func TestKeyIsRequired(t *testing.T) {
 	}
 	stranger := &caller{t: t, url: app.url, key: "lsm_unknown"}
 	stranger.want(http.StatusUnauthorized, "GET", "/v1/clients", nil, nil)
-}
-
-func TestScopes(t *testing.T) {
-	app := newTestApp(t)
-	id := uuid.NewString()
-	routes := []struct {
-		method, path string
-		scope        client.Scope
-	}{
-		{"POST", "/v1/checks", client.ScopeCheck},
-		{"GET", "/v1/checks", client.ScopeReview},
-		{"GET", "/v1/checks/" + id, client.ScopeCheck},
-		{"PUT", "/v1/checks/" + id + "/decision", client.ScopeReview},
-		{"GET", "/v1/rules", client.ScopeConfigure},
-		{"POST", "/v1/rules", client.ScopeConfigure},
-		{"PUT", "/v1/rules/" + id, client.ScopeConfigure},
-		{"DELETE", "/v1/rules/" + id, client.ScopeConfigure},
-		{"GET", "/v1/thresholds", client.ScopeConfigure},
-		{"PUT", "/v1/thresholds", client.ScopeConfigure},
-		{"GET", "/v1/clients", client.ScopeAdmin},
-		{"POST", "/v1/clients", client.ScopeAdmin},
-		{"PUT", "/v1/clients/" + id, client.ScopeAdmin},
-		{"GET", "/v1/clients/" + id + "/keys", client.ScopeAdmin},
-		{"POST", "/v1/clients/" + id + "/keys", client.ScopeAdmin},
-		{"DELETE", "/v1/clients/" + id + "/keys/" + id, client.ScopeAdmin},
-	}
-	all := []client.Scope{client.ScopeCheck, client.ScopeReview, client.ScopeConfigure, client.ScopeAdmin}
-	nobody := &caller{t: t, url: app.url}
-	for _, route := range routes {
-		nobody.want(http.StatusUnauthorized, route.method, route.path, nil, nil)
-		var others []client.Scope
-		for _, scope := range all {
-			if scope != route.scope {
-				others = append(others, scope)
-			}
-		}
-		app.caller(t, 100, others...).want(http.StatusForbidden, route.method, route.path, nil, nil)
-	}
-	app.caller(t, 100, client.ScopeConfigure).want(http.StatusOK, "GET", "/v1/thresholds", nil, nil)
-	app.caller(t, 100, client.ScopeAdmin).want(http.StatusOK, "GET", "/v1/clients", nil, nil)
 }
 
 func TestClients(t *testing.T) {

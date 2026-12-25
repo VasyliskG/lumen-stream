@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -80,5 +82,49 @@ func TestImageModelTurnsSkippingOff(t *testing.T) {
 		if err != nil || cfg.SkipImages != (model == "") {
 			t.Errorf("%s with the model %q: skip images = %v, %v", env, model, cfg.SkipImages, err)
 		}
+	}
+}
+
+// The names of the passwords in .env.example and the code must not drift apart.
+func TestProductionRejectsExamplePasswords(t *testing.T) {
+	raw, err := os.ReadFile("../../../.env.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	example := map[string]string{}
+	for line := range strings.Lines(string(raw)) {
+		if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+			example[name] = value
+		}
+	}
+	password, secret := example["POSTGRES_PASSWORD"], example["S3_SECRET_KEY"]
+	if password == "" || secret == "" {
+		t.Fatal(".env.example has no passwords")
+	}
+	for name, tc := range map[string]struct {
+		env, database, secret string
+		want                  string // part of the error
+	}{
+		"development":      {"development", password, secret, ""},
+		"own passwords":    {"production", "own", "own", ""},
+		"example database": {"production", password, "own", "POSTGRES_PASSWORD"},
+		"example storage":  {"production", "own", secret, "S3_SECRET_KEY"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("REDIS_URL", "redis://redis")
+			t.Setenv("S3_ENDPOINT", "http://s3")
+			t.Setenv("S3_PUBLIC_URL", "http://s3")
+			t.Setenv("S3_ACCESS_KEY", "key")
+			t.Setenv("APP_ENV", tc.env)
+			t.Setenv("DATABASE_URL", "postgres://lumen:"+tc.database+"@postgres:5432/lumen")
+			t.Setenv("S3_SECRET_KEY", tc.secret)
+			_, err := Load()
+			if tc.want == "" && err != nil {
+				t.Errorf("Load() error = %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Errorf("Load() error = %v, want it to name %s", err, tc.want)
+			}
+		})
 	}
 }

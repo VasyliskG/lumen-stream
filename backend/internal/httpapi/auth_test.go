@@ -68,7 +68,7 @@ func newTestApp(t *testing.T) *testApp {
 	t.Cleanup(stop)
 	go hub.Run(ctx)
 	app.notifier, app.cutRedis, app.stop = notification.NewNotifier(pool, signals, app.logger), cut, stop
-	srv := httptest.NewServer(NewRouter(Deps{
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
 		Logger:         app.logger,
 		Identity:       app.identity,
 		Catalog:        catalog.NewService(pool, app.files),
@@ -90,7 +90,7 @@ func newTestApp(t *testing.T) *testApp {
 		StreamPing:     100 * time.Millisecond,
 		Limiter:        app.limiter,
 		TrustedProxies: 1,
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	t.Cleanup(stop) // runs first, so the server does not wait for open streams
 	app.srv, app.url = srv, srv.URL
@@ -417,6 +417,10 @@ func TestClientIP(t *testing.T) {
 		{"forged entry on the left", 1, "1.1.1.1, 203.0.113.9", "203.0.113.9"},
 		{"two proxies", 2, "1.1.1.1, 203.0.113.9, 10.0.0.2", "203.0.113.9"},
 		{"header is missing", 1, "", "192.0.2.1"},
+		{"fewer entries than proxies", 2, "203.0.113.9", "192.0.2.1"},
+		{"not an address", 1, "unknown", "192.0.2.1"},
+		{"IPv6 home network", 1, "2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"},
+		{"IPv4 inside IPv6", 1, "::ffff:203.0.113.9", "203.0.113.9"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest("GET", "/", nil)

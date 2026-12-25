@@ -485,10 +485,10 @@ func TestModerationWithoutService(t *testing.T) {
 	app := newTestApp(t)
 	owner, _ := app.author(t)
 	q := app.queuedVideo(t, owner)
-	srv := httptest.NewServer(NewRouter(Deps{
-		Logger: app.logger, Identity: app.identity, Limiter: app.limiter,
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1,
 		Moderation: moderation.NewQueue(app.pool, nil, app.logger),
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	moderator, _ := app.moderator(t)

@@ -81,7 +81,7 @@ make web       # web client on http://localhost:5173, /api is proxied to the API
 
 Run `make help` for all targets, `make test` and `make lint` before pushing.
 
-`make tools` downloads actionlint, hadolint, Gitleaks, sqlc, Squawk and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks run in CI, and once a week without new commits. `scripts/lint-migrations.sh` checks new migrations with Squawk; the rules are in `.squawk.toml`.
+`make tools` downloads actionlint, hadolint, Gitleaks, sqlc, Squawk and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks and CodeQL run in CI, and once a week without new commits. `scripts/lint-migrations.sh` checks new migrations with Squawk; the rules are in `.squawk.toml`.
 
 Commit subjects follow `DYP-<number>: <summary>`, where the number is the task in the tracker.
 
@@ -90,7 +90,7 @@ The API server reads its settings from environment variables:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `API_ADDR` | `:8080` | listen address |
-| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
+| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string |
 | `REDIS_URL` | required | Redis connection string |
@@ -98,7 +98,7 @@ The API server reads its settings from environment variables:
 | `S3_PUBLIC_URL` | required | address of the site in the browser; upload links are signed for it |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
-| `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
+| `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client. The limits of sign-in count an IPv4 address or a /64 network of IPv6 |
 | `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and in the moderator queue only reports and appeals can be decided |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
 
@@ -202,12 +202,12 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `MODERATION_ADDR` | `:8090` | listen address |
-| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs) |
+| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
 | `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
 | `REDIS_URL` | required | Redis connection string |
 | `S3_ENDPOINT` | required | object storage address for the service |
-| `S3_PUBLIC_URL` | required | object storage address for the browsers of moderators; links to images are signed for it. In Docker it is set with `MODERATION_S3_PUBLIC_URL` |
+| `S3_PUBLIC_URL` | required | address that opens the bucket in the browsers of moderators; links to images are signed for it. In Docker it is the address of the site, `MODERATION_S3_PUBLIC_URL` changes it |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
 | `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
 | `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no model for them; not allowed in production, no effect with `MODERATION_IMAGE_MODEL` |
@@ -281,6 +281,16 @@ make down              # stop (data volumes are kept)
 
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
 
+### Security
+
+[docs/security.md](docs/security.md) goes through the OWASP Top 10: what is done, where, how it is checked and what is missing. Before the site is opened to others:
+
+- set `APP_ENV=production`, your own `POSTGRES_PASSWORD` and `S3_SECRET_KEY`, and `PUBLIC_URL` with `https://`. With the passwords from `.env.example` the servers stop with an error. Without `APP_ENV=production` they do not check this, and the session cookie also goes over plain HTTP;
+- set `API_TRUSTED_PROXIES=2` if a gateway stands in front of nginx. The gateway must send `X-Forwarded-For` and `X-Forwarded-Proto`; with `https` in the latter nginx turns on HSTS;
+- open only the port of `web` to the gateway and run `scripts/check-stack.sh`. It asks the running containers about ports, users, rights and networks.
+
+A new route of an API needs a row in `access_test.go` of its service, otherwise the tests fail. The same tests compare every answer with the OpenAPI contract, and a field that the contract does not name is an error.
+
 ### Media files
 
 Files live only in the object storage. The browser uploads a video straight to the bucket with a signed URL that fixes the file type and the exact size (up to 500 MB). The web server passes `/media/` on to the storage, so the bucket works on the same address as the site and stays closed without a signature.
@@ -295,7 +305,7 @@ The title and description of a channel and the title of a public playlist are ch
 
 A Redis Stream keeps a limited number of events, so a long outage or a restart of Redis without its data can lose some of them. At the start and every five minutes the worker compares the waiting videos, comments and names with the events that are still queued and repeats only the missing ones. While the moderation service is down, the queued events are not repeated, so the queue does not grow.
 
-Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
+Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames through the web server, which passes `/moderation/<client>/` on to the storage. The pages show images only from the address of the site, so `MODERATION_S3_PUBLIC_URL` must stay equal to `PUBLIC_URL`.
 
 On the page `/moderation/rules` they change the rules and thresholds that the service applies to the platform. New values work from the next check; published content is not checked again. Every change goes to the audit log with the old and the new values. The key of the platform needs the scope `configure` for this. The scopes of a key do not change, so a platform with an older key needs a new one: add a key to the same client on the page `/admin/clients` or, without the scope `admin`, [with curl](#administration). A new client would start without the rules and the checks of the old one.
 

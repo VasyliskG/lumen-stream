@@ -237,6 +237,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Start the stack
         run: docker compose -f infra/compose.yaml up -d --build --wait --wait-timeout 300
+      - name: Only the web server can be opened, containers have no extra rights
+        run: scripts/check-stack.sh
+      - name: Security headers
+        run: |
+          site=http://127.0.0.1:3000
+          headers() { curl -s -o /dev/null -D - "$@" | tr -d '\r'; }
+          for path in / /assets/none /api/v1/me; do
+            page=$(headers "$site$path")
+            grep -q "^Content-Security-Policy: .*script-src 'self';.*frame-ancestors 'none'" <<<"$page"
+            grep -q '^X-Content-Type-Options: nosniff' <<<"$page"
+            grep -q '^Referrer-Policy: same-origin' <<<"$page"
+            if grep -qE "unsafe-|^Strict-Transport-Security" <<<"$page"; then exit 1; fi
+          done
+          for path in /media/x /moderation/00000000-0000-0000-0000-000000000000/x/0; do
+            headers "$site$path" | grep -q '^Content-Security-Policy: sandbox;'
+          done
+          headers -H 'X-Forwarded-Proto: https' "$site/" | grep -q '^Strict-Transport-Security: max-age='
+      - name: Production does not start with the passwords from the repository
+        run: |
+          for service in api worker moderation; do
+            if log=$(docker compose -f infra/compose.yaml run --rm --no-deps -T -e APP_ENV=production "$service" 2>&1); then
+              exit 1
+            fi
+            grep -q 'POSTGRES_PASSWORD.*public one from .env.example' <<<"$log"
+          done
+      - name: A forged address does not get around the limit of sign-in
+        run: |
+          for i in $(seq 11); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: 9.9.9.$i" -H 'Content-Type: application/json' \
+              http://127.0.0.1:3000/api/v1/auth/login -d '{"email":"nobody@example.com","password":"wrong password"}')
+          done
+          test "$status" = 429
       - name: API answers through the web proxy
         run: |
           body=$(curl -fsS http://127.0.0.1:3000/api/v1/version)

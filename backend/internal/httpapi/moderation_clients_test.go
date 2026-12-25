@@ -275,10 +275,10 @@ func TestModerationClientsUnavailable(t *testing.T) {
 		check(http.StatusBadGateway, code)
 	}
 
-	srv := httptest.NewServer(NewRouter(Deps{
-		Logger: app.logger, Identity: app.identity, Limiter: app.limiter,
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1,
 		Clients: moderation.NewClients(app.pool, nil, app.logger),
-	}))
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	admin, _ = app.admin(t)
@@ -294,9 +294,9 @@ func TestModerationKeyWithoutAuditLog(t *testing.T) {
 	app := newTestApp(t)
 	var log bytes.Buffer
 	app.logger = slog.New(slog.NewTextHandler(&log, nil))
-	srv := httptest.NewServer(NewRouter(Deps{
-		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, Clients: app.moderation.managed(t, app),
-	}))
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1, Clients: app.moderation.managed(t, app),
+	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	admin, user := app.admin(t)
