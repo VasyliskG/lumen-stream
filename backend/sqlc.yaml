@@ -150,3 +150,13 @@ sql:
         sql_package: pgx/v5
         omit_unused_structs: true
         emit_pointers_for_null_types: true
+  - engine: postgresql
+    schema: migrations
+    queries: internal/stats/queries.sql
+    gen:
+      go:
+        package: statsdb
+        out: internal/stats/statsdb
+        sql_package: pgx/v5
+        omit_unused_structs: true
+        emit_pointers_for_null_types: true
