@@ -87,6 +87,11 @@ func (p *Processor) HandleUploaded(ctx context.Context, payload json.RawMessage)
 		return nil
 	}
 	if err != nil {
+		// When the worker stops during the commit, the attempt may be saved although
+		// the answer is lost. Nothing to release means that it was not saved.
+		if ctx.Err() != nil && attempt > 0 && p.release(context.WithoutCancel(ctx), id, attempt) == nil {
+			return nil
+		}
 		return err
 	}
 

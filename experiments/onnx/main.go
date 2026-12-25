@@ -17,6 +17,7 @@ type settings struct {
 	precision string
 	threads   int
 	input     string
+	labels    string
 	runs      int
 	duration  time.Duration
 }
@@ -54,6 +55,7 @@ func start(args []string) error {
 	flags.StringVar(&s.precision, "precision", "int8", "float32 or int8")
 	flags.IntVar(&s.threads, "threads", runtime.NumCPU(), "threads for one inference")
 	flags.StringVar(&s.input, "input", "dataset", "bench of a text model: dataset (real comments) or long (512 tokens)")
+	flags.StringVar(&s.labels, "labels", "", "quality: CSV file with the columns toxic and text instead of the crowdsourced dataset")
 	flags.IntVar(&s.runs, "runs", 300, "bench: number of measured checks")
 	flags.DurationVar(&s.duration, "duration", 10*time.Minute, "soak: how long to work")
 	if err := flags.Parse(args[1:]); err != nil {

@@ -41,7 +41,9 @@ mlruns/
 *.pth
 *.onnx
 *.safetensors
-/moderation/models/
+/moderation/models/*
+!/moderation/models/.gitkeep
+/moderation/lib/
 
 # Media and local service data
 *.mp4
