@@ -12,9 +12,10 @@ import (
 )
 
 const createChannel = `-- name: CreateChannel :one
-INSERT INTO channels (owner_id, handle, title, description)
-VALUES ($1, $2, $3, $4)
-RETURNING id
+INSERT INTO channels (owner_id, handle, title, draft_title, draft_description, status, was_approved)
+VALUES ($1, $2, '@' || $2::text, $3::text,
+        $4::text, 'moderation', false)
+RETURNING id, content_version
 `
 
 type CreateChannelParams struct {
@@ -24,24 +25,49 @@ type CreateChannelParams struct {
 	Description string
 }
 
-func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (uuid.UUID, error) {
+type CreateChannelRow struct {
+	ID             uuid.UUID
+	ContentVersion int32
+}
+
+// Nobody has checked the texts yet, so others see only the handle.
+func (q *Queries) CreateChannel(ctx context.Context, arg CreateChannelParams) (CreateChannelRow, error) {
 	row := q.db.QueryRow(ctx, createChannel,
 		arg.OwnerID,
 		arg.Handle,
 		arg.Title,
 		arg.Description,
 	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i CreateChannelRow
+	err := row.Scan(&i.ID, &i.ContentVersion)
+	return i, err
+}
+
+const dropDraft = `-- name: DropDraft :exec
+UPDATE channels
+SET draft_title = NULL, draft_description = NULL, content_version = content_version + 1, status = 'published'
+WHERE id = $1
+`
+
+// The new version makes a check that is still running outdated.
+func (q *Queries) DropDraft(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dropDraft, id)
+	return err
 }
 
 const getChannel = `-- name: GetChannel :one
-SELECT c.id, c.handle, c.title, c.description,
+SELECT c.id, c.handle,
+       (CASE WHEN o.is_owner THEN COALESCE(c.draft_title, c.title) ELSE c.title END)::text AS title,
+       (CASE WHEN o.is_owner THEN COALESCE(c.draft_description, c.description) ELSE c.description END)::text AS description,
        (SELECT count(*) FROM subscriptions s WHERE s.channel_id = c.id) AS subscriber_count,
        EXISTS (SELECT 1 FROM subscriptions s
-               WHERE s.channel_id = c.id AND s.user_id = $1) AS is_subscribed
+               WHERE s.channel_id = c.id AND s.user_id = $1) AS is_subscribed,
+       o.is_owner, c.status,
+       COALESCE(CASE WHEN o.is_owner AND c.status = 'rejected' THEN (
+           SELECT k.reason FROM content_checks k
+           WHERE k.channel_id = c.id AND k.content_version = c.content_version) END, '')::text AS reason
 FROM channels c
+CROSS JOIN LATERAL (SELECT COALESCE(c.owner_id = $1::uuid, false)::boolean AS is_owner) o
 WHERE c.id = $2
 `
 
@@ -57,8 +83,12 @@ type GetChannelRow struct {
 	Description     string
 	SubscriberCount int64
 	IsSubscribed    bool
+	IsOwner         bool
+	Status          string
+	Reason          string
 }
 
+// Only the owner sees the draft and knows that there is one.
 func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChannelRow, error) {
 	row := q.db.QueryRow(ctx, getChannel, arg.ViewerID, arg.ID)
 	var i GetChannelRow
@@ -69,33 +99,80 @@ func (q *Queries) GetChannel(ctx context.Context, arg GetChannelParams) (GetChan
 		&i.Description,
 		&i.SubscriberCount,
 		&i.IsSubscribed,
+		&i.IsOwner,
+		&i.Status,
+		&i.Reason,
 	)
 	return i, err
 }
 
-const updateChannel = `-- name: UpdateChannel :execrows
-UPDATE channels SET handle = $3, title = $4, description = $5
+const lockOwnChannel = `-- name: LockOwnChannel :one
+SELECT title, description, COALESCE(draft_title, title)::text AS own_title,
+       COALESCE(draft_description, description)::text AS own_description, was_approved
+FROM channels
 WHERE id = $1 AND owner_id = $2
+FOR UPDATE
 `
 
-type UpdateChannelParams struct {
-	ID          uuid.UUID
-	OwnerID     uuid.UUID
-	Handle      string
-	Title       string
-	Description string
+type LockOwnChannelParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
 }
 
-func (q *Queries) UpdateChannel(ctx context.Context, arg UpdateChannelParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateChannel,
-		arg.ID,
-		arg.OwnerID,
-		arg.Handle,
-		arg.Title,
-		arg.Description,
+type LockOwnChannelRow struct {
+	Title          string
+	Description    string
+	OwnTitle       string
+	OwnDescription string
+	WasApproved    bool
+}
+
+func (q *Queries) LockOwnChannel(ctx context.Context, arg LockOwnChannelParams) (LockOwnChannelRow, error) {
+	row := q.db.QueryRow(ctx, lockOwnChannel, arg.ID, arg.OwnerID)
+	var i LockOwnChannelRow
+	err := row.Scan(
+		&i.Title,
+		&i.Description,
+		&i.OwnTitle,
+		&i.OwnDescription,
+		&i.WasApproved,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	return i, err
+}
+
+const setHandle = `-- name: SetHandle :exec
+UPDATE channels
+SET handle = $1, title = CASE WHEN was_approved THEN title ELSE '@' || $1::text END
+WHERE id = $2
+`
+
+type SetHandleParams struct {
+	Handle string
+	ID     uuid.UUID
+}
+
+func (q *Queries) SetHandle(ctx context.Context, arg SetHandleParams) error {
+	_, err := q.db.Exec(ctx, setHandle, arg.Handle, arg.ID)
+	return err
+}
+
+const submitTexts = `-- name: SubmitTexts :one
+UPDATE channels
+SET draft_title = $1::text, draft_description = $2::text,
+    content_version = content_version + 1, status = 'moderation'
+WHERE id = $3
+RETURNING content_version
+`
+
+type SubmitTextsParams struct {
+	Title       string
+	Description string
+	ID          uuid.UUID
+}
+
+func (q *Queries) SubmitTexts(ctx context.Context, arg SubmitTextsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, submitTexts, arg.Title, arg.Description, arg.ID)
+	var content_version int32
+	err := row.Scan(&content_version)
+	return content_version, err
 }

@@ -55,22 +55,76 @@ WHERE comment_id = sqlc.arg(comment_id)::uuid AND content_version = sqlc.arg(con
 -- updated_at stays: it is the time when the author changed the text.
 UPDATE comments SET status = $2 WHERE id = $1;
 
+-- name: LockChannel :one
+SELECT status, content_version, COALESCE(draft_title, '')::text AS draft_title,
+       COALESCE(draft_description, '')::text AS draft_description
+FROM channels WHERE id = $1 FOR UPDATE;
+
+-- name: LockPlaylist :one
+SELECT status, content_version, title FROM playlists WHERE id = $1 FOR UPDATE;
+
+-- name: DropOutdatedNameChecks :exec
+-- One of the identifiers is null here and in the next two queries.
+DELETE FROM content_checks
+WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid)
+  AND content_version < sqlc.arg(content_version) AND status = 'pending';
+
+-- name: StartNameCheck :exec
+INSERT INTO content_checks (channel_id, playlist_id, content_version)
+VALUES (sqlc.narg(channel_id)::uuid, sqlc.narg(playlist_id)::uuid, sqlc.arg(content_version))
+ON CONFLICT DO NOTHING;
+
+-- name: FinishNameCheck :exec
+UPDATE content_checks
+SET status = sqlc.arg(status), external_id = sqlc.narg(external_id), reason = sqlc.narg(reason),
+    categories = sqlc.arg(categories)::text[], is_escalated = sqlc.arg(is_escalated),
+    decided_at = CASE WHEN sqlc.arg(status) = 'review' THEN NULL ELSE now() END
+WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid)
+  AND content_version = sqlc.arg(content_version);
+
+-- name: ApproveChannel :exec
+UPDATE channels
+SET title = draft_title, description = draft_description, draft_title = NULL, draft_description = NULL,
+    status = 'published', was_approved = true
+WHERE id = $1;
+
+-- name: SetChannelStatus :exec
+UPDATE channels SET status = $2 WHERE id = $1;
+
+-- name: SetPlaylistStatus :exec
+UPDATE playlists SET status = $2 WHERE id = $1;
+
+-- name: ListWaitingVideos :many
+SELECT id, content_version FROM videos WHERE status = 'moderation' ORDER BY created_at, id;
+
+-- name: ListWaitingComments :many
+SELECT id, content_version FROM comments WHERE status = 'moderation' ORDER BY updated_at, id;
+
+-- name: ListWaitingChannels :many
+SELECT id, content_version FROM channels WHERE status = 'moderation' ORDER BY created_at, id;
+
+-- name: ListWaitingPlaylists :many
+SELECT id, content_version FROM playlists WHERE status = 'moderation' ORDER BY created_at, id;
+
 -- name: ListQueue :many
 -- Checks of old versions keep the status review, so the versions are compared.
-SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, v.id AS video_id,
+SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, k.channel_id, k.playlist_id, v.id AS video_id,
        u.id AS author_id, u.display_name AS author_name,
-       v.title, v.description, COALESCE(c.body, '')::text AS body,
+       COALESCE(v.title, h.draft_title, p.title, '')::text AS title,
+       COALESCE(v.description, h.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags
 FROM content_checks k
 LEFT JOIN comments c ON c.id = k.comment_id
-JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
-JOIN channels h ON h.id = v.channel_id
-JOIN users u ON u.id = COALESCE(c.author_id, h.owner_id)
+LEFT JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
+LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
+LEFT JOIN playlists p ON p.id = k.playlist_id
+JOIN users u ON u.id = COALESCE(c.author_id, p.owner_id, h.owner_id)
 WHERE k.status = 'review'
-  AND CASE WHEN k.comment_id IS NULL
-           THEN v.status = 'review' AND v.content_version = k.content_version
-           ELSE c.status = 'review' AND c.content_version = k.content_version END
+  AND CASE WHEN k.comment_id IS NOT NULL THEN c.status = 'review' AND c.content_version = k.content_version
+           WHEN k.channel_id IS NOT NULL THEN h.status = 'review' AND h.content_version = k.content_version
+           WHEN k.playlist_id IS NOT NULL THEN p.status = 'review' AND p.content_version = k.content_version
+           ELSE v.status = 'review' AND v.content_version = k.content_version END
   AND (sqlc.arg(category)::text = '' OR sqlc.arg(category) = ANY (k.categories))
   AND (sqlc.narg(after_id)::uuid IS NULL
        OR (k.created_at, k.id) > (sqlc.narg(after_time)::timestamptz, sqlc.narg(after_id)::uuid))
@@ -78,7 +132,7 @@ ORDER BY k.created_at, k.id
 LIMIT sqlc.arg(max_rows);
 
 -- name: GetCheck :one
-SELECT video_id, comment_id, content_version, external_id, status FROM content_checks WHERE id = $1;
+SELECT video_id, comment_id, channel_id, playlist_id, content_version, external_id, status FROM content_checks WHERE id = $1;
 
 -- name: DecideCheck :exec
 UPDATE content_checks SET status = $2, reason = $3, decided_at = now() WHERE id = $1;

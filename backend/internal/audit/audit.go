@@ -97,11 +97,13 @@ func (l *Log) List(ctx context.Context, before *page.Position, limit int32) ([]E
 	return entries, next, nil
 }
 
-// targetNames returns the names of users, videos and comments by identifier. The
-// details of the other targets have their names already.
+// targetNames returns the names of users and content by identifier. The details of the other targets have their names already.
 func (l *Log) targetNames(ctx context.Context, rows []auditdb.ListEntriesRow) (map[string]string, error) {
 	// An empty list is not NULL in the query.
-	params := auditdb.ListTargetNamesParams{UserIds: []uuid.UUID{}, VideoIds: []uuid.UUID{}, CommentIds: []uuid.UUID{}}
+	params := auditdb.ListTargetNamesParams{
+		UserIds: []uuid.UUID{}, VideoIds: []uuid.UUID{}, CommentIds: []uuid.UUID{},
+		ChannelIds: []uuid.UUID{}, PlaylistIds: []uuid.UUID{},
+	}
 	for _, r := range rows {
 		id, err := uuid.Parse(r.TargetID)
 		if err != nil {
@@ -114,6 +116,10 @@ func (l *Log) targetNames(ctx context.Context, rows []auditdb.ListEntriesRow) (m
 			params.VideoIds = append(params.VideoIds, id)
 		case "comment":
 			params.CommentIds = append(params.CommentIds, id)
+		case "channel":
+			params.ChannelIds = append(params.ChannelIds, id)
+		case "playlist":
+			params.PlaylistIds = append(params.PlaylistIds, id)
 		}
 	}
 	found, err := l.q.ListTargetNames(ctx, params)

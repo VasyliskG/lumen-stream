@@ -121,6 +121,10 @@ func TestPlaylistAccess(t *testing.T) {
 	if updated.Title != "Інша назва" || !updated.IsPublic || updated.ItemCount != 1 || updated.OwnerID != ownerUser.ID {
 		t.Fatalf("updated = %+v", updated)
 	}
+	// Nobody has checked the title yet.
+	guest.want(http.StatusNotFound, "GET", path, nil, nil)
+	moderator.want(http.StatusNotFound, "GET", path, nil, nil)
+	app.approve(t, "playlist", p.ID)
 	var public playlistDetailsBody
 	guest.want(http.StatusOK, "GET", path, nil, &public)
 	if public.Title != "Інша назва" || len(public.Videos) != 1 || public.Videos[0].ID != videoID {

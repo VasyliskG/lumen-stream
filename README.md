@@ -98,7 +98,7 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
-| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos and comments wait and are not published, and the moderator queue answers `502` |
+| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and the moderator queue answers `502` |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
 
 `make api` fills in the connection strings for the local Docker services.
@@ -187,7 +187,7 @@ call $api/checks -H 'Idempotency-Key: post-1' \
 
 How the verdict is made:
 
-- Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, but other word forms need their own rules.
+- Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, so such a variant of an existing word is the same rule and answers 409, but other word forms need their own rules.
 - Analyzers return categories with a confidence from 0 to 1, and the client's thresholds turn it into a verdict. A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9.
 - The strictest result wins. An item that no analyzer understands or can read, for example a broken image, gives at least `review` with the category `unchecked`. If an analyzer fails or is late, the answer is `503`, never `allow`.
 - `Idempotency-Key` is required. A repeated key returns the first result, even if the content differs.
@@ -289,6 +289,10 @@ Then the worker sends the title, description, tags and frames to the moderation 
 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
+The title and description of a channel and the title of a public playlist are checked too. The owner sees a new name at once with its status, everyone else sees the last approved one. A channel that was never approved is shown as `@handle`, and a public playlist answers 404 until its title is approved. Private playlists are not checked.
+
+A Redis Stream keeps a limited number of events, so a long outage or a restart of Redis without its data can lose some of them. At the start and every five minutes the worker compares the waiting videos, comments and names with the events that are still queued and repeats only the missing ones. While the moderation service is down, the queued events are not repeated, so the queue does not grow.
+
 Moderators and administrators see the waiting content on the page `/moderation`, the oldest first, with the reasons and the frames. A decision goes to the moderation service first and then to the platform; if the second step fails, repeating the decision finishes it. If the service has lost the check, the platform applies the decision alone. The author sees the reason of a rejected video in the studio. The browser of a moderator loads the frames straight from the storage, so `MODERATION_S3_PUBLIC_URL` must be an address that opens there, not a name inside Docker. On a site with HTTPS it needs HTTPS too.
 
 On the page `/moderation/rules` they change the rules and thresholds that the service applies to the platform. New values work from the next check; published content is not checked again. Every change goes to the audit log with the old and the new values. The key of the platform needs the scope `configure` for this. The scopes of a key do not change, so a platform with an older key needs a new one: add a key to the same client on the page `/admin/clients` or, without the scope `admin`, [with curl](#administration). A new client would start without the rules and the checks of the old one.
@@ -297,7 +301,7 @@ The player gets its playlists from the API, which checks access every time and s
 
 While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video. Clearing the history does not change the number of views.
 
-Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
+Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one, after the check of its title, to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
 

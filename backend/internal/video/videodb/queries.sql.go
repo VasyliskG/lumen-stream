@@ -393,6 +393,30 @@ func (q *Queries) ListTags(ctx context.Context, videoID uuid.UUID) ([]string, er
 	return items, nil
 }
 
+const listUnprocessed = `-- name: ListUnprocessed :many
+SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id
+`
+
+func (q *Queries) ListUnprocessed(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnprocessed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockForProcessing = `-- name: LockForProcessing :one
 SELECT v.status, v.content_version, j.attempts, j.status AS job_status
 FROM videos v

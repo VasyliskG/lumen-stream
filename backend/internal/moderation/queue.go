@@ -13,10 +13,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation/moderationdb"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
+	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -41,8 +44,10 @@ type ContentType string
 
 // Content that goes through moderation.
 const (
-	ContentVideo   ContentType = "video"
-	ContentComment ContentType = "comment"
+	ContentVideo    ContentType = "video"
+	ContentComment  ContentType = "comment"
+	ContentChannel  ContentType = "channel"
+	ContentPlaylist ContentType = "playlist"
 )
 
 // Author is the user who published the content.
@@ -71,7 +76,7 @@ type QueueItem struct {
 	ID          uuid.UUID
 	ContentType ContentType
 	ContentID   uuid.UUID
-	VideoID     uuid.UUID // for a comment, the video under it
+	VideoID     *uuid.UUID // for a comment, the video above it; nil for names
 	Author      Author
 	Texts       []LabeledText
 	FrameURLs   []string
@@ -170,12 +175,12 @@ func unavailable(ctx context.Context, logger *slog.Logger, err error) error {
 // replaces the texts with the ones it has checked.
 func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 	item := QueueItem{
-		ID: r.ID, ContentType: ContentVideo, ContentID: r.VideoID, VideoID: r.VideoID,
+		ID: r.ID, VideoID: r.VideoID,
 		Author: Author{ID: r.AuthorID, DisplayName: r.AuthorName},
 		Note:   r.Reason, CreatedAt: r.CreatedAt,
 	}
-	if r.CommentID != nil {
-		item.ContentType, item.ContentID = ContentComment, *r.CommentID
+	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID)
+	if item.ContentType == ContentComment {
 		item.Texts = []LabeledText{{labelComment, r.Body}}
 		return item
 	}
@@ -187,6 +192,21 @@ func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 		item.Texts = append(item.Texts, LabeledText{labelTags, strings.Join(r.Tags, ", ")})
 	}
 	return item
+}
+
+// contentOf tells what a check is about. The row of a comment may have its video
+// too, otherwise only one identifier is set.
+func contentOf(videoID, commentID, channelID, playlistID *uuid.UUID) (ContentType, uuid.UUID) {
+	switch {
+	case commentID != nil:
+		return ContentComment, *commentID
+	case channelID != nil:
+		return ContentChannel, *channelID
+	case playlistID != nil:
+		return ContentPlaylist, *playlistID
+	default:
+		return ContentVideo, *videoID
+	}
 }
 
 func (item *QueueItem) addDetails(check CheckDetails) {
@@ -282,46 +302,73 @@ func (d *Decision) clean() error {
 	return fields.Err()
 }
 
-// lockedContent is a video or a comment, the other one is nil.
-type lockedContent struct {
-	video   *moderationdb.LockVideoRow
-	comment *moderationdb.LockCommentRow
-}
+// setVerdict saves the result of a check in the content that was locked for it.
+type setVerdict func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error
 
 // lockWaiting locks the content and returns ErrNotInQueue unless this check
 // still waits for a moderator. The worker and the authors lock the content
 // before they change its checks, so the lock protects the check too.
 func lockWaiting(
 	ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow,
-) (lockedContent, error) {
-	var content lockedContent
-	var isWaiting bool
-	var err error
-	if check.VideoID != nil {
-		var v moderationdb.LockVideoRow
-		v, err = q.LockVideo(ctx, *check.VideoID)
-		isWaiting = video.Status(v.Status) == video.StatusReview && v.ContentVersion == check.ContentVersion
-		content.video = &v
-	} else {
-		var c moderationdb.LockCommentRow
-		c, err = q.LockComment(ctx, *check.CommentID)
-		isWaiting = comment.Status(c.Status) == comment.StatusReview && c.ContentVersion == check.ContentVersion
-		content.comment = &c
-	}
+) (setVerdict, error) {
+	isWaiting, set, err := lockContent(ctx, q, check)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return content, ErrCheckNotFound
+		return nil, ErrCheckNotFound
 	}
 	if err != nil {
-		return content, fmt.Errorf("lock content: %w", err)
+		return nil, fmt.Errorf("lock content: %w", err)
 	}
 	locked, err := q.GetCheck(ctx, id)
 	if err != nil {
-		return content, fmt.Errorf("get locked check: %w", err)
+		return nil, fmt.Errorf("get locked check: %w", err)
 	}
 	if !isWaiting || locked.Status != checkReview {
-		return content, ErrNotInQueue
+		return nil, ErrNotInQueue
 	}
-	return content, nil
+	return set, nil
+}
+
+// lockContent locks what the check is about and tells whether the checked
+// version waits for a moderator.
+func lockContent(
+	ctx context.Context, q *moderationdb.Queries, check moderationdb.GetCheckRow,
+) (isWaiting bool, set setVerdict, err error) {
+	version := check.ContentVersion
+	kind, id := contentOf(check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID)
+	switch kind {
+	case ContentComment:
+		found, err := q.LockComment(ctx, id)
+		return comment.Status(found.Status) == comment.StatusReview && found.ContentVersion == version,
+			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
+				status := comment.StatusRejected
+				if verdict == VerdictAllow {
+					status = comment.StatusPublished
+				}
+				return setCommentStatus(ctx, tx, q, id, found, status)
+			}, err
+	case ContentChannel:
+		found, err := q.LockChannel(ctx, id)
+		return channel.Status(found.Status) == channel.StatusReview && found.ContentVersion == version,
+			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
+				return setChannelVerdict(ctx, tx, q, outbox.ChannelEvent{ChannelID: id, ContentVersion: version}, verdict)
+			}, err
+	case ContentPlaylist:
+		found, err := q.LockPlaylist(ctx, id)
+		return playlist.Status(found.Status) == playlist.StatusReview && found.ContentVersion == version,
+			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
+				return setPlaylistVerdict(ctx, tx, q, outbox.PlaylistEvent{PlaylistID: id, ContentVersion: version}, verdict)
+			}, err
+	default:
+		found, err := q.LockVideo(ctx, id)
+		return video.Status(found.Status) == video.StatusReview && found.ContentVersion == version,
+			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
+				status := video.StatusRejected
+				if verdict == VerdictAllow {
+					status = video.StatusPublished
+				}
+				return setVideoStatus(ctx, tx, q, id, found, status)
+			}, err
+	}
 }
 
 func (s *Queue) apply(
@@ -329,7 +376,7 @@ func (s *Queue) apply(
 ) error {
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		content, err := lockWaiting(ctx, q, id, check)
+		set, err := lockWaiting(ctx, q, id, check)
 		if err != nil {
 			return err
 		}
@@ -338,28 +385,11 @@ func (s *Queue) apply(
 		}); err != nil {
 			return fmt.Errorf("save the decision: %w", err)
 		}
-		if err := setContentStatus(ctx, tx, q, check, content, decision.Outcome); err != nil {
+		if err := set(ctx, tx, q, decision.Outcome); err != nil {
 			return err
 		}
 		return addAudit(ctx, q, id, check, decision, appliedBy)
 	})
-}
-
-func setContentStatus(
-	ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, check moderationdb.GetCheckRow, content lockedContent, outcome Verdict,
-) error {
-	if content.video != nil {
-		status := video.StatusRejected
-		if outcome == VerdictAllow {
-			status = video.StatusPublished
-		}
-		return setVideoStatus(ctx, tx, q, *check.VideoID, *content.video, status)
-	}
-	status := comment.StatusRejected
-	if outcome == VerdictAllow {
-		status = comment.StatusPublished
-	}
-	return setCommentStatus(ctx, tx, q, *check.CommentID, *content.comment, status)
 }
 
 // addAudit names the moderator who made the decision. Another one may have
@@ -384,11 +414,8 @@ func addAudit(
 	if moderatorID, err := uuid.Parse(decision.ModeratorRef); err == nil {
 		entry.ActorID = &moderatorID
 	}
-	if check.VideoID != nil {
-		entry.TargetType, entry.TargetID = string(ContentVideo), check.VideoID.String()
-	} else {
-		entry.TargetType, entry.TargetID = string(ContentComment), check.CommentID.String()
-	}
+	kind, contentID := contentOf(check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID)
+	entry.TargetType, entry.TargetID = string(kind), contentID.String()
 	if err := q.AddAuditEntry(ctx, entry); err != nil {
 		return fmt.Errorf("add audit entry: %w", err)
 	}

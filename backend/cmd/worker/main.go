@@ -1,6 +1,7 @@
 // Command worker runs the background jobs of the platform: it delivers events
-// from the database to Redis Streams, converts videos, sends them and the
-// comments to moderation, notifies users and removes the files of deleted videos.
+// from the database to Redis Streams, repeats the lost ones, converts videos,
+// sends them, the comments and the names to moderation, notifies users and
+// removes the files of deleted videos.
 package main
 
 import (
@@ -80,30 +81,38 @@ func run() error {
 	// One conversion at a time already uses all processor cores.
 	jobs := []func(context.Context){
 		outbox.NewRelay(pool, rdb, logger).Run,
-		consumer(outbox.VideoUploaded, "transcoding", processor.HandleUploaded).Run,
+		consumer(outbox.VideoUploaded, video.Group, processor.HandleUploaded).Run,
 		consumer(outbox.VideoDeleted, "file-cleanup", processor.HandleDeleted).Run,
 		consumer(outbox.VideoStatusChanged, "notifications", notifier.HandleVideoStatus).Run,
 		consumer(outbox.CommentChecked, "notifications", notifier.HandleComment).Run,
+		consumer(outbox.ChannelRejected, "notifications", notifier.HandleChannelRejected).Run,
+		consumer(outbox.PlaylistRejected, "notifications", notifier.HandlePlaylistRejected).Run,
 		notifier.RunCleaner,
 	}
+	sources := []outbox.Source{video.Source()}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.
-		logger.Warn("MODERATION_URL is not set: new videos and comments wait for moderation and are not published")
+		logger.Warn("MODERATION_URL is not set: new videos, comments and names wait for moderation and are not published")
 	} else {
 		client, err := moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey)
 		if err != nil {
 			return err
 		}
 		checker := moderation.NewChecker(pool, files, client, logger)
-		for _, topic := range []outbox.Topic{outbox.VideoProcessed, outbox.VideoTextChanged} {
-			c := consumer(topic, "moderation", checker.HandleVideo)
+		for topic, handler := range map[outbox.Topic]stream.Handler{
+			outbox.VideoProcessed:    checker.HandleVideo,
+			outbox.VideoTextChanged:  checker.HandleVideo,
+			outbox.CommentSubmitted:  checker.HandleComment,
+			outbox.ChannelSubmitted:  checker.HandleChannel,
+			outbox.PlaylistSubmitted: checker.HandlePlaylist,
+		} {
+			c := consumer(topic, moderation.Group, handler)
 			c.Deliveries = checkDeliveries
 			jobs = append(jobs, c.Run)
 		}
-		comments := consumer(outbox.CommentSubmitted, "moderation", checker.HandleComment)
-		comments.Deliveries = checkDeliveries
-		jobs = append(jobs, comments.Run)
+		sources = append(sources, moderation.Sources()...)
 	}
+	jobs = append(jobs, outbox.NewRecovery(pool, rdb, logger, sources...).Run)
 	logger.Info("worker started", "name", name)
 	var wg sync.WaitGroup
 	for _, job := range jobs {

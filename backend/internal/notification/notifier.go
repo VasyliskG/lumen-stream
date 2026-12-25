@@ -43,8 +43,10 @@ func NewNotifier(pool *pgxpool.Pool, signals *Signals, logger *slog.Logger) *Not
 // payload is what a row keeps. The texts are not here, because they can be
 // changed, hidden or deleted later.
 type payload struct {
-	VideoID        uuid.UUID `json:"videoId"`
+	VideoID        uuid.UUID `json:"videoId,omitzero"`
 	CommentID      uuid.UUID `json:"commentId,omitzero"`
+	ChannelID      uuid.UUID `json:"channelId,omitzero"`
+	PlaylistID     uuid.UUID `json:"playlistId,omitzero"`
 	ContentVersion int32     `json:"contentVersion"`
 	FailureCode    string    `json:"failureCode,omitempty"`
 }
@@ -168,6 +170,59 @@ func (n *Notifier) notifyAboutComment(
 		return fmt.Errorf("notify about a comment: %w", err)
 	}
 	return n.signals.notifyUsers(ctx, receiver)
+}
+
+// HandleChannelRejected tells the owner that the new texts of the channel are
+// rejected.
+func (n *Notifier) HandleChannelRejected(ctx context.Context, raw json.RawMessage) error {
+	var event outbox.ChannelEvent
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return fmt.Errorf("decode event: %w", err)
+	}
+	if event.ChannelID == uuid.Nil {
+		return errors.New("event has no channel")
+	}
+	owner, err := n.q.GetChannelOwner(ctx, event.ChannelID)
+	return n.notifyAboutName(ctx, KindChannelRejected, owner, err, event.ChannelID,
+		payload{ChannelID: event.ChannelID, ContentVersion: event.ContentVersion})
+}
+
+// HandlePlaylistRejected tells the owner that the title of the playlist is
+// rejected.
+func (n *Notifier) HandlePlaylistRejected(ctx context.Context, raw json.RawMessage) error {
+	var event outbox.PlaylistEvent
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return fmt.Errorf("decode event: %w", err)
+	}
+	if event.PlaylistID == uuid.Nil {
+		return errors.New("event has no playlist")
+	}
+	owner, err := n.q.GetPlaylistOwner(ctx, event.PlaylistID)
+	return n.notifyAboutName(ctx, KindPlaylistRejected, owner, err, event.PlaylistID,
+		payload{PlaylistID: event.PlaylistID, ContentVersion: event.ContentVersion})
+}
+
+// notifyAboutName takes the error of the search for the owner too.
+func (n *Notifier) notifyAboutName(
+	ctx context.Context, kind Kind, owner uuid.UUID, ownerErr error, id uuid.UUID, about payload,
+) error {
+	if errors.Is(ownerErr, pgx.ErrNoRows) {
+		return nil // deleted
+	}
+	if ownerErr != nil {
+		return fmt.Errorf("get the owner: %w", ownerErr)
+	}
+	body, err := json.Marshal(about)
+	if err != nil {
+		return fmt.Errorf("encode payload: %w", err)
+	}
+	if err := n.q.AddNotification(ctx, notificationdb.AddNotificationParams{
+		UserID: owner, Kind: string(kind), Payload: body,
+		DedupKey: fmt.Sprintf("%s:%s:%d", kind, id, about.ContentVersion),
+	}); err != nil {
+		return fmt.Errorf("notify about a name: %w", err)
+	}
+	return n.signals.notifyUsers(ctx, owner)
 }
 
 // RunCleaner deletes old notifications until the context is cancelled.

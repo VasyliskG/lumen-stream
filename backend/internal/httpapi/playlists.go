@@ -26,6 +26,8 @@ type playlistBody struct {
 	IsPublic      bool      `json:"isPublic"`
 	ItemCount     int       `json:"itemCount"`
 	ContainsVideo *bool     `json:"containsVideo,omitempty"`
+	// Check is only for the owner.
+	Check *nameCheckBody `json:"check"`
 }
 
 type playlistDetailsBody struct {
@@ -33,8 +35,12 @@ type playlistDetailsBody struct {
 	Videos []videoCardBody `json:"videos"`
 }
 
-func newPlaylistBody(p playlist.Playlist) playlistBody {
-	return playlistBody{ID: p.ID, OwnerID: p.OwnerID, Title: p.Title, IsPublic: p.IsPublic, ItemCount: p.ItemCount}
+func newPlaylistBody(p playlist.Playlist, viewer uuid.UUID) playlistBody {
+	body := playlistBody{ID: p.ID, OwnerID: p.OwnerID, Title: p.Title, IsPublic: p.IsPublic, ItemCount: p.ItemCount}
+	if p.OwnerID == viewer && p.Status != playlist.StatusUnchecked {
+		body.Check = &nameCheckBody{Status: string(p.Status), Reason: p.Reason}
+	}
+	return body
 }
 
 func (s *server) allowPlaylistChange(w http.ResponseWriter, r *http.Request) bool {
@@ -58,7 +64,7 @@ func (s *server) listMyPlaylists(w http.ResponseWriter, r *http.Request) {
 	}
 	body := make([]playlistBody, 0, len(playlists))
 	for _, p := range playlists {
-		b := newPlaylistBody(p.Playlist)
+		b := newPlaylistBody(p.Playlist, p.OwnerID)
 		if videoID != nil {
 			b.ContainsVideo = &p.ContainsVideo
 		}
@@ -77,7 +83,7 @@ func (s *server) createPlaylist(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, newPlaylistBody(created))
+	writeJSON(w, http.StatusCreated, newPlaylistBody(created, created.OwnerID))
 }
 
 func (s *server) getPlaylistDetails(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +96,7 @@ func (s *server) getPlaylistDetails(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	body := playlistDetailsBody{playlistBody: newPlaylistBody(p), Videos: make([]videoCardBody, 0, len(cards))}
+	body := playlistDetailsBody{playlistBody: newPlaylistBody(p, currentUser(r.Context()).ID), Videos: make([]videoCardBody, 0, len(cards))}
 	for _, c := range cards {
 		body.Videos = append(body.Videos, newVideoCardBody(c))
 	}
@@ -111,7 +117,7 @@ func (s *server) updatePlaylist(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newPlaylistBody(updated))
+	writeJSON(w, http.StatusOK, newPlaylistBody(updated, updated.OwnerID))
 }
 
 func (s *server) deletePlaylist(w http.ResponseWriter, r *http.Request) {

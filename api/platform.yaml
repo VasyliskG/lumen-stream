@@ -150,7 +150,8 @@ paths:
       tags:
       - channels
       summary: Create own channel
-      description: Grants the `author` role.
+      description: Grants the `author` role. Others see the title and the description after a check, and until then
+        `@handle` instead of the title.
       requestBody:
         required: true
         content:
@@ -200,7 +201,8 @@ paths:
       tags:
       - channels
       summary: Update own channel
-      description: Requires the `author` role.
+      description: A new title or description is checked first, and until then others see the last approved ones.
+        Requires the `author` role.
       parameters:
       - name: channelId
         in: path
@@ -983,7 +985,8 @@ paths:
       summary: Playlist with videos
       description: |-
         Only published videos are listed. A video that is hidden now stays in the playlist and returns to its place
-        when it is published again. A private playlist exists only for its owner.
+        when it is published again. A private playlist exists only for its owner, and so does a public one until its
+        title is approved.
       security:
       - {}
       - session: []
@@ -1008,6 +1011,7 @@ paths:
       tags:
       - playlists
       summary: Rename or change visibility
+      description: The title of a public playlist is checked when it is new or when the playlist becomes public.
       parameters:
       - name: playlistId
         in: path
@@ -2138,6 +2142,23 @@ components:
       required:
       - email
       - password
+    NameCheck:
+      type:
+      - object
+      - 'null'
+      description: The check of the current name. Only the owner gets it, others get null. It is also null for a
+        private playlist whose title was not checked.
+      properties:
+        status:
+          $ref: '#/components/schemas/CommentStatus'
+        reason:
+          type:
+          - string
+          - 'null'
+          description: Why the name was rejected
+      required:
+      - status
+      - reason
     ChannelInput:
       type: object
       properties:
@@ -2171,6 +2192,8 @@ components:
           type: integer
         isSubscribed:
           type: boolean
+        check:
+          $ref: '#/components/schemas/NameCheck'
       required:
       - id
       - handle
@@ -2178,6 +2201,7 @@ components:
       - description
       - subscriberCount
       - isSubscribed
+      - check
     ChannelRef:
       type: object
       properties:
@@ -2527,12 +2551,15 @@ components:
         containsVideo:
           type: boolean
           description: Only in the list of own playlists that was requested with `videoId`
+        check:
+          $ref: '#/components/schemas/NameCheck'
       required:
       - id
       - ownerId
       - title
       - isPublic
       - itemCount
+      - check
     PlaylistDetails:
       allOf:
       - $ref: '#/components/schemas/Playlist'
@@ -2559,6 +2586,8 @@ components:
           - comment_rejected
           - new_video
           - new_comment
+          - channel_rejected
+          - playlist_rejected
         payload:
           $ref: '#/components/schemas/NotificationPayload'
         readAt:
@@ -2602,11 +2631,16 @@ components:
           - string
           - 'null'
           description: The first 200 characters
+        playlistTitle:
+          type:
+          - string
+          - 'null'
+          description: The rejected title, if the playlist still has it
         reason:
           type:
           - string
           - 'null'
-          description: Why the video or the comment was rejected. For `video_failed` it is a code, the same as in
+          description: Why the content was rejected. For `video_failed` it is a code, the same as in
             `StudioVideo`.
       required:
       - videoId
@@ -2614,6 +2648,7 @@ components:
       - channelTitle
       - commentAuthor
       - commentBody
+      - playlistTitle
       - reason
     Finding:
       type: object
@@ -2647,13 +2682,17 @@ components:
           enum:
           - video
           - comment
+          - channel
+          - playlist
         contentId:
           type: string
           format: uuid
         videoId:
-          type: string
+          type:
+          - string
+          - 'null'
           format: uuid
-          description: The video itself or the video of the comment
+          description: The video itself or the video of the comment, null for channels and playlists
         author:
           type: object
           properties:
@@ -2718,7 +2757,7 @@ components:
         reason:
           type: string
           maxLength: 1000
-          description: Required for `reject`; the author of a video sees it
+          description: Required for `reject`; the author sees it
       required:
       - outcome
     ModerationStats:
@@ -2812,8 +2851,8 @@ components:
           type:
           - string
           - 'null'
-          description: Name and email of a user, title of a video or author of a comment. Null when the target is deleted
-            or its name is in `details`
+          description: Name and email of a user, title of a video, address of a channel, author of a comment or owner of a
+            playlist. Null when the target is deleted or its name is in `details`
         details:
           type: object
           additionalProperties: true
