@@ -2,8 +2,6 @@
 
 How well does the moderation service work with its model, rules and thresholds together? [`experiments/onnx`](../onnx/README.md) measured the models alone. Here a client of its own sends every text to `POST /v1/checks`, the same API that the platform uses.
 
-> The labels of the 120 hard examples are a **proposal** until a person confirms them, see [Labels](#labels). The first lines of [`results/report.md`](results/report.md) tell how many are confirmed. The labels of the 400 comments come from a person.
-
 ## Result
 
 Texts of the second half, which neither the rules nor the thresholds have seen. "Stopped" is `review` or `reject`, "rejected" is hidden without a person. In brackets is the 95 % interval.
@@ -83,7 +81,7 @@ This project does not download explicit images, so precision and recall of the i
 
 A violation is an insult, a threat, humiliation of a group of people or an advertisement of gambling. The rest is `ok`, also sharp criticism and quotes of somebody else's insult.
 
-To confirm, open `hard.csv` in a spreadsheet, and write `violation` or `ok` into the column `confirmed`. It wins over `proposed`. Then count again, the service is not needed:
+The author of an example proposed its label, and a second look confirmed all 120 without a change. To change one, open `hard.csv` in a spreadsheet, and write `violation` or `ok` into the column `confirmed`. It wins over `proposed`. Then count again, the service is not needed:
 
 ```bash
 go run . report
@@ -95,6 +93,7 @@ The tables of this file are copied from the report by hand.
 
 - **The sets are small**, so the intervals are wide. A kind of difficulty has 20 texts: its numbers show a direction, not a share.
 - **The hard examples and the rules have the same author**, who knew the second half of the hard examples too. The rules on hard examples may look better than on unknown texts. The second half of the comments was not read before the first run.
+- **The labels of the hard examples were checked, not given blindly.** The person who confirmed them saw the proposed label, so the agreement of 120 of 120 does not measure how clear the examples are.
 - **The mix is not natural.** Rough words are over-represented in the comments, and the hard examples are hard on purpose. On a real site fewer texts are violations, so precision would be lower, and fewer would go to a moderator.
 - **One person labelled the comments.** Some alarms are arguable: rude words about the enemy are sometimes `ok` and sometimes a violation there.
 - The model is measured only for Ukrainian texts, up to 200 characters in the comments.

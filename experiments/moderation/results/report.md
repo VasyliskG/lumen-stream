@@ -2,7 +2,7 @@
 
 Made by `moderation report`, do not edit. The words are explained in [README.md](../README.md).
 
-Confirmed labels of the hard examples: 0 of 120. **The labels of the hard examples are a proposal, the numbers may change.**
+Confirmed labels of the hard examples: 120 of 120. All labels are confirmed by a person.
 
 ## Variants
 
