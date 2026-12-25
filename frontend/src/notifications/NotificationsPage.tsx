@@ -50,7 +50,7 @@ export function NotificationsPage() {
 function useReading(items: Notification[]) {
   const queryClient = useQueryClient();
   const isVisible = useVisible();
-  const { data: unread = 0 } = useQuery(unreadQuery);
+  const { data: unread = 0, dataUpdatedAt } = useQuery(unreadQuery);
   const { mutate: markRead } = useMutation({
     mutationFn: (until: string) => unwrap(api.POST('/notifications/read', { body: { until } })),
     onSuccess: () => queryClient.invalidateQueries(unreadQuery),
@@ -60,7 +60,9 @@ function useReading(items: Notification[]) {
     if (unread === 0) return;
     // The first load of the page may be running already.
     void queryClient.invalidateQueries(notificationsQuery, { cancelRefetch: false });
-  }, [queryClient, unread]);
+    // The number can stay the same when one is read and another one comes, so the
+    // time of the answer counts too.
+  }, [queryClient, unread, dataUpdatedAt]);
 
   // Only the time of the newest one goes to the server, so one that comes in the
   // meantime stays unread.

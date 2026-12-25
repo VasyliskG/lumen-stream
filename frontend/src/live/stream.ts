@@ -14,7 +14,9 @@ export type StreamHandlers = {
 /** The server sends something every 25 seconds. A longer silence is a dead connection. */
 const silenceLimit = 65_000;
 const firstRetry = 5_000;
-const lastRetry = 60_000;
+// With the random part it is still shorter than the silence limit. Otherwise other
+// tabs would take the stream away from a tab that only waits for the server.
+const lastRetry = 40_000;
 
 /** Calls the function when nothing has been heard for too long. */
 function watchSilence(onSilence: () => void) {
@@ -118,7 +120,7 @@ export function shareStream(path: string, handlers: StreamHandlers): () => void 
 
   function receive(message: Message) {
     if (message === 'hello') {
-      if (closeStream && isLive) channel.postMessage('live');
+      if (closeStream) channel.postMessage(isLive ? 'live' : 'off');
       return;
     }
     silence.heard();

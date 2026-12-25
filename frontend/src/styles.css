@@ -153,7 +153,7 @@ textarea {
   min-width: 0;
 }
 
-.account a:not(.button) {
+.account a {
   white-space: nowrap;
 }
 
@@ -360,6 +360,10 @@ textarea {
     display: block;
   }
 
+  .search {
+    min-width: 0;
+  }
+
   .search button {
     padding-inline: 0.75rem;
   }
@@ -375,17 +379,16 @@ textarea {
   }
 }
 
-@media (width < 40rem) {
+/* The sign-in page has a link to the registration too. */
+@media (width < 48rem) {
   .header .button {
     display: none;
   }
+}
 
+@media (width < 40rem) {
   .header:not(:has(+ .stage)) .logo-name {
     display: none;
-  }
-
-  .search {
-    min-width: 0;
   }
 }
 
