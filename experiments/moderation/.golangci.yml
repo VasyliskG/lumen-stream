@@ -1,0 +1,54 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - depguard
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+  settings:
+    depguard:
+      rules:
+        main:
+          deny:
+            - pkg: log$
+              desc: use log/slog
+            - pkg: io/ioutil
+              desc: use io and os
+            - pkg: math/rand$
+              desc: use crypto/rand for secrets, math/rand/v2 for everything else
+    gosec:
+      # The user of this command gives the paths and the address.
+      excludes: [G304, G703, G704]
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: exported
+        - name: indent-error-flow
+        - name: increment-decrement
+        - name: package-comments
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: unexported-return
+        - name: unused-parameter
+        - name: var-declaration
+        - name: var-naming
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters: [bodyclose, gosec]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
