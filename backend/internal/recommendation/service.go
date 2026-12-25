@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation/recommendationdb"
@@ -21,16 +22,19 @@ const (
 	thumbnailTTL = time.Hour
 )
 
-// Service reads the recommendations that the worker has prepared.
+// Service makes recommendations from the similarities that the worker has counted.
 type Service struct {
-	pool  *pgxpool.Pool
-	q     *recommendationdb.Queries
-	files *storage.Storage
+	pool    *pgxpool.Pool
+	q       *recommendationdb.Queries
+	files   *storage.Storage
+	rdb     *redis.Client
+	catalog catalogCache
 }
 
-// NewService returns a service that reads from pool and links to pictures in files.
-func NewService(pool *pgxpool.Pool, files *storage.Storage) *Service {
-	return &Service{pool: pool, q: recommendationdb.New(pool), files: files}
+// NewService returns a service that reads from pool, links to pictures in files
+// and keeps the open feeds in rdb.
+func NewService(pool *pgxpool.Pool, files *storage.Storage, rdb *redis.Client) *Service {
+	return &Service{pool: pool, q: recommendationdb.New(pool), files: files, rdb: rdb}
 }
 
 // Similar returns published videos similar to one that the viewer may see, the
@@ -60,18 +64,26 @@ func (s *Service) Similar(ctx context.Context, viewer video.Viewer, id uuid.UUID
 	}
 	cards := make([]catalog.Card, 0, len(rows))
 	for _, r := range rows {
-		card := catalog.Card{
-			ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
-			Channel: catalog.Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
-		}
-		if r.ThumbnailKey != nil {
-			url, err := s.files.DownloadURL(ctx, *r.ThumbnailKey, thumbnailTTL)
-			if err != nil {
-				return nil, err
-			}
-			card.ThumbnailURL = &url
+		card, err := s.card(ctx, r)
+		if err != nil {
+			return nil, err
 		}
 		cards = append(cards, card)
 	}
 	return cards, nil
+}
+
+func (s *Service) card(ctx context.Context, r recommendationdb.ListSimilarRow) (catalog.Card, error) {
+	card := catalog.Card{
+		ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
+		Channel: catalog.Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
+	}
+	if r.ThumbnailKey != nil {
+		url, err := s.files.DownloadURL(ctx, *r.ThumbnailKey, thumbnailTTL)
+		if err != nil {
+			return catalog.Card{}, err
+		}
+		card.ThumbnailURL = &url
+	}
+	return card, nil
 }

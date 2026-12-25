@@ -364,6 +364,27 @@ The page of a video shows up to 12 similar ones. The worker counts them at start
 
 The new list replaces the old one in one transaction, and only one worker counts at a time. The API looks at the status of every video at the moment of the request, so a hidden video disappears at once. When there are fewer than 12, for example for a video published a minute ago, it adds videos with the same tags, then of the same category, then the most viewed.
 
+### Personal feed
+
+The home page is a feed, `GET /feed`; the catalog with categories, search and sorting is at `/videos`, and its old addresses lead there. The feed is made at the moment of the request ([diagram](docs/diagrams/feed.puml)), so a like changes it at the next visit. Only the similarities of videos are counted in advance.
+
+Every ten places are filled in the same way. When a list ends, the next one takes its places:
+
+| Places | Videos |
+| --- | --- |
+| 7 of 10 | the largest sum of similarities to everything the user has voted for, the code that the evaluation below measures |
+| 2 of 10 | similar to each of the last three votes, so one more like is visible even after a thousand others |
+| 1 of 10 | new videos, at most 14 days old and with fewer than 3 votes, the topics of the user first |
+| the rest | popular videos: by votes of the last 30 days, then by all votes, by views and by date; favourite categories first |
+
+- **Guests and new users** have no votes, so they get the popular and the new videos.
+- **Seen videos.** A vote is a like, a place in a playlist or a view of more than half. Videos with a vote and own videos are not shown. A video left before the middle stays: this may be chance, and it does not count as interest either.
+- **Channels.** At most two videos of one channel go one after another, while there are others.
+- **Pages.** The first page saves the order of the feed, at most 500 videos, in Redis for two hours, and the cursor points into it. A like in the meantime cannot repeat or lose a video. A video hidden in the meantime is skipped.
+- **Freshness.** Votes of the viewer are read every time. The list of videos, their popularity and the factors below stay in the memory of the API for a minute.
+
+**Signals of moderation.** The score of a video is multiplied by a factor of its channel, `1 - (rejected / decided - 0.2)`, but not less than 0.5 and not more than 1. It counts the videos with a decision in the last 90 days, and only the last decision about each. Fewer than two rejected videos change nothing. A video whose current version a moderator has approved always has the factor 1: the decision of a person has priority. The formula is in `backend/internal/recommendation/penalty.go`; search, the catalog, subscriptions and the page of the channel do not use it.
+
 ### Evaluation of recommendations
 
 `backend/cmd/receval` measures the recommendation methods of the platform on open data, see [the protocol and the results](experiments/recommendations/README.md):

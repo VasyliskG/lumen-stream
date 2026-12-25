@@ -74,7 +74,7 @@ func (u *Updater) Update(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("list videos: %w", err)
 		}
-		votes, err := q.ListVotes(ctx)
+		votes, err := q.ListVotes(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("list votes: %w", err)
 		}

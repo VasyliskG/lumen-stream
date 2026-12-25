@@ -39,7 +39,7 @@ type Deps struct {
 	Comments  *comment.Service
 	History   *history.Service
 	Playlists *playlist.Service
-	// Recommender finds similar videos.
+	// Recommender makes the feed and finds similar videos.
 	Recommender *recommendation.Service
 	// Moderation is the queue of moderators.
 	Moderation *moderation.Queue
@@ -97,6 +97,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/v1/channels/{channelId}/subscription", s.signedIn(s.unsubscribe))
 	mux.HandleFunc("GET /api/v1/subscriptions", s.signedIn(s.listSubscriptions))
 
+	mux.HandleFunc("GET /api/v1/feed", s.maybeSignedIn(s.getFeed))
 	mux.HandleFunc("GET /api/v1/videos", s.searchVideos)
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))

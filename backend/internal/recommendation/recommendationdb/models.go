@@ -3,3 +3,13 @@
 //   sqlc v1.32.0
 
 package recommendationdb
+
+import (
+	"github.com/google/uuid"
+)
+
+type VideoSimilarity struct {
+	VideoID   uuid.UUID
+	SimilarID uuid.UUID
+	Score     float32
+}

@@ -100,6 +100,7 @@ var errorStatuses = []struct {
 	{playlist.ErrTooMany, http.StatusConflict},
 	{playlist.ErrFull, http.StatusConflict},
 	{playlist.ErrChanged, http.StatusConflict},
+	{page.ErrCursor, http.StatusBadRequest},
 }
 
 // Errors about a value that must be unique.

@@ -123,6 +123,195 @@ func (q *Queries) ListAlike(ctx context.Context, arg ListAlikeParams) ([]ListAli
 	return items, nil
 }
 
+const listFavouriteCategories = `-- name: ListFavouriteCategories :many
+SELECT category_id FROM user_categories WHERE user_id = $1
+`
+
+func (q *Queries) ListFavouriteCategories(ctx context.Context, userID uuid.UUID) ([]int16, error) {
+	rows, err := q.db.Query(ctx, listFavouriteCategories, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int16
+	for rows.Next() {
+		var category_id int16
+		if err := rows.Scan(&category_id); err != nil {
+			return nil, err
+		}
+		items = append(items, category_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFeedVideos = `-- name: ListFeedVideos :many
+SELECT v.id, v.channel_id, c.owner_id, v.category_id, v.view_count, v.published_at::timestamptz AS published_at,
+       ARRAY(SELECT vt.tag_id FROM video_tags vt WHERE vt.video_id = v.id ORDER BY vt.tag_id)::bigint[] AS tag_ids,
+       COALESCE(n.votes, 0)::bigint AS votes, COALESCE(n.recent_votes, 0)::bigint AS recent_votes,
+       EXISTS (SELECT 1 FROM content_checks k
+               WHERE k.video_id = v.id AND k.content_version = v.content_version
+                 AND k.status = 'allowed' AND k.is_escalated) AS is_approved_by_moderator
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+LEFT JOIN (
+    SELECT g.video_id, count(*) AS votes, count(*) FILTER (WHERE g.voted_at >= $1::timestamptz) AS recent_votes
+    FROM (
+        SELECT p.user_id, p.video_id, max(p.voted_at) AS voted_at
+        FROM (
+            SELECT l.user_id, l.video_id, l.created_at AS voted_at FROM likes l
+            UNION ALL
+            SELECT o.owner_id, i.video_id, o.created_at FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
+            UNION ALL
+            SELECT w.user_id, w.video_id, w.watched_at FROM watch_progress w JOIN videos d ON d.id = w.video_id
+            WHERE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms
+        ) p
+        JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
+        GROUP BY p.user_id, p.video_id
+    ) g
+    GROUP BY g.video_id
+) n ON n.video_id = v.id
+WHERE v.status = 'published'
+ORDER BY v.id
+`
+
+type ListFeedVideosRow struct {
+	ID                    uuid.UUID
+	ChannelID             uuid.UUID
+	OwnerID               uuid.UUID
+	CategoryID            int16
+	ViewCount             int64
+	PublishedAt           time.Time
+	TagIds                []int64
+	Votes                 int64
+	RecentVotes           int64
+	IsApprovedByModerator bool
+}
+
+// Votes are the same as in ListVotes. An approval counts only for the version
+// that viewers see now.
+func (q *Queries) ListFeedVideos(ctx context.Context, recentSince time.Time) ([]ListFeedVideosRow, error) {
+	rows, err := q.db.Query(ctx, listFeedVideos, recentSince)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFeedVideosRow
+	for rows.Next() {
+		var i ListFeedVideosRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ChannelID,
+			&i.OwnerID,
+			&i.CategoryID,
+			&i.ViewCount,
+			&i.PublishedAt,
+			&i.TagIds,
+			&i.Votes,
+			&i.RecentVotes,
+			&i.IsApprovedByModerator,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNeighbours = `-- name: ListNeighbours :many
+SELECT video_id, similar_id, score FROM video_similarities
+WHERE video_id = ANY ($1::uuid[])
+ORDER BY video_id, score DESC, similar_id
+`
+
+func (q *Queries) ListNeighbours(ctx context.Context, videoIds []uuid.UUID) ([]VideoSimilarity, error) {
+	rows, err := q.db.Query(ctx, listNeighbours, videoIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []VideoSimilarity
+	for rows.Next() {
+		var i VideoSimilarity
+		if err := rows.Scan(&i.VideoID, &i.SimilarID, &i.Score); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlaced = `-- name: ListPlaced :many
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+       v.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
+       array_position($1::uuid[], v.id)::integer AS place
+FROM videos v
+JOIN channels c ON c.id = v.channel_id
+WHERE v.id = ANY ($1::uuid[]) AND v.status = 'published'
+ORDER BY place
+LIMIT $2
+`
+
+type ListPlacedParams struct {
+	Ids     []uuid.UUID
+	MaxRows int32
+}
+
+type ListPlacedRow struct {
+	ID            uuid.UUID
+	Title         string
+	ThumbnailKey  *string
+	DurationMs    int32
+	ViewCount     int64
+	PublishedAt   time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+	Place         int32
+}
+
+// The next videos of a saved feed. A video that was hidden after the feed was
+// made is skipped, and the places of the others stay.
+func (q *Queries) ListPlaced(ctx context.Context, arg ListPlacedParams) ([]ListPlacedRow, error) {
+	rows, err := q.db.Query(ctx, listPlaced, arg.Ids, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlacedRow
+	for rows.Next() {
+		var i ListPlacedRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.ThumbnailKey,
+			&i.DurationMs,
+			&i.ViewCount,
+			&i.PublishedAt,
+			&i.ChannelID,
+			&i.ChannelHandle,
+			&i.ChannelTitle,
+			&i.Place,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublishedVideos = `-- name: ListPublishedVideos :many
 SELECT v.id, v.category_id,
        ARRAY(SELECT vt.tag_id FROM video_tags vt WHERE vt.video_id = v.id ORDER BY vt.tag_id)::bigint[] AS tag_ids
@@ -145,6 +334,46 @@ func (q *Queries) ListPublishedVideos(ctx context.Context) ([]ListPublishedVideo
 	for rows.Next() {
 		var i ListPublishedVideosRow
 		if err := rows.Scan(&i.ID, &i.CategoryID, &i.TagIds); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRejections = `-- name: ListRejections :many
+SELECT d.channel_id, count(*) AS decided, count(*) FILTER (WHERE d.status = 'rejected') AS rejected
+FROM (
+    SELECT DISTINCT ON (k.video_id) v.channel_id, k.status
+    FROM content_checks k JOIN videos v ON v.id = k.video_id
+    WHERE k.status IN ('allowed', 'rejected') AND k.decided_at >= $1::timestamptz
+    ORDER BY k.video_id, k.content_version DESC
+) d
+GROUP BY d.channel_id
+HAVING count(*) FILTER (WHERE d.status = 'rejected') > 0
+`
+
+type ListRejectionsRow struct {
+	ChannelID uuid.UUID
+	Decided   int64
+	Rejected  int64
+}
+
+// Only the last decision about a video counts, so an author who has corrected a
+// video is not lowered for it. Channels without rejections are left out.
+func (q *Queries) ListRejections(ctx context.Context, since time.Time) ([]ListRejectionsRow, error) {
+	rows, err := q.db.Query(ctx, listRejections, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRejectionsRow
+	for rows.Next() {
+		var i ListRejectionsRow
+		if err := rows.Scan(&i.ChannelID, &i.Decided, &i.Rejected); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -226,6 +455,7 @@ FROM (
 ) p
 JOIN videos v ON v.id = p.video_id AND v.status = 'published'
 JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
+WHERE $1::uuid IS NULL OR p.user_id = $1
 GROUP BY p.user_id, p.video_id
 ORDER BY p.user_id, p.video_id
 `
@@ -238,8 +468,9 @@ type ListVotesRow struct {
 
 // A like, a place in a playlist or a view of more than half is one vote, and all
 // of them together are still one. A history that the user has cleared gives none.
-func (q *Queries) ListVotes(ctx context.Context) ([]ListVotesRow, error) {
-	rows, err := q.db.Query(ctx, listVotes)
+// Without a user it returns the votes of everyone.
+func (q *Queries) ListVotes(ctx context.Context, userID *uuid.UUID) ([]ListVotesRow, error) {
+	rows, err := q.db.Query(ctx, listVotes, userID)
 	if err != nil {
 		return nil, err
 	}
