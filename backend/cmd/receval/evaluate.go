@@ -1,0 +1,110 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
+)
+
+// method is what the evaluation needs from an algorithm. Recommend is called
+// from several goroutines.
+type method interface {
+	Recommend(query recommendation.Query, k int) []int32
+}
+
+// methods build an algorithm from the training part only.
+var methods = map[string]func(train []recommendation.Event, items int) method{
+	"popular": func(train []recommendation.Event, items int) method {
+		return recommendation.NewPopular(train, items)
+	},
+	"popular-recent": func(train []recommendation.Event, items int) method {
+		return recommendation.NewRecentPopular(train, items)
+	},
+}
+
+type metrics struct {
+	Precision interval `json:"precision"`
+	Recall    interval `json:"recall"`
+	NDCG      interval `json:"ndcg"`
+	// Coverage is the share of the catalog that at least one user got.
+	Coverage         float64 `json:"catalogCoverage"`
+	RecommendedItems int     `json:"recommendedItems"`
+}
+
+func evaluate(m method, cases []testCase, items, threads int) (metrics, error) {
+	if len(cases) == 0 {
+		return metrics{}, errors.New("no user has enough positive interactions")
+	}
+	users := make([]scores, len(cases))
+	errs := make([]error, len(cases))
+	recommended := make([]atomic.Bool, items)
+	parallel(len(cases), threads, func(i int) {
+		// The method gets a copy: a change of the list would hide its mistake
+		// from the check below.
+		query := cases[i].query
+		query.Seen = slices.Clone(query.Seen)
+		list := m.Recommend(query, cutoff)
+		if errs[i] = check(list, cases[i].query.Seen, items); errs[i] != nil {
+			return
+		}
+		for _, item := range list {
+			recommended[item].Store(true)
+		}
+		users[i] = score(list, cases[i].relevant)
+	})
+	for i, err := range errs {
+		if err != nil {
+			return metrics{}, fmt.Errorf("test case %d: %w", i, err)
+		}
+	}
+
+	var result metrics
+	result.Precision, result.Recall, result.NDCG = bootstrap(users, threads)
+	for i := range recommended {
+		if recommended[i].Load() {
+			result.RecommendedItems++
+		}
+	}
+	result.Coverage = float64(result.RecommendedItems) / float64(items)
+	return result, nil
+}
+
+// check finds lists that would make the metrics wrong: a repeated item, for
+// example, would be a hit twice.
+func check(list, seen []int32, items int) error {
+	if len(list) > cutoff {
+		return fmt.Errorf("%d recommendations instead of %d", len(list), cutoff)
+	}
+	for i, item := range list {
+		if item < 0 || int(item) >= items {
+			return fmt.Errorf("item %d is not in the catalog", item)
+		}
+		if slices.Contains(list[:i], item) {
+			return fmt.Errorf("item %d is recommended twice", item)
+		}
+		if _, found := slices.BinarySearch(seen, item); found {
+			return fmt.Errorf("item %d is already seen", item)
+		}
+	}
+	return nil
+}
+
+// parallel calls work for every number from 0 to n-1.
+func parallel(n, threads int, work func(i int)) {
+	var (
+		next  atomic.Int64
+		group sync.WaitGroup
+	)
+	for range threads {
+		group.Go(func() {
+			for i := int(next.Add(1)) - 1; i < n; i = int(next.Add(1)) - 1 {
+				work(i)
+			}
+		})
+	}
+	group.Wait()
+}
