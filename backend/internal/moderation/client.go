@@ -115,6 +115,7 @@ type Client struct {
 	checksURL     string
 	rulesURL      string
 	thresholdsURL string
+	clientsURL    string
 	key           string
 	http          *http.Client
 }
@@ -133,6 +134,7 @@ func NewClient(baseURL, key string) (*Client, error) {
 		checksURL:     u.JoinPath("v1", "checks").String(),
 		rulesURL:      u.JoinPath("v1", "rules").String(),
 		thresholdsURL: u.JoinPath("v1", "thresholds").String(),
+		clientsURL:    u.JoinPath("v1", "clients").String(),
 		key:           key,
 		http:          &http.Client{Timeout: requestTimeout},
 	}, nil

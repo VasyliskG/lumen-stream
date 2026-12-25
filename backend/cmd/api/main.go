@@ -19,6 +19,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
@@ -122,6 +123,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Playlists:      playlist.NewService(pool, files),
 			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
 			Rules:          moderation.NewSettings(pool, moderationClient, logger),
+			Clients:        moderation.NewClients(pool, moderationClient, logger),
+			Audit:          audit.NewLog(pool),
 			Notifications:  notification.NewService(pool, notification.NewSignals(rdb), logger),
 			Hub:            hub,
 			Limiter:        ratelimit.New(rdb),

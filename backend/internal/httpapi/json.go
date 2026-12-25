@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
@@ -26,7 +27,9 @@ import (
 const maxBodyBytes = 1 << 20
 
 type errorBody struct {
-	Error  string            `json:"error"`
+	Error string `json:"error"`
+	// Code tells apart the reasons that share a status.
+	Code   string            `json:"code,omitempty"`
 	Fields map[string]string `json:"fields,omitempty"`
 }
 
@@ -72,6 +75,7 @@ var errorStatuses = []struct {
 	{identity.ErrUserNotFound, http.StatusNotFound},
 	{identity.ErrEmailTaken, http.StatusConflict},
 	{identity.ErrLastAdmin, http.StatusConflict},
+	{catalog.ErrCategoryNotFound, http.StatusNotFound},
 	{channel.ErrNotFound, http.StatusNotFound},
 	{channel.ErrExists, http.StatusConflict},
 	{video.ErrNoChannel, http.StatusForbidden},
@@ -88,12 +92,36 @@ var errorStatuses = []struct {
 	{moderation.ErrRuleNotFound, http.StatusNotFound},
 	{moderation.ErrRuleConflict, http.StatusConflict},
 	{moderation.ErrUnavailable, http.StatusBadGateway},
+	{moderation.ErrClientNotFound, http.StatusNotFound},
+	{moderation.ErrKeyNotFound, http.StatusNotFound},
 	{notification.ErrTooManyStreams, http.StatusTooManyRequests},
 	{notification.ErrStopped, http.StatusServiceUnavailable},
 	{playlist.ErrNotFound, http.StatusNotFound},
 	{playlist.ErrTooMany, http.StatusConflict},
 	{playlist.ErrFull, http.StatusConflict},
 	{playlist.ErrChanged, http.StatusConflict},
+}
+
+// Errors about a value that must be unique.
+var takenFields = []struct {
+	err   error
+	field string
+}{
+	{channel.ErrHandleTaken, "handle"},
+	{catalog.ErrSlugTaken, "slug"},
+	{moderation.ErrNameTaken, "name"},
+}
+
+// Errors that share a status, but need different actions of an administrator.
+var errorCodes = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{moderation.ErrNotConnected, http.StatusBadGateway, "not_connected"},
+	{moderation.ErrWrongKey, http.StatusBadGateway, "wrong_key"},
+	{moderation.ErrNoAdminScope, http.StatusBadGateway, "no_admin_scope"},
+	{moderation.ErrOwnKey, http.StatusConflict, "own_key"},
 }
 
 // fail maps service errors to responses. Unknown errors are logged and hidden
@@ -104,9 +132,17 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusBadRequest, errorBody{Error: invalid.Error(), Fields: invalid.Fields})
 		return
 	}
-	if errors.Is(err, channel.ErrHandleTaken) {
-		writeJSON(w, http.StatusConflict, errorBody{Error: err.Error(), Fields: map[string]string{"handle": "is taken"}})
-		return
+	for _, taken := range takenFields {
+		if errors.Is(err, taken.err) {
+			writeJSON(w, http.StatusConflict, errorBody{Error: err.Error(), Fields: map[string]string{taken.field: "is taken"}})
+			return
+		}
+	}
+	for _, known := range errorCodes {
+		if errors.Is(err, known.err) {
+			writeJSON(w, known.status, errorBody{Error: err.Error(), Code: known.code})
+			return
+		}
 	}
 	for _, known := range errorStatuses {
 		if errors.Is(err, known.err) {

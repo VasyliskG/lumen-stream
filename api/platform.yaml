@@ -1476,7 +1476,8 @@ paths:
       tags:
       - admin
       summary: Add a category
-      description: Requires the `admin` role.
+      description: The slug cannot be changed later. The change goes to the audit log. 409 means that the slug is taken.
+        Requires the `admin` role.
       requestBody:
         required: true
         content:
@@ -1509,6 +1510,47 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '409':
           $ref: '#/components/responses/Conflict'
+  /admin/categories/{categoryId}:
+    patch:
+      operationId: renameCategory
+      tags:
+      - admin
+      summary: Rename a category
+      description: The slug stays. The change goes to the audit log. Requires the `admin` role.
+      parameters:
+      - name: categoryId
+        in: path
+        required: true
+        schema:
+          type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+              required:
+              - name
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /admin/audit-log:
     get:
       operationId: listAuditLog
@@ -1732,7 +1774,7 @@ paths:
       tags:
       - admin
       summary: Register a client
-      description: Requires the `admin` role.
+      description: The change goes to the audit log. 409 means that the name is taken. Requires the `admin` role.
       requestBody:
         required: true
         content:
@@ -1762,7 +1804,8 @@ paths:
       tags:
       - admin
       summary: Change limits or disable a client
-      description: Requires the `admin` role.
+      description: The change goes to the audit log. 409 means that the name is taken, or, with the code `own_key`, that
+        it is the client of the platform and cannot be disabled. Requires the `admin` role.
       parameters:
       - name: clientId
         in: path
@@ -1831,7 +1874,8 @@ paths:
       tags:
       - admin
       summary: Issue an API key
-      description: Requires the `admin` role.
+      description: The full key is only in this answer. The audit log gets its prefix and scopes. Requires the `admin`
+        role.
       parameters:
       - name: clientId
         in: path
@@ -1877,7 +1921,8 @@ paths:
       tags:
       - admin
       summary: Revoke an API key
-      description: Requires the `admin` role.
+      description: The change goes to the audit log. 409 means that the platform itself uses this key. Requires the
+        `admin` role.
       parameters:
       - name: keyId
         in: path
@@ -1900,6 +1945,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '502':
           $ref: '#/components/responses/BadGateway'
 components:
@@ -1994,6 +2041,16 @@ components:
           additionalProperties:
             type: string
           description: Validation messages by field name
+        code:
+          type: string
+          enum:
+          - not_connected
+          - wrong_key
+          - no_admin_scope
+          - own_key
+          description: 'Tells apart the reasons that share a status. 502 in the management of moderation clients: the
+            platform has no address of the service, the service does not accept the key of the platform, or the key has
+            no `admin` scope. 409: the platform itself uses this key or client'
       required:
       - error
     Role:
@@ -2738,12 +2795,23 @@ components:
           - string
           - 'null'
           format: uuid
+          description: Null for the command line and for deleted users
+        actorName:
+          type:
+          - string
+          - 'null'
         action:
           type: string
         targetType:
           type: string
         targetId:
           type: string
+        targetName:
+          type:
+          - string
+          - 'null'
+          description: Name and email of a user, title of a video or author of a comment. Null when the target is deleted
+            or its name is in `details`
         details:
           type: object
           additionalProperties: true
@@ -2753,9 +2821,11 @@ components:
       required:
       - id
       - actorId
+      - actorName
       - action
       - targetType
       - targetId
+      - targetName
       - details
       - createdAt
     Scope:
@@ -2877,12 +2947,16 @@ components:
           - string
           - 'null'
           format: date-time
+        isOwn:
+          type: boolean
+          description: The platform itself uses this key, so it cannot be revoked
       required:
       - id
       - prefix
       - scopes
       - createdAt
       - revokedAt
+      - isOwn
     NewApiKey:
       allOf:
       - $ref: '#/components/schemas/ApiKey'
