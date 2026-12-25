@@ -353,6 +353,12 @@ The files are not in the repository. The command takes them from the addresses i
 | [Cat behaviour - self-grooming](https://commons.wikimedia.org/wiki/File:Cat_behaviour_-_self-grooming.webm) | Learnerktm | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [German shepherd eating apple (1)](https://commons.wikimedia.org/wiki/File:German_shepherd_eating_apple_%281%29.webm) | Shadster | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
+### Similar videos
+
+The page of a video shows up to 12 similar ones. The worker counts them at start and then every hour, with the same code that the evaluation measures: videos are similar when they have common viewers, common tags or the same category. A like, a place in a playlist or a view of more than half is one vote, and a user has one vote per video. Two common viewers are the least that counts, so a list does not show what one person watches.
+
+The new list replaces the old one in one transaction, and only one worker counts at a time. The API looks at the status of every video at the moment of the request, so a hidden video disappears at once. When there are fewer than 12, for example for a video published a minute ago, it adds videos with the same tags, then of the same category, then the most viewed.
+
 ### Evaluation of recommendations
 
 `backend/cmd/receval` measures the recommendation methods of the platform on open data, see [the protocol and the results](experiments/recommendations/README.md):
