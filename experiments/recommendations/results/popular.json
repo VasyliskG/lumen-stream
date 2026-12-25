@@ -1,0 +1,44 @@
+{
+  "method": "popular",
+  "dataset": {
+    "file": "ml-32m.zip",
+    "sha256": "e4a68655d7386b8f95f2f2424b2ff975dfdd15ffd59e0d864a14dca43e99d6ee",
+    "catalogItems": 87585
+  },
+  "parameters": {
+    "k": 10,
+    "positiveFrom": 4,
+    "testShare": 0.2,
+    "minPositives": 5,
+    "bootstrapResamples": 1000,
+    "bootstrapSeed": 30
+  },
+  "split": {
+    "ratings": 32000204,
+    "users": 200948,
+    "evaluatedUsers": 198979,
+    "droppedUsers": 1969,
+    "trainPositives": 12830740,
+    "testPositives": 3107491,
+    "usersWithTieAtBoundary": 34429
+  },
+  "metrics": {
+    "precision": {
+      "mean": 0.055115363932917376,
+      "low": 0.0546535061489301,
+      "high": 0.05556314988017945
+    },
+    "recall": {
+      "mean": 0.05285333496851997,
+      "low": 0.05231588118625446,
+      "high": 0.05346470896970351
+    },
+    "ndcg": {
+      "mean": 0.07125831815401815,
+      "low": 0.07062987271040148,
+      "high": 0.07185928774522854
+    },
+    "catalogCoverage": 0.0029913798024775932,
+    "recommendedItems": 262
+  }
+}

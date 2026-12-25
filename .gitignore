@@ -44,6 +44,7 @@ mlruns/
 /moderation/models/*
 !/moderation/models/.gitkeep
 /moderation/lib/
+/experiments/recommendations/data/
 
 # Media and local service data
 *.mp4

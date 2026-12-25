@@ -59,6 +59,7 @@ moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
 infra/             Docker Compose, gateway and deployment configs
 docs/              diagrams and technical notes
+experiments/       measurements that support technical decisions
 ```
 
 ## Getting started
@@ -305,6 +306,17 @@ The files are not in the repository. The command takes them from the addresses i
 | [A grazing horse at the Écomusée de la Bintinais](https://commons.wikimedia.org/wiki/File:A_grazing_horse_at_the_%C3%89comus%C3%A9e_de_la_Bintinais.webm) | Seb35 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | [Cat behaviour - self-grooming](https://commons.wikimedia.org/wiki/File:Cat_behaviour_-_self-grooming.webm) | Learnerktm | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [German shepherd eating apple (1)](https://commons.wikimedia.org/wiki/File:German_shepherd_eating_apple_%281%29.webm) | Shadster | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+
+### Evaluation of recommendations
+
+`backend/cmd/receval` measures the recommendation methods of the platform on open data, see [the protocol and the results](experiments/recommendations/README.md):
+
+```bash
+experiments/recommendations/scripts/fetch.sh   # MovieLens 32M, 239 MB
+cd backend && go run ./cmd/receval -data ../experiments/recommendations/data/ml-32m.zip -method popular
+```
+
+The data is [MovieLens 32M](https://grouplens.org/datasets/movielens/32m/) by GroupLens, University of Minnesota, which does not endorse this project. It is free for research; commercial use needs permission. Source: F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems 5, 4: 19:1-19:19. <https://doi.org/10.1145/2827872>
 
 ## License
 
