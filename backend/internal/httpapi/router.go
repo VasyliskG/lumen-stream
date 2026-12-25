@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
@@ -40,7 +41,11 @@ type Deps struct {
 	// Moderation is the queue of moderators.
 	Moderation *moderation.Queue
 	// Rules changes the rules and thresholds of moderation.
-	Rules         *moderation.Settings
+	Rules *moderation.Settings
+	// Clients manages the applications that use the moderation service.
+	Clients *moderation.Clients
+	// Audit is the log of important actions.
+	Audit         *audit.Log
 	Notifications *notification.Service
 	// Hub gives signals to the open streams.
 	Hub *notification.Hub
@@ -138,6 +143,15 @@ func NewRouter(deps Deps) http.Handler {
 
 	mux.HandleFunc("GET /api/v1/admin/users", s.withRole(s.listUsers, identity.RoleAdmin))
 	mux.HandleFunc("PATCH /api/v1/admin/users/{userId}", s.withRole(s.updateUser, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/admin/categories", s.withRole(s.createCategory, identity.RoleAdmin))
+	mux.HandleFunc("PATCH /api/v1/admin/categories/{categoryId}", s.withRole(s.renameCategory, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/admin/audit-log", s.withRole(s.listAuditLog, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/admin/moderation-clients", s.withRole(s.listModerationClients, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/admin/moderation-clients", s.withRole(s.createModerationClient, identity.RoleAdmin))
+	mux.HandleFunc("PUT /api/v1/admin/moderation-clients/{clientId}", s.withRole(s.updateModerationClient, identity.RoleAdmin))
+	mux.HandleFunc("GET /api/v1/admin/moderation-clients/{clientId}/keys", s.withRole(s.listModerationKeys, identity.RoleAdmin))
+	mux.HandleFunc("POST /api/v1/admin/moderation-clients/{clientId}/keys", s.withRole(s.createModerationKey, identity.RoleAdmin))
+	mux.HandleFunc("DELETE /api/v1/admin/moderation-clients/{clientId}/keys/{keyId}", s.withRole(s.revokeModerationKey, identity.RoleAdmin))
 
 	csrf := http.NewCrossOriginProtection()
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

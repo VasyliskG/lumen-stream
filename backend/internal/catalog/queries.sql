@@ -1,6 +1,16 @@
 -- name: ListCategories :many
 SELECT id, slug, name FROM categories ORDER BY id;
 
+-- name: CreateCategory :one
+INSERT INTO categories (slug, name) VALUES ($1, $2)
+RETURNING id, slug, name;
+
+-- name: LockCategory :one
+SELECT id, slug, name FROM categories WHERE id = $1 FOR UPDATE;
+
+-- name: RenameCategory :exec
+UPDATE categories SET name = $2 WHERE id = $1;
+
 -- name: ListNewest :many
 SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
        v.published_at::timestamptz AS published_at,

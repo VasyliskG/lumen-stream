@@ -1,0 +1,195 @@
+import type { Messages } from '../messages.ts';
+import { count } from './format.ts';
+
+export const admin: Messages['admin'] = {
+  sections: 'Administration sections',
+  users: 'Users',
+  categories: 'Categories',
+  clients: 'Moderation clients',
+  audit: 'Audit log',
+
+  // Users
+  search: 'Name or email',
+  find: 'Find',
+  findUser: 'Find user',
+  loadingUsers: 'Loading users…',
+  noUsers: 'Nobody found.',
+  you: (name) => `${name} (you)`,
+  roles: {
+    viewer: 'viewer',
+    author: 'author',
+    moderator: 'moderator',
+    admin: 'administrator',
+  },
+  registered: (date) => `Registered: ${date}`,
+  active: 'Active',
+  blocked: 'Blocked',
+  changeRoles: 'Change roles',
+  changeRolesOf: (name) => `Change roles: ${name}`,
+  rolesTitle: (name) => `Roles: ${name}`,
+  everyoneIsViewer: 'Every user can watch videos, this role cannot be taken away.',
+  saveRoles: 'Save roles',
+  rolesSaved: (name) => `Roles saved: ${name}.`,
+  rolesChanged: (roles) =>
+    `Somebody has changed the roles of this user meanwhile. Now: ${roles}. Check your choice and save again.`,
+  ownRoleWarning:
+    'You are taking the administrator role away from yourself. The panel will close, and only another administrator can return the role.',
+  block: 'Block',
+  blockUser: (name) => `Block: ${name}`,
+  blockQuestion: (name) => `Block the user ${name}?`,
+  blockText: 'All sessions end at once, and the user cannot sign in until you unblock the account.',
+  blockSelfText:
+    'This is your account. You will be signed out at once, and only another administrator can unblock it.',
+  userBlocked: (name) => `Blocked: ${name}.`,
+  unblock: 'Unblock',
+  unblockUser: (name) => `Unblock: ${name}`,
+  unblockQuestion: (name) => `Unblock the user ${name}?`,
+  unblockText: 'The user will be able to sign in with the same password again.',
+  userUnblocked: (name) => `Unblocked: ${name}.`,
+  lastAdmin:
+    'This is the last active administrator, nobody else could manage the platform. Give the administrator role to somebody else first.',
+  userGone: 'This user does not exist any more. Reload the page.',
+
+  // Categories
+  categoriesLead:
+    'Categories are shown in the catalog, in the studio and in the choice of topics after registration.',
+  loadingCategories: 'Loading categories…',
+  addCategory: 'Add category',
+  categoryName: 'Name',
+  slug: 'Code for the address',
+  slugHint:
+    'Lowercase Latin letters, digits and hyphens, for example science-tech. It cannot be changed later.',
+  slugWrong: 'From 2 to 40 lowercase Latin letters, digits or hyphens',
+  slugTaken: 'There is already a category with this code',
+  nameLength: (max) => `Enter a name of at most ${max} characters`,
+  nameRefused: 'This name is not suitable',
+  categoryAdded: (name) => `Added: ${name}.`,
+  rename: 'Rename',
+  renameCategory: (name) => `Rename: ${name}`,
+  categoryRenamed: (name) => `Saved: ${name}.`,
+
+  // Clients of the moderation service
+  clientsLead:
+    'Applications that check their content with the moderation service. Each one has its own limit and keys.',
+  loadingClients: 'Loading clients…',
+  noClients: 'There are no clients yet.',
+  serviceDown:
+    'The moderation service does not respond. Check that it is running and that the address in MODERATION_URL is right. The log of the API server has the details.',
+  notConnected:
+    'The moderation service is not connected. Set MODERATION_URL and MODERATION_API_KEY for the API server (the .env file) and restart it.',
+  wrongKey:
+    'The moderation service does not accept the key of the platform. Set a working key in MODERATION_API_KEY and restart the API server.',
+  noAdminScope:
+    'The key of the platform has no admin scope. Create a separate client with “make moderation-client NAME=admin SCOPES=admin”, and with its key issue a new key for the client of the platform with the scopes check, review, configure and admin, as the README describes. Set the new key in MODERATION_API_KEY and restart the API server.',
+  addClient: 'Add client',
+  clientName: 'Name',
+  limit: 'Requests per minute',
+  limitWrong: (min, max) => `A whole number from ${min} to ${max}`,
+  clientNameTaken: 'There is already a client with this name',
+  clientFacts: (limit, isActive) =>
+    `${count(limit, { one: 'request', other: 'requests' })} per minute · ${isActive ? 'enabled' : 'disabled'}`,
+  clientAdded: (name) => `Added: ${name}. Now issue a key for it.`,
+  clientSaved: 'Changes saved.',
+  clientChanged: (name, facts) =>
+    `Somebody has changed the client while you were editing. Now: ${name}, ${facts}. Save again to replace it with your values.`,
+  clientGone: 'There is no such client.',
+  allClients: 'All clients',
+  settings: 'Settings',
+  disable: 'Disable client',
+  disableQuestion: (name) => `Disable the client ${name}?`,
+  disableText: 'All its keys stop working at once. You can enable the client again.',
+  clientDisabled: 'The client is disabled.',
+  enable: 'Enable client',
+  enableQuestion: (name) => `Enable the client ${name}?`,
+  enableText: 'Its keys that are not revoked will work again.',
+  clientEnabled: 'The client is enabled.',
+  ownClient:
+    'This is the client of the platform itself. It cannot be disabled, because moderation would stop.',
+  ownKeyRefused:
+    'The platform itself uses this key or client, and moderation would stop without it. Give the platform another key in MODERATION_API_KEY first.',
+  ownLimitRefused: (min) =>
+    `The platform needs at least ${min} requests per minute: with a lower limit moderation and this page would stop.`,
+
+  // Keys
+  keys: 'Keys',
+  loadingKeys: 'Loading keys…',
+  noKeys: 'There are no keys yet.',
+  keyStart: (prefix) => `${prefix}…`,
+  keyScopes: (scopes) => `Scopes: ${scopes}`,
+  keyIssued: (date) => `Issued: ${date}`,
+  keyRevoked: (date) => `Revoked: ${date}`,
+  ownKey: 'The platform uses this key, so it cannot be revoked.',
+  revoke: 'Revoke',
+  revokeKey: (key) => `Revoke the key ${key}`,
+  revokeQuestion: (key) => `Revoke the key ${key}?`,
+  revokeText:
+    'The application with this key loses access at once. The key cannot be returned, only replaced with a new one.',
+  revokedNow: (key) => `The key ${key} is revoked.`,
+  newKey: 'New key',
+  scopes: 'What the key allows',
+  scopeTexts: {
+    check: 'check: send content for a check',
+    review: 'review: read the queue and make decisions',
+    configure: 'configure: change the rules and thresholds of the client',
+    admin: 'admin: manage all clients and keys',
+  },
+  scopesRequired: 'Choose at least one scope',
+  issueKey: 'Issue key',
+  secretTitle: 'Save the key now',
+  secretText:
+    'The full key is shown only once. The service does not store it, so you cannot see it later.',
+  secret: 'Full key',
+  copy: 'Copy',
+  copied: 'Copied.',
+  copyFailed: 'The browser did not allow copying. The key is selected, copy it yourself.',
+  secretSaved: 'I have saved the key, hide it',
+
+  // Audit log
+  auditLead:
+    'Who changed users, categories and moderation, and when. The entries cannot be changed.',
+  loadingAudit: 'Loading the log…',
+  noAudit: 'There are no entries yet.',
+  commandLine: 'Command line',
+  unknownActor: 'Deleted or unknown user',
+  actions: {
+    'user.update': (target) => `Changed the user ${target}`,
+    'category.create': (target) => `Added the category “${target}”`,
+    'category.update': (target) => `Renamed the category “${target}”`,
+    'moderation.rule.create': (target) => `Added a moderation rule: ${target}`,
+    'moderation.rule.update': (target) => `Changed a moderation rule: ${target}`,
+    'moderation.rule.delete': (target) => `Deleted a moderation rule: ${target}`,
+    'moderation.thresholds.update': () => 'Changed the moderation thresholds',
+    'moderation.client.create': (target) => `Added the moderation client “${target}”`,
+    'moderation.client.update': (target) => `Changed the moderation client “${target}”`,
+    'moderation.key.create': (target) => `Issued the moderation key ${target}`,
+    'moderation.key.revoke': (target) => `Revoked the moderation key ${target}`,
+  },
+  decidedVideo: (target) => `Decided on the video “${target}”`,
+  decidedComment: (author) => `Decided on a comment by ${author}`,
+  deleted: (id) => `deleted, ${id}`,
+  target: 'Object',
+  fields: {
+    roles: 'Roles',
+    isBlocked: 'Blocked',
+    name: 'Name',
+    slug: 'Code for the address',
+    kind: 'Kind of rule',
+    value: 'Value',
+    action: 'Action',
+    isEnabled: 'Enabled',
+    thresholds: 'Thresholds (review / reject)',
+    requestsPerMinute: 'Requests per minute',
+    isActive: 'Enabled',
+    client: 'Client',
+    prefix: 'Start of the key',
+    scopes: 'Scopes',
+    outcome: 'Decision',
+    reason: 'Reason',
+  },
+  outcomes: { allow: 'publish', reject: 'reject' },
+  yes: 'yes',
+  no: 'no',
+  nothing: 'none',
+  fact: (label) => `${label}:`,
+  changed: (before, after) => `${before} → ${after}`,
+};

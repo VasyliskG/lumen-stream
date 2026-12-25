@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
@@ -76,6 +77,8 @@ func newTestApp(t *testing.T) *testApp {
 		Playlists:      playlist.NewService(pool, app.files),
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),
+		Clients:        app.moderation.managed(t, app),
+		Audit:          audit.NewLog(pool),
 		Notifications:  notification.NewService(pool, signals, app.logger),
 		Hub:            hub,
 		StreamPing:     100 * time.Millisecond,

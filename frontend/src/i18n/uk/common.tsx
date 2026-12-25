@@ -14,6 +14,7 @@ export const common = {
   playlists: 'Плейлисти',
   studio: 'Студія',
   moderation: 'Модерація',
+  admin: 'Адміністрування',
   signOut: 'Вийти',
   menu: (name: string) => `Меню: ${name}`,
 

@@ -139,6 +139,8 @@ export function shareStream(path: string, handlers: StreamHandlers): () => void 
     request = own;
     const hold = () =>
       new Promise<void>((release) => {
+        // The page may be gone while the browser was giving the lock.
+        if (own.signal.aborted) return release();
         own.signal.addEventListener('abort', () => release());
         closeStream = openStream(path, {
           onEvent: tell,

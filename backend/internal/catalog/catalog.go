@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog/catalogdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
@@ -67,15 +68,17 @@ type Filter struct {
 	Limit      int32
 }
 
-// Service reads the catalog.
+// Service reads the catalog and manages its categories.
 type Service struct {
+	pool  *pgxpool.Pool
 	q     *catalogdb.Queries
 	files *storage.Storage
 }
 
-// NewService returns a catalog that reads from db and links to pictures in files.
-func NewService(db catalogdb.DBTX, files *storage.Storage) *Service {
-	return &Service{q: catalogdb.New(db), files: files}
+// NewService returns a catalog that stores its data in pool and links to pictures
+// in files.
+func NewService(pool *pgxpool.Pool, files *storage.Storage) *Service {
+	return &Service{pool: pool, q: catalogdb.New(pool), files: files}
 }
 
 // Categories returns all categories in display order.
