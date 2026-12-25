@@ -1,16 +1,20 @@
 package moderation
 
-import "cmp"
+import (
+	"cmp"
+	"maps"
+	"slices"
+)
 
-// The studio shows the reason of a rejection as it is, so these texts are in
-// the language of the interface.
+// An automatic reason is stored and returned as a code, and the client has its text
+// in every language. The list of the codes is ReasonCode in the contract.
 
 // reasonAllowed goes to the service, which asks for a reason of every decision.
 // Moderators may publish without one.
-const reasonAllowed = "Порушень не знайдено."
+const reasonAllowed = "no_violations"
 
 // noteReported tells moderators why content without findings waits for them.
-const noteReported = "Попередню версію відхилено через скарги глядачів, тому нову теж має переглянути модератор."
+const noteReported = "reported_before"
 
 // reasons are the explanations for one kind of content.
 type reasons struct {
@@ -22,33 +26,43 @@ type reasons struct {
 }
 
 var videoReasons = reasons{
-	general: "Перевірка знайшла у відео порушення правил платформи.",
+	general: "video_violation",
 	byLabel: map[string]string{
-		labelTitle:       "Назва порушує правила платформи. Змініть її, і відео перевірять ще раз.",
-		labelDescription: "Опис порушує правила платформи. Змініть його, і відео перевірять ще раз.",
-		labelTags:        "Теги порушують правила платформи. Змініть їх, і відео перевірять ще раз.",
-		labelFrame:       "У відео є кадри, які порушують правила платформи.",
+		labelTitle:       "video_title",
+		labelDescription: "video_description",
+		labelTags:        "video_tags",
+		labelFrame:       "video_frames",
 	},
-	notChecked: "Автоматична перевірка не змогла обробити це відео.",
+	notChecked: "video_not_checked",
 }
 
 var commentReasons = reasons{
-	general:    "Коментар порушує правила платформи. Змініть текст, і коментар перевірять ще раз.",
-	notChecked: "Автоматична перевірка не змогла обробити цей коментар.",
+	general:    "comment_violation",
+	notChecked: "comment_not_checked",
 }
 
 var channelReasons = reasons{
-	general: "Назва або опис каналу порушує правила платформи. Змініть їх, і канал перевірять ще раз.",
+	general: "channel_violation",
 	byLabel: map[string]string{
-		labelTitle:       "Назва каналу порушує правила платформи. Змініть її, і канал перевірять ще раз.",
-		labelDescription: "Опис каналу порушує правила платформи. Змініть його, і канал перевірять ще раз.",
+		labelTitle:       "channel_title",
+		labelDescription: "channel_description",
 	},
-	notChecked: "Автоматична перевірка не змогла обробити назву й опис каналу.",
+	notChecked: "channel_not_checked",
 }
 
 var playlistReasons = reasons{
-	general:    "Назва плейлиста порушує правила платформи. Змініть її, і плейлист перевірять ще раз.",
-	notChecked: "Автоматична перевірка не змогла обробити назву плейлиста.",
+	general:    "playlist_title",
+	notChecked: "playlist_not_checked",
+}
+
+// reasonCodes returns every code that the platform can store as a reason.
+func reasonCodes() []string {
+	codes := []string{reasonAllowed, noteReported}
+	for _, r := range []reasons{videoReasons, commentReasons, channelReasons, playlistReasons} {
+		codes = append(codes, r.general, r.notChecked)
+		codes = slices.AppendSeq(codes, maps.Values(r.byLabel))
+	}
+	return codes
 }
 
 // rejectReason explains a rejection to the author. The words of a moderator come

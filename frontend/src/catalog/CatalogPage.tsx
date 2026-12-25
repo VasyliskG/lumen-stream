@@ -17,7 +17,9 @@ export function CatalogPage() {
   const list = useInfiniteQuery(catalogQuery(filter));
   const isFiltered = Boolean(filter.q || filter.tag || filter.categoryId);
 
-  const name = filter.q ? t.catalog.searchHeading(filter.q) : category?.name;
+  const name = filter.q
+    ? t.catalog.searchHeading(filter.q)
+    : category && t.common.categoryName(category);
 
   return (
     <main className="page page-catalog">
@@ -29,8 +31,13 @@ export function CatalogPage() {
       </div>
       <nav className="categories" aria-label={t.catalog.categories}>
         <CategoryLink filter={filter} id={undefined} name={t.catalog.allCategories} />
-        {categories.map(({ id, name }) => (
-          <CategoryLink key={id} filter={filter} id={id} name={name} />
+        {categories.map((category) => (
+          <CategoryLink
+            key={category.id}
+            filter={filter}
+            id={category.id}
+            name={t.common.categoryName(category)}
+          />
         ))}
       </nav>
       {filter.tag && (

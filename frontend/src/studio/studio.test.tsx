@@ -28,8 +28,8 @@ const video: StudioVideo = {
   publishedAt: null,
 };
 const categories = [
-  { id: 1, slug: 'education', name: 'Освіта' },
-  { id: 7, slug: 'travel', name: 'Подорожі' },
+  { id: 1, slug: 'education', name: 'Освіта', nameEn: 'Education' },
+  { id: 7, slug: 'travel', name: 'Подорожі', nameEn: 'Travel' },
 ];
 
 const me = { 'GET /me': { status: 200, body: author } };
@@ -276,6 +276,7 @@ describe('own video', () => {
   it.each([
     [{ status: 'failed', reason: 'too_long' }, /довше за 15 хвилин/, true],
     [{ status: 'rejected', reason: 'Реклама казино' }, /Реклама казино/, false],
+    [{ status: 'rejected', reason: 'video_title' }, /^Назва порушує правила платформи/, false],
   ] as const)('explains %o', async (state, message, hasFileField) => {
     mockServer({
       ...me,

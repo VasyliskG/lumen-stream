@@ -118,7 +118,12 @@ noAccount: (link: Wrap) => <>Ще немає акаунта? {link('Створі
 
 To add a text, put it into both languages and use it in a component as `t.catalog.subscribers(5)`, where `t` comes from `useMessages()`. An error or a notice that stays on the screen is kept as a function, `(t) => t.common.offline`, so it changes together with the language.
 
-`pnpm messages` fails when a key is missing in one of the languages, is extra or is not used. `pnpm lint` fails when a component has a text outside the dictionaries. Both run in CI. Names of categories and the reasons that the server writes are not translated yet.
+`pnpm messages` fails when a key is missing in one of the languages, is extra or is not used. `pnpm lint` fails when a component has a text outside the dictionaries. Both run in CI.
+
+The server sends data that does not depend on the language, so a change of the language needs no new requests:
+
+- A category has the names `name` and `nameEn`. Without a translation the page shows the Ukrainian one.
+- An automatic reason, for example of a rejection, is a code from `ReasonCode` in `api/platform.yaml`, and its text is in `common.reasons` of the dictionaries. The words of a moderator are shown as they are written. To add a code, put it into `backend/internal/moderation/reason.go`, the contract and both languages: a test and the type check find a missing one.
 
 ### Accounts
 
@@ -136,7 +141,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 Administrators have the pages under `/admin`:
 
 - **Users**: search, roles, blocking. Blocking ends all sessions at once. The last active administrator cannot be blocked or lose the role.
-- **Categories**: add and rename. The slug stays as it is because links may contain it, and a category cannot be deleted because videos refer to it.
+- **Categories**: add and rename, with the names in Ukrainian and English. The slug stays as it is because links may contain it, and a category cannot be deleted because videos refer to it.
 - **Moderation clients**: applications that use the moderation service, their limits and API keys. A full key is shown once and is not kept in the audit log, the logs or the browser.
 - **Audit log**: who changed what and when, with the old and the new values.
 

@@ -28,6 +28,7 @@ export type PlaylistDetails = components['schemas']['PlaylistDetails'];
 export type PlaylistInput = components['schemas']['PlaylistInput'];
 export type QueueItem = components['schemas']['QueueItem'];
 export type QueueSource = components['schemas']['QueueSource'];
+export type ReasonCode = components['schemas']['ReasonCode'];
 export type ReportInput = components['schemas']['ReportInput'];
 export type Rule = components['schemas']['Rule'];
 export type RuleInput = components['schemas']['RuleInput'];

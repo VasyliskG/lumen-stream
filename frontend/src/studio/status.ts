@@ -1,5 +1,6 @@
 import type { StudioVideo, VideoStatus } from '../api/client.ts';
 import { labelOf, type Messages } from '../i18n/messages.ts';
+import { reasonText } from '../ui/reasonText.ts';
 
 // An object, so TypeScript notices a status that is missing here.
 const known: Record<VideoStatus, true> = {
@@ -23,7 +24,7 @@ export function explainReason(t: Messages, { status, reason }: StudioVideo): str
   if (status === 'failed') {
     return labelOf(t.studio.failures, reason ?? '') ?? t.studio.failures.processing_failed;
   }
-  if (status === 'rejected') return reason;
+  if (status === 'rejected') return reason && reasonText(t, reason);
   return null;
 }
 

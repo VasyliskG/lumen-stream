@@ -119,9 +119,10 @@ func (s *server) setMyCategories(w http.ResponseWriter, r *http.Request) {
 }
 
 type categoryBody struct {
-	ID   int16  `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
+	ID     int16   `json:"id"`
+	Slug   string  `json:"slug"`
+	Name   string  `json:"name"`
+	NameEn *string `json:"nameEn"`
 }
 
 func (s *server) listCategories(w http.ResponseWriter, r *http.Request) {

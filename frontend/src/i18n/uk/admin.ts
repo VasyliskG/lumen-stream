@@ -54,7 +54,9 @@ export const admin = {
   categoriesLead: 'Категорії видно в каталозі, у студії та під час вибору тем після реєстрації.',
   loadingCategories: 'Завантажуємо категорії…',
   addCategory: 'Додати категорію',
-  categoryName: 'Назва',
+  categoryName: 'Назва українською',
+  categoryNameEn: 'Назва англійською',
+  notTranslated: 'Без перекладу англійською',
   slug: 'Код для адреси',
   slugHint:
     'Малі латинські літери, цифри й дефіс, наприклад science-tech. Змінити його потім не можна.',
@@ -180,6 +182,7 @@ export const admin = {
     roles: 'Ролі',
     isBlocked: 'Заблокований',
     name: 'Назва',
+    nameEn: 'Назва англійською',
     slug: 'Код для адреси',
     kind: 'Вид правила',
     value: 'Значення',

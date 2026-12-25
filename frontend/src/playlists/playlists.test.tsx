@@ -213,7 +213,7 @@ const video: Video = {
   ...card('v1', 'Говерла'),
   description: '',
   status: 'published',
-  category: { id: 7, slug: 'travel', name: 'Подорожі' },
+  category: { id: 7, slug: 'travel', name: 'Подорожі', nameEn: 'Travel' },
   tags: [],
   likeCount: 0,
   isLiked: false,

@@ -44,15 +44,27 @@ export function CategoriesPage() {
 }
 
 type OnDone = (message: Text) => void;
-type CategoryInput = { name: string; slug: string };
+type CategoryNames = { name: string; nameEn: string };
+type CategoryInput = CategoryNames & { slug: string };
+
+const readNames = (data: FormData): CategoryNames => ({
+  name: String(data.get('name') ?? '').trim(),
+  nameEn: String(data.get('nameEn') ?? '').trim(),
+});
+
+const nameErrors = ({ name, nameEn }: CategoryNames) => ({
+  name: nameError(name),
+  nameEn: nameError(nameEn),
+});
 
 function failureOf(error: unknown): FormFailure<CategoryInput> {
   if (error instanceof ApiError) {
     if (error.status === 409) return { fields: { slug: (t) => t.admin.slugTaken } };
-    if (error.status === 400 && (error.fields.name || error.fields.slug)) {
+    if (error.status === 400 && (error.fields.name || error.fields.nameEn || error.fields.slug)) {
       return {
         fields: onlyErrors({
           name: error.fields.name ? (t) => t.admin.nameRefused : undefined,
+          nameEn: error.fields.nameEn ? (t) => t.admin.nameRefused : undefined,
           slug: error.fields.slug ? (t) => t.admin.slugWrong : undefined,
         }),
       };
@@ -73,12 +85,12 @@ function AddCategory({ onDone }: { onDone: OnDone }) {
       key={added}
       submitLabel={t.admin.addCategory}
       read={(data) => ({
-        name: String(data.get('name') ?? '').trim(),
+        ...readNames(data),
         slug: String(data.get('slug') ?? '').trim(),
       })}
-      validate={({ name, slug }) =>
+      validate={({ slug, ...names }) =>
         onlyErrors({
-          name: nameError(name),
+          ...nameErrors(names),
           slug: slugPattern.test(slug) ? undefined : (t) => t.admin.slugWrong,
         })
       }
@@ -88,7 +100,7 @@ function AddCategory({ onDone }: { onDone: OnDone }) {
         } catch (error) {
           return recover(error) ? undefined : failureOf(error);
         }
-        onDone((t) => t.admin.categoryAdded(body.name));
+        onDone((t) => t.admin.categoryAdded(t.common.categoryName(body)));
         setAdded((n) => n + 1);
         return undefined;
       }}
@@ -103,6 +115,13 @@ function AddCategory({ onDone }: { onDone: OnDone }) {
 
             autoFocus={added > 0}
             error={errors.name}
+          />
+          <Field
+            label={t.admin.categoryNameEn}
+            name="nameEn"
+            lang="en"
+            autoComplete="off"
+            error={errors.nameEn}
           />
           <Field
             label={t.admin.slug}
@@ -134,13 +153,17 @@ function CategoryRow({ category, onDone }: { category: Category; onDone: OnDone 
 
   return (
     <li className="rule">
-      <p className="rule-value">{category.name}</p>
+      <p className="rule-value">
+        {category.name}
+        {category.nameEn && ` / ${category.nameEn}`}
+      </p>
       <p className="playlist-facts">{category.slug}</p>
+      {!category.nameEn && <p className="playlist-facts">{t.admin.notTranslated}</p>}
       {isEdited ? (
-        <Form<Pick<CategoryInput, 'name'>>
+        <Form<CategoryNames>
           submitLabel={t.common.save}
-          read={(data) => ({ name: String(data.get('name') ?? '').trim() })}
-          validate={({ name }) => onlyErrors({ name: nameError(name) })}
+          read={readNames}
+          validate={(names) => onlyErrors(nameErrors(names))}
           onSubmit={async (body) => {
             const params = { path: { categoryId: category.id } };
             try {
@@ -150,7 +173,7 @@ function CategoryRow({ category, onDone }: { category: Category; onDone: OnDone 
             } catch (error) {
               return recover(error) ? undefined : failureOf(error);
             }
-            onDone((t) => t.admin.categoryRenamed(body.name));
+            onDone((t) => t.admin.categoryRenamed(t.common.categoryName(body)));
             close();
             return undefined;
           }}
@@ -161,16 +184,26 @@ function CategoryRow({ category, onDone }: { category: Category; onDone: OnDone 
           }
         >
           {(errors) => (
-            <Field
-              label={t.admin.categoryName}
-              name="name"
-              autoComplete="off"
-              defaultValue={category.name}
-              // The administrator has just asked for this form.
-              // eslint-disable-next-line jsx-a11y-x/no-autofocus
-              autoFocus
-              error={errors.name}
-            />
+            <>
+              <Field
+                label={t.admin.categoryName}
+                name="name"
+                autoComplete="off"
+                defaultValue={category.name}
+                // The administrator has just asked for this form.
+                // eslint-disable-next-line jsx-a11y-x/no-autofocus
+                autoFocus
+                error={errors.name}
+              />
+              <Field
+                label={t.admin.categoryNameEn}
+                name="nameEn"
+                lang="en"
+                autoComplete="off"
+                defaultValue={category.nameEn ?? ''}
+                error={errors.nameEn}
+              />
+            </>
           )}
         </Form>
       ) : (
@@ -179,7 +212,7 @@ function CategoryRow({ category, onDone }: { category: Category; onDone: OnDone 
             ref={rename}
             type="button"
             className="link-button"
-            aria-label={t.admin.renameCategory(category.name)}
+            aria-label={t.admin.renameCategory(t.common.categoryName(category))}
             onClick={() => setEdited(true)}
           >
             {t.admin.rename}

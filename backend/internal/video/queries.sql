@@ -153,7 +153,7 @@ INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALU
 SELECT v.id, v.title, v.description, v.status, v.thumbnail_key, v.duration_ms, v.view_count,
        v.like_count, v.published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
-       k.id AS category_id, k.slug AS category_slug, k.name AS category_name,
+       k.id AS category_id, k.slug AS category_slug, k.name AS category_name, k.name_en AS category_name_en,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        EXISTS (SELECT 1 FROM likes l

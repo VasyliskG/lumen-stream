@@ -177,7 +177,7 @@ const getWatchable = `-- name: GetWatchable :one
 SELECT v.id, v.title, v.description, v.status, v.thumbnail_key, v.duration_ms, v.view_count,
        v.like_count, v.published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
-       k.id AS category_id, k.slug AS category_slug, k.name AS category_name,
+       k.id AS category_id, k.slug AS category_slug, k.name AS category_name, k.name_en AS category_name_en,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        EXISTS (SELECT 1 FROM likes l
@@ -201,24 +201,25 @@ type GetWatchableParams struct {
 }
 
 type GetWatchableRow struct {
-	ID            uuid.UUID
-	Title         string
-	Description   string
-	Status        string
-	ThumbnailKey  *string
-	DurationMs    *int32
-	ViewCount     int64
-	LikeCount     int64
-	PublishedAt   *time.Time
-	ChannelID     uuid.UUID
-	ChannelHandle string
-	ChannelTitle  string
-	CategoryID    int16
-	CategorySlug  string
-	CategoryName  string
-	Tags          []string
-	IsLiked       bool
-	ResumeAtMs    int32
+	ID             uuid.UUID
+	Title          string
+	Description    string
+	Status         string
+	ThumbnailKey   *string
+	DurationMs     *int32
+	ViewCount      int64
+	LikeCount      int64
+	PublishedAt    *time.Time
+	ChannelID      uuid.UUID
+	ChannelHandle  string
+	ChannelTitle   string
+	CategoryID     int16
+	CategorySlug   string
+	CategoryName   string
+	CategoryNameEn *string
+	Tags           []string
+	IsLiked        bool
+	ResumeAtMs     int32
 }
 
 // Everyone sees published videos. Their author and moderators also see the ones
@@ -242,6 +243,7 @@ func (q *Queries) GetWatchable(ctx context.Context, arg GetWatchableParams) (Get
 		&i.CategoryID,
 		&i.CategorySlug,
 		&i.CategoryName,
+		&i.CategoryNameEn,
 		&i.Tags,
 		&i.IsLiked,
 		&i.ResumeAtMs,

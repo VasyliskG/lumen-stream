@@ -54,7 +54,7 @@ const video: Video = {
   description: 'Перший рядок\nДругий рядок',
   status: 'published',
   channel: { id: 'c1', handle: 'karpaty', title: 'Карпати щодня' },
-  category: { id: 7, slug: 'travel', name: 'Подорожі' },
+  category: { id: 7, slug: 'travel', name: 'Подорожі', nameEn: 'Travel' },
   tags: ['гори'],
   thumbnailUrl: null,
   durationMs: 12_000,

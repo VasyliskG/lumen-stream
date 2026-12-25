@@ -7,6 +7,7 @@ import { useMessages } from '../i18n/context.ts';
 import { labelOf, type Messages } from '../i18n/messages.ts';
 import { useVisible } from '../live/useLive.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { reasonText } from '../ui/reasonText.ts';
 import { pageTitle } from '../ui/title.ts';
 
 /** News of the user. What is on the screen counts as read. */
@@ -78,8 +79,10 @@ function NotificationRow({ item }: { item: Notification }) {
   const { kind, payload, readAt, createdAt } = item;
   const page = pageOf(item);
   const text = describe(t, item);
-  const reason =
-    kind === 'video_failed' ? labelOf(t.studio.failures, payload.reason ?? '') : payload.reason;
+  const { reason } = payload;
+  const explanation =
+    reason &&
+    (kind === 'video_failed' ? labelOf(t.studio.failures, reason) : reasonText(t, reason));
 
   return (
     <li className={`notification${readAt ? '' : ' notification-new'}`}>
@@ -88,7 +91,7 @@ function NotificationRow({ item }: { item: Notification }) {
         {page ? <Link to={page}>{text}</Link> : text}
       </p>
       {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
-      {reason && <p>{reason}</p>}
+      {explanation && <p>{explanation}</p>}
       <p className="notification-facts">
         <span>{t.format.date(createdAt)}</span>
         {!page && <span>{t.notifications.unavailable}</span>}

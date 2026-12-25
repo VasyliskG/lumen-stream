@@ -55,7 +55,9 @@ export const admin: Messages['admin'] = {
     'Categories are shown in the catalog, in the studio and in the choice of topics after registration.',
   loadingCategories: 'Loading categories…',
   addCategory: 'Add category',
-  categoryName: 'Name',
+  categoryName: 'Name in Ukrainian',
+  categoryNameEn: 'Name in English',
+  notTranslated: 'No English translation',
   slug: 'Code for the address',
   slugHint:
     'Lowercase Latin letters, digits and hyphens, for example science-tech. It cannot be changed later.',
@@ -183,6 +185,7 @@ export const admin: Messages['admin'] = {
     roles: 'Roles',
     isBlocked: 'Blocked',
     name: 'Name',
+    nameEn: 'Name in English',
     slug: 'Code for the address',
     kind: 'Kind of rule',
     value: 'Value',

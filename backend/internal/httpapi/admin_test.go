@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -48,38 +49,43 @@ func TestAdminCategories(t *testing.T) {
 	admin, _ := app.admin(t)
 
 	var created, renamed categoryBody
-	admin.want(http.StatusCreated, "POST", "/admin/categories", object{"slug": "books", "name": " Книги "}, &created)
-	if created.Slug != "books" || created.Name != "Книги" {
+	admin.want(http.StatusCreated, "POST", "/admin/categories", object{"slug": "books", "name": " Книги ", "nameEn": " Books "}, &created)
+	if created.Slug != "books" || created.Name != "Книги" || text(created.NameEn) != "Books" {
 		t.Errorf("category = %+v", created)
 	}
 	var taken errorBody
-	admin.want(http.StatusConflict, "POST", "/admin/categories", object{"slug": "books", "name": "Інше"}, &taken)
+	admin.want(http.StatusConflict, "POST", "/admin/categories", object{"slug": "books", "name": "Інше", "nameEn": "Other"}, &taken)
 	if taken.Fields["slug"] == "" {
 		t.Errorf("fields = %v, want the slug", taken.Fields)
 	}
 	path := "/admin/categories/" + strconv.Itoa(int(created.ID))
 	for range 2 { // a repeated request changes nothing
-		admin.want(http.StatusOK, "PATCH", path, object{"name": "Література"}, &renamed)
+		admin.want(http.StatusOK, "PATCH", path, object{"name": "Література", "nameEn": "Literature"}, &renamed)
 	}
-	if renamed != (categoryBody{created.ID, "books", "Література"}) {
+	if renamed.ID != created.ID || renamed.Slug != "books" || renamed.Name != "Література" || text(renamed.NameEn) != "Literature" {
 		t.Errorf("category = %+v", renamed)
 	}
 	var all []categoryBody
 	admin.want(http.StatusOK, "GET", "/categories", nil, &all)
-	if !slices.Contains(all, renamed) {
+	if !slices.ContainsFunc(all, func(c categoryBody) bool {
+		return c.ID == renamed.ID && c.Name == renamed.Name && text(c.NameEn) == "Literature"
+	}) {
 		t.Errorf("categories = %+v, want the new one", all)
 	}
 
 	for _, wrong := range []object{
-		{"slug": "Books", "name": "Книги"}, {"slug": "b", "name": "Книги"}, {"slug": "books\n", "name": "Книги"},
-		{"slug": "music-2", "name": " "}, {"name": "Книги"},
+		{"slug": "Books", "name": "Книги", "nameEn": "Books"}, {"slug": "b", "name": "Книги", "nameEn": "Books"},
+		{"slug": "books\n", "name": "Книги", "nameEn": "Books"}, {"name": "Книги", "nameEn": "Books"},
+		{"slug": "music-2", "name": " ", "nameEn": "Books"}, {"slug": "music-2", "name": "Книги", "nameEn": " "},
+		{"slug": "music-2", "name": "Книги"}, {"slug": "music-2", "name": "Книги", "nameEn": strings.Repeat("b", 61)},
 	} {
 		admin.want(http.StatusBadRequest, "POST", "/admin/categories", wrong, nil)
 	}
-	admin.want(http.StatusBadRequest, "PATCH", path, object{"name": ""}, nil)
-	admin.want(http.StatusBadRequest, "PATCH", path, object{"name": "Книги", "slug": "other"}, nil)
+	admin.want(http.StatusBadRequest, "PATCH", path, object{"name": "", "nameEn": "Books"}, nil)
+	admin.want(http.StatusBadRequest, "PATCH", path, object{"name": "Книги", "nameEn": "Books", "slug": "other"}, nil)
+	admin.want(http.StatusBadRequest, "PATCH", path, object{"name": "Книги"}, nil)
 	for _, unknown := range []string{"9999", "99999999", "abc"} {
-		admin.want(http.StatusNotFound, "PATCH", "/admin/categories/"+unknown, object{"name": "Книги"}, nil)
+		admin.want(http.StatusNotFound, "PATCH", "/admin/categories/"+unknown, object{"name": "Книги", "nameEn": "Books"}, nil)
 	}
 
 	entries := admin.auditLog("?limit=2").Items
@@ -87,8 +93,44 @@ func TestAdminCategories(t *testing.T) {
 		t.Fatalf("audit = %+v", entries)
 	}
 	var details struct{ Before, After *categoryBody }
-	if err := json.Unmarshal(entries[0].Details, &details); err != nil || details.Before.Name != "Книги" || details.After.Name != "Література" {
+	if err := json.Unmarshal(entries[0].Details, &details); err != nil || details.Before.Name != "Книги" || details.After.Name != "Література" ||
+		text(details.Before.NameEn) != "Books" || text(details.After.NameEn) != "Literature" {
 		t.Errorf("details = %s", entries[0].Details)
+	}
+}
+
+// A category from before the translation has only the Ukrainian name.
+func TestCategoryWithoutTranslation(t *testing.T) {
+	app := newTestApp(t)
+	admin, _ := app.admin(t)
+	id := app.categoryID(t)
+	if _, err := app.pool.Exec(t.Context(), "UPDATE categories SET name_en = NULL WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	find := func() categoryBody {
+		t.Helper()
+		var all []categoryBody
+		admin.want(http.StatusOK, "GET", "/categories", nil, &all)
+		i := slices.IndexFunc(all, func(c categoryBody) bool { return c.ID == id })
+		if i < 0 {
+			t.Fatalf("categories = %+v, want %d", all, id)
+		}
+		return all[i]
+	}
+	before := find()
+	if before.NameEn != nil {
+		t.Errorf("nameEn = %q, want null", *before.NameEn)
+	}
+	owner, _ := app.author(t)
+	var page videoBody
+	owner.want(http.StatusOK, "GET", "/videos/"+app.publishedVideo(t, owner).String(), nil, &page)
+	if page.Category.Name != before.Name || page.Category.NameEn != nil {
+		t.Errorf("category of a video = %+v", page.Category)
+	}
+	admin.want(http.StatusOK, "PATCH", "/admin/categories/"+strconv.Itoa(int(id)),
+		object{"name": before.Name, "nameEn": "Translated"}, nil)
+	if got := find(); got.Name != before.Name || text(got.NameEn) != "Translated" {
+		t.Errorf("category = %+v", got)
 	}
 }
 

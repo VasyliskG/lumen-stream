@@ -20,8 +20,8 @@ const page = (items: VideoCard[], nextCursor: string | null = null) => ({
 const categories = {
   status: 200,
   body: [
-    { id: 3, slug: 'games', name: 'Ігри' },
-    { id: 7, slug: 'travel', name: 'Подорожі' },
+    { id: 3, slug: 'games', name: 'Ігри', nameEn: null },
+    { id: 7, slug: 'travel', name: 'Подорожі', nameEn: 'Travel' },
   ],
 };
 
@@ -43,6 +43,17 @@ it('shows the newest videos to everyone', async () => {
   expect(screen.getByText('5 переглядів')).toBeInTheDocument();
   expect(screen.getByText('1:05')).toBeInTheDocument();
   expect(searches()).toEqual([{ sort: 'newest', limit: '24' }]);
+});
+
+it('names categories in the chosen language without new requests', async () => {
+  const { actions, searches } = openCatalog('/videos?category=7');
+  expect(await screen.findByRole('heading', { name: 'Подорожі' })).toBeVisible();
+  await actions.click(screen.getByRole('button', { name: 'English' }));
+  expect(await screen.findByRole('heading', { name: 'Travel' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Travel' })).toHaveAttribute('aria-current', 'page');
+  // Nobody has translated this one yet.
+  expect(screen.getByRole('link', { name: 'Ігри' })).toBeVisible();
+  expect(searches()).toHaveLength(1);
 });
 
 it('searches from the header and puts the best matches first', async () => {

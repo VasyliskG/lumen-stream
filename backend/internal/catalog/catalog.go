@@ -23,6 +23,8 @@ type Category struct {
 	ID   int16
 	Slug string
 	Name string
+	// NameEn is nil for a category that was added before the translation.
+	NameEn *string
 }
 
 // Channel is the author of a video.
