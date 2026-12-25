@@ -24,7 +24,7 @@ func TestSplit(t *testing.T) {
 	s.add(2, []rating{{item: 1, time: 5, positive: true}, {item: 2, time: 6, positive: false}})
 
 	wantTrain := []recommendation.Event{
-		{Item: 1, Time: 10}, {Item: 2, Time: 20}, {Item: 4, Time: 40}, {Item: 5, Time: 50}, {Item: 1, Time: 5},
+		{Item: 1, Time: 10}, {Item: 2, Time: 20}, {Item: 4, Time: 40}, {Item: 5, Time: 50}, {User: 1, Item: 1, Time: 5},
 	}
 	if !slices.Equal(s.train, wantTrain) {
 		t.Errorf("train = %v, want %v", s.train, wantTrain)
@@ -36,6 +36,9 @@ func TestSplit(t *testing.T) {
 	if want := []int32{1, 2, 3, 4, 5, 7}; !slices.Equal(got.query.Seen, want) {
 		t.Errorf("seen = %v, want %v", got.query.Seen, want)
 	}
+	if want := []int32{1, 2, 4, 5}; !slices.Equal(got.query.Liked, want) {
+		t.Errorf("liked = %v, want %v", got.query.Liked, want)
+	}
 	if want := []int32{8}; !slices.Equal(got.relevant, want) {
 		t.Errorf("relevant = %v, want %v", got.relevant, want)
 	}
@@ -45,6 +48,41 @@ func TestSplit(t *testing.T) {
 	want := splitStats{Ratings: 10, Users: 2, EvaluatedUsers: 1, DroppedUsers: 1, TrainPositive: 5, TestPositive: 1}
 	if s.stats != want {
 		t.Errorf("stats = %+v, want %+v", s.stats, want)
+	}
+}
+
+// The choice of parameters must not see anything from the test.
+func TestValidationHidesTheTest(t *testing.T) {
+	random := rand.New(rand.NewPCG(7, 8))
+	for user := range int64(300) {
+		var ratings []rating
+		for item := range int32(random.IntN(80) + 1) {
+			ratings = append(ratings, rating{item: item, time: random.Int64N(8), positive: random.IntN(3) > 0})
+		}
+		whole, inner := &split{}, &split{validation: true}
+		whole.add(user, slices.Clone(ratings))
+		inner.add(user, ratings)
+
+		var known, used []int32
+		for _, event := range whole.train {
+			known = append(known, event.Item)
+		}
+		for _, event := range inner.train {
+			used = append(used, event.Item)
+		}
+		for _, test := range inner.cases {
+			used = append(used, test.relevant...)
+			for _, item := range test.query.Seen {
+				if _, found := slices.BinarySearch(whole.cases[0].query.Seen, item); !found {
+					t.Fatalf("user %d: item %d is seen only in the validation", user, item)
+				}
+			}
+		}
+		slices.Sort(known)
+		slices.Sort(used)
+		if !slices.Equal(known, used) {
+			t.Fatalf("user %d: the validation has %v, the training part is %v", user, used, known)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"cmp"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
@@ -12,16 +13,26 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // positiveFrom is the lowest rating that counts as a positive interaction.
 const positiveFrom = 4
+
+// noGenres stands in the place of the genres when a film has none.
+const noGenres = "(no genres listed)"
 
 // rating is one line of ratings.csv. The item is a position in the catalog.
 type rating struct {
 	time     int64
 	item     int32
 	positive bool
+}
+
+// film is one line of movies.csv. The genres are numbers in no special order.
+type film struct {
+	id     int64
+	genres []int32
 }
 
 // archive is a MovieLens archive. It is read without unpacking.
@@ -44,8 +55,8 @@ func (a archive) open(name string) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("the archive has no %s", name)
 }
 
-// readCatalog returns the movie identifiers in ascending order.
-func (a archive) readCatalog() ([]int64, error) {
+// readCatalog returns the films in the order of their identifiers.
+func (a archive) readCatalog() ([]film, error) {
 	file, err := a.open("movies.csv")
 	if err != nil {
 		return nil, err
@@ -55,7 +66,7 @@ func (a archive) readCatalog() ([]int64, error) {
 }
 
 // readRatings calls handle for every user, see the function with this name.
-func (a archive) readRatings(catalog []int64, handle func(user int64, ratings []rating)) error {
+func (a archive) readRatings(catalog []film, handle func(user int64, ratings []rating)) error {
 	file, err := a.open("ratings.csv")
 	if err != nil {
 		return err
@@ -64,19 +75,31 @@ func (a archive) readRatings(catalog []int64, handle func(user int64, ratings []
 	return readRatings(file, catalog, handle)
 }
 
-func readCatalog(r io.Reader) ([]int64, error) {
-	var catalog []int64
+func readCatalog(r io.Reader) ([]film, error) {
+	var catalog []film
+	numbers := map[string]int32{}
 	err := readCSV(r, []string{"movieId", "title", "genres"}, func(record []string) error {
 		id, err := strconv.ParseInt(record[0], 10, 64)
-		catalog = append(catalog, id)
+		f := film{id: id}
+		if record[2] != noGenres {
+			for name := range strings.SplitSeq(record[2], "|") {
+				if _, known := numbers[name]; !known {
+					numbers[strings.Clone(name)] = int32(len(numbers)) //nolint:gosec // there are about twenty genres
+				}
+				f.genres = append(f.genres, numbers[name])
+			}
+		}
+		catalog = append(catalog, f)
 		return err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("movies.csv: %w", err)
 	}
-	slices.Sort(catalog)
-	if len(slices.Compact(slices.Clone(catalog))) != len(catalog) {
-		return nil, errors.New("movies.csv: a movie is listed twice")
+	slices.SortFunc(catalog, func(a, b film) int { return cmp.Compare(a.id, b.id) })
+	for i := 1; i < len(catalog); i++ {
+		if catalog[i-1].id == catalog[i].id {
+			return nil, errors.New("movies.csv: a movie is listed twice")
+		}
 	}
 	return catalog, nil
 }
@@ -84,10 +107,10 @@ func readCatalog(r io.Reader) ([]int64, error) {
 // readRatings calls handle once for every user. The slice is valid only during
 // the call. The files are ordered by user and movie; the order is checked,
 // because a user in two places or a repeated rating would break the split.
-func readRatings(r io.Reader, catalog []int64, handle func(user int64, ratings []rating)) error {
+func readRatings(r io.Reader, catalog []film, handle func(user int64, ratings []rating)) error {
 	positions := make(map[int64]int32, len(catalog))
-	for i, id := range catalog {
-		positions[id] = int32(i) //nolint:gosec // a catalog is far smaller than 2^31
+	for i, f := range catalog {
+		positions[f.id] = int32(i) //nolint:gosec // a catalog is far smaller than 2^31
 	}
 	var (
 		user, movie int64

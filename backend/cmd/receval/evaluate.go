@@ -16,15 +16,38 @@ type method interface {
 	Recommend(query recommendation.Query, k int) []int32
 }
 
-// methods build an algorithm from the training part only.
-var methods = map[string]func(train []recommendation.Event, items int) method{
-	"popular": func(train []recommendation.Event, items int) method {
-		return recommendation.NewPopular(train, items)
-	},
-	"popular-recent": func(train []recommendation.Event, items int) method {
-		return recommendation.NewRecentPopular(train, items)
-	},
+// training is everything that a method may learn from.
+type training struct {
+	events []recommendation.Event
+	genres [][]int32 // of every item of the catalog
 }
+
+const (
+	methodItemBased = "item-based"
+	methodContent   = "item-based-content"
+)
+
+// methods build an algorithm from the training part only.
+var methods = map[string]func(t training, p recommendation.Parameters, threads int) method{
+	"popular": func(t training, _ recommendation.Parameters, _ int) method {
+		return recommendation.NewPopular(t.events, len(t.genres))
+	},
+	"popular-recent": func(t training, _ recommendation.Parameters, _ int) method {
+		return recommendation.NewRecentPopular(t.events, len(t.genres))
+	},
+	methodItemBased: newItemBased,
+	methodContent:   newItemBased,
+}
+
+func newItemBased(t training, p recommendation.Parameters, threads int) method {
+	return recommendation.NewItemBased(
+		recommendation.Similar(t.events, t.genres, p, threads),
+		recommendation.NewRecentPopular(t.events, len(t.genres)))
+}
+
+// smallHistory is the largest number of known positive interactions of a user
+// in the separate group.
+const smallHistory = 10
 
 type metrics struct {
 	Precision interval `json:"precision"`
@@ -33,6 +56,16 @@ type metrics struct {
 	// Coverage is the share of the catalog that at least one user got.
 	Coverage         float64 `json:"catalogCoverage"`
 	RecommendedItems int     `json:"recommendedItems"`
+	// SmallHistory is only about the users with few known positive interactions.
+	SmallHistory *groupMetrics `json:"smallHistory,omitempty"`
+}
+
+type groupMetrics struct {
+	MaxPositives int      `json:"maxKnownPositives"`
+	Users        int      `json:"users"`
+	Precision    interval `json:"precision"`
+	Recall       interval `json:"recall"`
+	NDCG         interval `json:"ndcg"`
 }
 
 func evaluate(m method, cases []testCase, items, threads int) (metrics, error) {
@@ -46,7 +79,7 @@ func evaluate(m method, cases []testCase, items, threads int) (metrics, error) {
 		// The method gets a copy: a change of the list would hide its mistake
 		// from the check below.
 		query := cases[i].query
-		query.Seen = slices.Clone(query.Seen)
+		query.Seen, query.Liked = slices.Clone(query.Seen), slices.Clone(query.Liked)
 		list := m.Recommend(query, cutoff)
 		if errs[i] = check(list, cases[i].query.Seen, items); errs[i] != nil {
 			return
@@ -64,6 +97,16 @@ func evaluate(m method, cases []testCase, items, threads int) (metrics, error) {
 
 	var result metrics
 	result.Precision, result.Recall, result.NDCG = bootstrap(users, threads)
+	var few []scores
+	for i, user := range users {
+		if len(cases[i].query.Liked) <= smallHistory {
+			few = append(few, user)
+		}
+	}
+	if len(few) > 0 {
+		result.SmallHistory = &groupMetrics{MaxPositives: smallHistory, Users: len(few)}
+		result.SmallHistory.Precision, result.SmallHistory.Recall, result.SmallHistory.NDCG = bootstrap(few, threads)
+	}
 	for i := range recommended {
 		if recommended[i].Load() {
 			result.RecommendedItems++
