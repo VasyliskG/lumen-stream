@@ -316,7 +316,7 @@ Both come to the same page `/moderation`, which shows where each item is from an
 - If the author changes the content while a report waits, the report stays open for the new version, otherwise a small edit would cancel it. The moderator sees that the content has changed, and a decision about the old version is refused.
 - After a rejection because of reports the automatic check cannot publish the next version alone, because it has already missed the violation once. A moderator looks at it first.
 - An appeal belongs to one version, so a change of the content closes it. The answer is final for this version, and the author gets a notification either way. An approved video returns with the same link, views and likes.
-- Nobody decides on reports about their own content, on their own appeals or on appeals against their own rejections, while there is another active moderator or administrator. If there is nobody else, the audit log shows it.
+- Nobody decides on their own content, also after an ordinary check, or on appeals against their own rejections, while there is another active moderator or administrator. If there is nobody else, the audit log shows it.
 
 These decisions live in the table `review_cases` of the platform. The moderation service keeps its first decision for good, so it takes no part, and the decisions work while it is down. A repeated check of the same version does not bring the old verdict back. The statistics count reports and appeals apart from the checks.
 

@@ -86,9 +86,6 @@ func (s *Queue) addCases(ctx context.Context, moderatorID uuid.UUID, rows []mode
 		if r.ReportCaseID != nil {
 			item.Reports = reports[*r.ReportCaseID]
 		}
-		if item.Source == SourceCheck {
-			continue
-		}
 		involved := []uuid.UUID{r.AuthorID}
 		if item.Source == SourceAppeal {
 			item.Appeal = &QueueAppeal{Text: r.Appeal, IsRejectedByPerson: r.WasDecidedByPerson}

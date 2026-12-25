@@ -290,8 +290,12 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	}
 	// The service must not get a decision about content that is gone.
 	if err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := lockWaiting(ctx, s.q.WithTx(tx), id, check)
-		return err
+		q := s.q.WithTx(tx)
+		if _, err := lockWaiting(ctx, q, id, check); err != nil {
+			return err
+		}
+		// Only here: a decision that the service already has must be applied.
+		return checkInvolved(ctx, q, moderatorID, []uuid.UUID{check.AuthorID})
 	}); err != nil {
 		return err
 	}
@@ -470,7 +474,11 @@ func addAudit(
 		ModeratorRef   string    `json:"moderatorRef"`
 		AppliedBy      uuid.UUID `json:"appliedBy"`
 		Reports        int64     `json:"reports,omitempty"`
-	}{id, check.ContentVersion, decision.Outcome, decision.Reason, decision.ModeratorRef, appliedBy, reports})
+		IsOwnContent   bool      `json:"isOwnContent,omitempty"`
+	}{
+		id, check.ContentVersion, decision.Outcome, decision.Reason, decision.ModeratorRef, appliedBy, reports,
+		decision.ModeratorRef == check.AuthorID.String(),
+	})
 	if err != nil {
 		return fmt.Errorf("encode audit details: %w", err)
 	}

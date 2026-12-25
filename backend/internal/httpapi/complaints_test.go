@@ -679,3 +679,37 @@ func TestStatsKeepSourcesApart(t *testing.T) {
 		t.Errorf("stats = %+v, want %+v", got, want)
 	}
 }
+
+// An edit moves reported content to an ordinary check. The author must not close
+// the reports there.
+func TestModeratorDoesNotDecideOwnCheck(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	videoID := app.publishedVideo(t, owner)
+	author, _ := app.moderator(t)
+	id := app.newComment(t, author, videoID, "allow")
+	app.viewer(t).report("comment", id, "spam", "")
+	author.want(http.StatusAccepted, "PUT", "/comments/"+id.String(), object{"body": "Інший текст"}, nil)
+	external := app.checkComment(t, id, "review")
+
+	another, anotherUser := app.moderator(t)
+	item := author.onlyItem("")
+	if item.Source != moderation.SourceCheck || item.CanDecide {
+		t.Errorf("item = %+v", item)
+	}
+	author.decideItem(http.StatusForbidden, item, "allow", "")
+	app.wantContent(t, "comment", id, "review")
+	if app.moderation.checks[external].Decision != nil {
+		t.Error("the service got the refused decision")
+	}
+	if !another.onlyItem("").CanDecide {
+		t.Error("another moderator cannot decide")
+	}
+
+	// Without anybody else the work goes on, and the log shows it.
+	app.exec(t, "UPDATE users SET is_blocked = true WHERE id = $1", anotherUser.ID)
+	author.decideItem(http.StatusNoContent, author.onlyItem(""), "allow", "")
+	if details := app.auditDetails(t, "moderation.decide"); details["isOwnContent"] != true || details["reports"] != 1.0 {
+		t.Errorf("audit = %v", details)
+	}
+}

@@ -522,8 +522,14 @@ func (q *Queries) GetCase(ctx context.Context, id uuid.UUID) (GetCaseRow, error)
 }
 
 const getCheck = `-- name: GetCheck :one
-SELECT video_id, comment_id, channel_id, playlist_id, content_version, external_id, status, is_platform_review
-FROM content_checks WHERE id = $1
+SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.content_version, k.external_id, k.status,
+       k.is_platform_review, COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
+FROM content_checks k
+LEFT JOIN comments c ON c.id = k.comment_id
+LEFT JOIN playlists p ON p.id = k.playlist_id
+LEFT JOIN videos v ON v.id = k.video_id
+LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
+WHERE k.id = $1
 `
 
 type GetCheckRow struct {
@@ -535,6 +541,7 @@ type GetCheckRow struct {
 	ExternalID       *uuid.UUID
 	Status           string
 	IsPlatformReview bool
+	AuthorID         uuid.UUID
 }
 
 func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, error) {
@@ -549,6 +556,7 @@ func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, erro
 		&i.ExternalID,
 		&i.Status,
 		&i.IsPlatformReview,
+		&i.AuthorID,
 	)
 	return i, err
 }
