@@ -26,6 +26,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
@@ -75,6 +76,7 @@ func newTestApp(t *testing.T) *testApp {
 		Comments:       comment.NewService(pool),
 		History:        history.NewService(pool, app.files),
 		Playlists:      playlist.NewService(pool, app.files),
+		Recommender:    recommendation.NewService(pool, app.files),
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),
 		Clients:        app.moderation.managed(t, app),

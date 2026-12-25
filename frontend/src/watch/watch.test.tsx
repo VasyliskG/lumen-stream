@@ -65,12 +65,26 @@ const video: Video = {
   publishedAt: '2026-12-24T09:00:00Z',
 };
 const path = `/videos/${video.id}`;
+const similar = {
+  id: 'f3a1c9f8-7c55-4c0e-9c59-0a4f5e8f2d11',
+  title: 'Озеро Синевир',
+  channel: { id: 'c2', handle: 'lakes', title: 'Озера' },
+  thumbnailUrl: null,
+  durationMs: 60_000,
+  viewCount: 5,
+  publishedAt: '2026-12-20T09:00:00Z',
+};
 const manifest = `/api/v1${path}/hls/master.m3u8`;
 
-async function open(change: Partial<Video> = {}, me?: object) {
+async function open(
+  change: Partial<Video> = {},
+  me?: object,
+  similarReply: { status: number; body?: unknown } = { status: 200, body: [similar] },
+) {
   mockServer({
     ...(me && { 'GET /me': { status: 200, body: { ...user, ...me } } }),
     [`GET ${path}`]: { status: 200, body: { ...video, ...change } },
+    [`GET ${path}/similar`]: similarReply,
     [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
   });
   const page = openPage(path);
@@ -99,6 +113,28 @@ it('tells the author that others do not see the video yet', async () => {
     'href',
     `/studio${path}`,
   );
+});
+
+it('shows similar videos before the comments', async () => {
+  await open();
+  const link = await screen.findByRole('link', { name: similar.title });
+  expect(link).toHaveAttribute('href', `/videos/${similar.id}`);
+  const comments = screen.getByRole('heading', { name: 'Коментарі' });
+  expect(link.compareDocumentPosition(comments)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});
+
+it('hides the list when there is nothing similar', async () => {
+  await open({}, undefined, { status: 200, body: [] });
+  await waitFor(() =>
+    expect(screen.queryByRole('heading', { name: 'Схожі відео' })).not.toBeInTheDocument(),
+  );
+});
+
+it('plays the video when similar ones cannot be loaded', async () => {
+  await open({}, undefined, { status: 404, body: { error: 'video not found' } });
+  expect(await screen.findByText('Схожі відео не вдалося завантажити.')).toBeInTheDocument();
+  expect(screen.getByLabelText(video.title, { selector: 'video' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Коментарі' })).toBeInTheDocument();
 });
 
 it('lets the viewer choose the quality', async () => {
@@ -169,6 +205,7 @@ async function openTracked(me?: object, reply = { status: 204 }) {
   const calls = mockServer({
     ...(me && { 'GET /me': { status: 200, body: me } }),
     [`GET ${path}`]: { status: 200, body: video },
+    [`GET ${path}/similar`]: { status: 200, body: [] },
     [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
     'GET /channels/c1': { status: 200, body: { ...video.channel, subscriberCount: 0 } },
     'GET /videos': { status: 200, body: { items: [], nextCursor: null } },

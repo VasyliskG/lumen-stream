@@ -20,6 +20,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
+	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
@@ -85,6 +86,7 @@ func run() error {
 		consumer(outbox.VideoStatusChanged, "notifications", notifier.HandleVideoStatus).Run,
 		consumer(outbox.CommentChecked, "notifications", notifier.HandleComment).Run,
 		notifier.RunCleaner,
+		recommendation.NewUpdater(pool, logger).Run,
 	}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.
