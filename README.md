@@ -9,7 +9,7 @@ A video streaming web platform with personalized recommendations and a universal
 - **Video on demand**: upload, transcoding to HLS, adaptive playback in the browser.
 - **Personalized recommendations**: item-based collaborative filtering with content features, and popular videos for guests and new users.
 - **Universal moderation**: a separate service with its own REST API. It checks text and images, returns a verdict (`allow`, `review` or `reject`) with categories and confidence, and can serve any application through API keys.
-- **Human review**: unclear content waits for a moderator; every decision has a reason and goes to the audit log.
+- **Human review**: unclear content waits for a moderator; every decision has a reason and goes to the audit log. Viewers can report content, and authors can appeal against a rejection.
 - **Roles**: viewer, author, moderator, administrator.
 
 Live streaming with chat, complaints and appeals, and author statistics may follow after the core is complete.
@@ -36,7 +36,7 @@ flowchart LR
 The platform is a modular monolith that runs as two processes, `api` and `worker`. Moderation is a separate service with its own database, because other applications use it too. Background jobs are written to an outbox table in the same transaction as the data and then delivered through Redis Streams.
 
 - API contracts: [platform](api/platform.yaml), [moderation](api/moderation.yaml)
-- Diagrams (PlantUML): [components](docs/diagrams/components.puml), [video publication](docs/diagrams/video-publication.puml), [comment check](docs/diagrams/comment-check.puml), [feed](docs/diagrams/feed.puml), [platform database](docs/diagrams/er-platform.puml), [moderation database](docs/diagrams/er-moderation.puml)
+- Diagrams (PlantUML): [components](docs/diagrams/components.puml), [video publication](docs/diagrams/video-publication.puml), [comment check](docs/diagrams/comment-check.puml), [reports and appeals](docs/diagrams/reports-appeals.puml), [feed](docs/diagrams/feed.puml), [platform database](docs/diagrams/er-platform.puml), [moderation database](docs/diagrams/er-moderation.puml)
 
 ## Tech stack
 
@@ -99,7 +99,7 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client |
-| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and the moderator queue answers `502` |
+| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and in the moderator queue only reports and appeals can be decided |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
 
 `make api` fills in the connection strings for the local Docker services.
@@ -306,9 +306,23 @@ Users put videos into playlists, up to 200 playlists with 500 videos each. A pri
 
 The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
 
+### Reports and appeals
+
+A signed-in viewer can report a published video or comment of another user: a reason from the list and an optional explanation, up to 20 reports an hour. The content stays visible until a moderator decides. An author can appeal once against the rejection of a version of a video, a comment, or the name of a channel or a playlist.
+
+Both come to the same page `/moderation`, which shows where each item is from and can be filtered by it. Content is in the queue once, with the number of people who have reported it, their reasons and explanations. Nobody sees who they are, neither the author nor the moderators.
+
+- "No violation" closes the reports, and new ones about the same version do not return it to the queue. "Reject" hides the content, and the author sees the reason.
+- If the author changes the content while a report waits, the report stays open for the new version, otherwise a small edit would cancel it. The moderator sees that the content has changed, and a decision about the old version is refused.
+- After a rejection because of reports the automatic check cannot publish the next version alone, because it has already missed the violation once. A moderator looks at it first.
+- An appeal belongs to one version, so a change of the content closes it. The answer is final for this version, and the author gets a notification either way. An approved video returns with the same link, views and likes.
+- Nobody decides on reports about their own content, on their own appeals or on appeals against their own rejections, while there is another active moderator or administrator. If there is nobody else, the audit log shows it.
+
+These decisions live in the table `review_cases` of the platform. The moderation service keeps its first decision for good, so it takes no part, and the decisions work while it is down. A repeated check of the same version does not bring the old verdict back. The statistics count reports and appeals apart from the checks.
+
 ### Notifications and live updates
 
-The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment and a new comment under a video, for subscribers about the first publication of a video. They are deleted after 90 days.
+The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment, the answer to an appeal and a new comment under a video, for subscribers about the first publication of a video. They are deleted after 90 days.
 
 Open pages learn about changes from server-sent events. The worker sends a signal through Redis Pub/Sub, every API server passes it to its streams, and the page reads the data again from the ordinary API. A signal has only the kind of the change and the identifier of the video, so a lost one costs nothing but time: after a new connection the page reads everything again, and without a stream it asks the server from time to time.
 

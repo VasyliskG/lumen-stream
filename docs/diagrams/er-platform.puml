@@ -182,8 +182,36 @@ entity content_checks {
     reason : text
   * categories : text[]
   * is_escalated : boolean
+  * is_platform_review : boolean
+    overruled_status : text
+    decided_by : uuid <<FK>>
   * created_at : timestamptz
     decided_at : timestamptz
+}
+entity review_cases {
+  * id : uuid <<PK>>
+  --
+  * kind : text
+    video_id : uuid <<FK>>
+    comment_id : uuid <<FK>>
+    channel_id : uuid <<FK>>
+    playlist_id : uuid <<FK>>
+  * content_version : integer
+  * status : text
+  * body : text
+    reason : text
+    decided_by : uuid <<FK>>
+  * created_at : timestamptz
+    decided_at : timestamptz
+}
+entity reports {
+  * case_id : uuid <<PK, FK>>
+  * reporter_id : uuid <<PK, FK>>
+  * content_version : integer <<PK>>
+  --
+  * reason : text
+  * details : text
+  * created_at : timestamptz
 }
 entity video_similarities {
   * video_id : uuid <<PK, FK>>
@@ -248,6 +276,14 @@ videos |o--o{ content_checks
 comments |o--o{ content_checks
 channels |o--o{ content_checks
 playlists |o--o{ content_checks
+users |o--o{ content_checks
+videos |o--o{ review_cases
+comments |o--o{ review_cases
+channels |o--o{ review_cases
+playlists |o--o{ review_cases
+users |o--o{ review_cases
+review_cases ||--o{ reports
+users ||--o{ reports
 videos ||--o{ video_similarities
 videos ||--o{ video_similarities
 users ||--o{ recommendations
