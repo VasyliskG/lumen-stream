@@ -70,7 +70,9 @@ function Watch({ video }: { video: Video }) {
                 <span>{t.format.date(video.publishedAt)}</span>
               </>
             )}
-            <Link to={catalogUrl({ categoryId: video.category.id })}>{video.category.name}</Link>
+            <Link to={catalogUrl({ categoryId: video.category.id })}>
+              {t.common.categoryName(video.category)}
+            </Link>
             {isOwner && <Link to={`/studio/videos/${video.id}`}>{t.watch.editVideo}</Link>}
           </p>
           {video.description && <p className="watch-description">{video.description}</p>}

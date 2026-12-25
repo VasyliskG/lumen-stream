@@ -122,7 +122,7 @@ func TestRejectionNamesThePart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mine.Reason == nil || *mine.Reason != "Опис каналу порушує правила платформи. Змініть його, і канал перевірять ще раз." {
+	if mine.Reason == nil || *mine.Reason != "channel_description" {
 		t.Errorf("reason = %v", mine.Reason)
 	}
 }

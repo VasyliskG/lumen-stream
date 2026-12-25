@@ -158,7 +158,7 @@ func (a *testApp) queueCheck(t *testing.T, table string, id uuid.UUID, items, fi
 	var note *string
 	categories := []string{}
 	if findings == nil {
-		text := "Автоматична перевірка не змогла обробити це відео."
+		text := "video_not_checked"
 		note = &text
 	} else {
 		q.external = uuid.New()

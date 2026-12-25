@@ -115,6 +115,22 @@ it('leads to the rejected names', async () => {
   expect(screen.queryByText('Відео недоступне')).not.toBeInTheDocument();
 });
 
+it('explains automatic reasons in English and keeps the words of a moderator', async () => {
+  server([
+    news('4', 'video_rejected', { videoId: 'v1', videoTitle: 'Hike', reason: 'video_frames' }),
+    news('3', 'channel_rejected', { reason: 'channel_title' }),
+    news('2', 'appeal_approved', { appealAbout: 'channel', reason: 'no_violations' }),
+    news('1', 'playlist_rejected', { reason: 'Образа' }),
+  ]);
+  openPage('/notifications', 'en');
+  expect(
+    await screen.findByText('The video has frames that break the platform rules.'),
+  ).toBeVisible();
+  expect(screen.getByText(/^The name of the channel breaks the platform rules/)).toBeVisible();
+  expect(screen.getByText('No violations found.')).toBeVisible();
+  expect(screen.getByText('Образа')).toBeVisible();
+});
+
 it('changes the number in the header and adds news to the open list', async () => {
   const list: Notification[] = [];
   const marked = server(list);

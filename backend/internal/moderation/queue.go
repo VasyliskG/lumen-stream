@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -337,12 +338,17 @@ func (d *Decision) clean() error {
 	case VerdictAllow:
 		if d.Reason == "" {
 			d.Reason = reasonAllowed
+			return nil
 		}
 	case VerdictReject:
 	default:
 		fields.Fail("outcome", "must be allow or reject")
 	}
 	fields.Length("reason", d.Reason, 1, maxReasonChars)
+	// The page would show another text instead of these words.
+	if slices.Contains(reasonCodes(), d.Reason) {
+		fields.Fail("reason", "is a code of an automatic reason")
+	}
 	return fields.Err()
 }
 

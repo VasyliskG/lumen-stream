@@ -8,6 +8,7 @@ import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors } from '../ui/Form.tsx';
+import { reasonText } from '../ui/reasonText.ts';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { describeFindings, partLabel } from './findings.ts';
 
@@ -107,7 +108,7 @@ export function QueueCard({ item, onDone }: Props) {
         <span>{t.format.date(item.createdAt)}</span>
       </p>
 
-      {item.note && <p className="notice">{item.note}</p>}
+      {item.note && <p className="notice">{reasonText(t, item.note)}</p>}
       {appeal && (
         <dl className="queue-texts">
           <div>
@@ -120,7 +121,7 @@ export function QueueCard({ item, onDone }: Props) {
                 ? t.moderation.rejectedByPerson
                 : t.moderation.rejectedAutomatically}
             </dt>
-            <dd>{appeal.rejectionReason}</dd>
+            <dd>{reasonText(t, appeal.rejectionReason)}</dd>
           </div>
         </dl>
       )}

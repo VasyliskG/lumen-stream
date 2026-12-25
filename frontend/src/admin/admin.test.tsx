@@ -215,7 +215,7 @@ it('closes the panel when somebody else has taken the role away', async () => {
 });
 
 it('adds and renames categories', async () => {
-  const music = { id: 1, slug: 'music', name: 'Музика' };
+  const music = { id: 1, slug: 'music', name: 'Музика', nameEn: null };
   let taken = true;
   const calls = mockServer({
     ...signedIn,
@@ -231,8 +231,16 @@ it('adds and renames categories', async () => {
   });
   const { actions } = openPage('/admin/categories');
   await screen.findByText('Музика');
-  await actions.type(screen.getByRole('textbox', { name: 'Назва' }), ' Книги ');
+  expect(screen.getByText('Без перекладу англійською')).toBeVisible();
+  await actions.type(screen.getByRole('textbox', { name: 'Назва українською' }), ' Книги ');
   const slug = screen.getByRole('textbox', { name: 'Код для адреси' });
+  const nameEn = screen.getByRole('textbox', { name: 'Назва англійською' });
+  await actions.type(slug, 'books');
+  await actions.click(button('Додати категорію'));
+  expect(nameEn).toHaveFocus();
+  expect(nameEn).toBeInvalid();
+  await actions.type(nameEn, 'Books');
+  await actions.clear(slug);
   await actions.type(slug, 'Books');
   await actions.click(button('Додати категорію'));
   expect(slug).toHaveFocus();
@@ -244,19 +252,20 @@ it('adds and renames categories', async () => {
   taken = false;
   await actions.click(button('Додати категорію'));
   expect(await screen.findByText('Додано: Книги.')).toBeVisible();
-  expect(screen.getByText('Книги')).toBeVisible();
+  expect(screen.getByText('Книги / Books')).toBeVisible();
 
   await actions.click(button('Перейменувати: Музика'));
   const list = within(screen.getByRole('list', { name: 'Категорії' }));
-  const name = list.getByRole('textbox', { name: 'Назва' });
+  const name = list.getByRole('textbox', { name: 'Назва українською' });
   expect(name).toHaveFocus();
   await actions.clear(name);
   await actions.type(name, 'Пісні');
+  await actions.type(list.getByRole('textbox', { name: 'Назва англійською' }), 'Songs');
   await actions.click(button('Зберегти'));
   await waitFor(() => expect(button('Перейменувати: Пісні')).toHaveFocus());
   expect(calls.at(-1)).toMatchObject({
     key: 'PATCH /admin/categories/1',
-    body: { name: 'Пісні' },
+    body: { name: 'Пісні', nameEn: 'Songs' },
   });
 });
 
@@ -486,6 +495,37 @@ it('shows the log in English', async () => {
   expect(await screen.findByText('Changed a moderation rule: “казино”')).toBeVisible();
   expect(screen.getByText('Command line')).toBeVisible();
   expect(screen.getByText('video.archive')).toBeVisible();
+});
+
+it('shows categories and automatic reasons in the log in English', async () => {
+  const books = { slug: 'books', name: 'Книги', nameEn: 'Books' };
+  mockServer({
+    ...signedIn,
+    'GET /admin/audit-log': page([
+      entry(3, 'category.create', {
+        targetType: 'category',
+        details: { before: null, after: books },
+      }),
+      entry(2, 'category.update', {
+        targetType: 'category',
+        details: { before: { slug: 'music', name: 'Музика' }, after: { ...books, slug: 'music' } },
+      }),
+      entry(1, 'moderation.decide', {
+        targetType: 'video',
+        targetName: 'Похід',
+        details: { outcome: 'allow', reason: 'no_violations' },
+      }),
+    ]),
+  });
+  openPage('/admin/audit', 'en');
+  await screen.findByText('Added the category “Books”');
+  const text = screen
+    .getByRole('list', { name: 'Audit log' })
+    .textContent.replaceAll('\u00a0', ' ');
+  expect(text).toContain('Name:КнигиName in English:Books');
+  expect(text).toContain('Renamed the category “Музика”');
+  expect(text).toContain('Name in English:none → Books');
+  expect(text).toContain('Reason:No violations found.');
 });
 
 it('shows reports and appeals as sentences', async () => {

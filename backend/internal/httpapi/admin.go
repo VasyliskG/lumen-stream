@@ -77,13 +77,14 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Slug string `json:"slug"`
-		Name string `json:"name"`
+		Slug   string `json:"slug"`
+		Name   string `json:"name"`
+		NameEn string `json:"nameEn"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	category, err := s.Catalog.CreateCategory(r.Context(), currentUser(r.Context()).ID, in.Slug, in.Name)
+	category, err := s.Catalog.CreateCategory(r.Context(), currentUser(r.Context()).ID, in.Slug, in.Name, in.NameEn)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -98,12 +99,13 @@ func (s *server) renameCategory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Name string `json:"name"`
+		Name   string `json:"name"`
+		NameEn string `json:"nameEn"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	category, err := s.Catalog.RenameCategory(r.Context(), currentUser(r.Context()).ID, int16(id), in.Name)
+	category, err := s.Catalog.RenameCategory(r.Context(), currentUser(r.Context()).ID, int16(id), in.Name, in.NameEn)
 	if err != nil {
 		s.fail(w, r, err)
 		return
