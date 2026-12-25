@@ -1,9 +1,12 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -98,6 +101,45 @@ func TestConvert(t *testing.T) {
 				t.Errorf("frames = %d, want %d", len(out.Frames), tc.frames)
 			}
 		})
+	}
+}
+
+// A file can say that it is short and hold hours of video.
+func TestConvertStopsAtDeclaredLength(t *testing.T) {
+	requireFFmpeg(t)
+	source := generate(t, "long.mkv", picture("128x72", 60)...)
+	raw, err := os.ReadFile(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The element Duration of Matroska: its identifier, the size of 8 bytes, a float in milliseconds.
+	field := []byte{0x44, 0x89, 0x88}
+	at := bytes.Index(raw, field)
+	if at < 0 {
+		t.Fatal("the file has no duration")
+	}
+	binary.BigEndian.PutUint64(raw[at+len(field):], math.Float64bits(2000))
+	if err := os.WriteFile(source, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	info, err := Probe(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Duration != 2*time.Second {
+		t.Fatalf("declared length = %v, want 2s", info.Duration)
+	}
+	out, err := Convert(t.Context(), source, info, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	playlist, err := os.ReadFile(out.Renditions[0].Playlist)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(string(playlist), "#EXTINF"); got != 1 {
+		t.Errorf("the result has %d segments of %d seconds, want 1", got, segmentSeconds)
 	}
 }
 

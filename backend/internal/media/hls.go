@@ -36,6 +36,8 @@ const (
 	maxFrames      = 12
 	minFrameGap    = 5 * time.Second
 	previewWidth   = 640
+	// durationSlack keeps the last frames of files that round their length.
+	durationSlack = time.Second
 )
 
 // Output lists the created files. All paths are inside the output directory.
@@ -97,7 +99,11 @@ func Convert(ctx context.Context, source string, info Info, dir string) (Output,
 
 func convertArgs(source string, info Info, rs []Rendition, dir string) []string {
 	args := append([]string{"-hide_banner", "-loglevel", "error", "-nostdin", "-y"}, inputLimits...)
-	args = append(args, "-i", source, "-filter_complex", filterGraph(info, rs))
+	args = append(args,
+		// The length comes from the header of the file, which can lie. Without the limit
+		// a video of "one second" could keep the worker busy for hours.
+		"-t", fmt.Sprintf("%.3f", (info.Duration+durationSlack).Seconds()),
+		"-i", source, "-filter_complex", filterGraph(info, rs))
 
 	streams := make([]string, 0, len(rs))
 	for i, r := range rs {
