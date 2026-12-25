@@ -1,6 +1,7 @@
 // Command worker runs the background jobs of the platform: it delivers events
 // from the database to Redis Streams, converts videos, sends them and the
-// comments to moderation, notifies users and removes the files of deleted videos.
+// comments to moderation, notifies users, counts similar videos and removes the
+// files of deleted videos.
 package main
 
 import (

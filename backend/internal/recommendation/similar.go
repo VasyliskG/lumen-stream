@@ -28,7 +28,7 @@ type Parameters struct {
 
 // DefaultParameters were chosen on MovieLens before the test, see
 // experiments/recommendations/README.md.
-var DefaultParameters = Parameters{Neighbours: 100, Shrinkage: 20, ContentWeight: 0.1, UserLimit: 500}
+var DefaultParameters = Parameters{Neighbours: 800, Shrinkage: 0, ContentWeight: 0.05, UserLimit: 500}
 
 // Neighbour is an item similar to another one.
 type Neighbour struct {
@@ -85,8 +85,10 @@ func Similar(events []Event, features [][]int32, p Parameters, threads int) [][]
 						consider(other)
 					}
 				}
-				for _, c := range best.sorted() {
-					result[item] = append(result[item], Neighbour{Item: c.item, Score: c.score})
+				found := best.sorted()
+				result[item] = make([]Neighbour, len(found))
+				for i, c := range found {
+					result[item][i] = Neighbour{Item: c.item, Score: c.score}
 				}
 				common.reset()
 				shared.reset()
