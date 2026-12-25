@@ -1,6 +1,18 @@
 import type { QueryClient } from '@tanstack/react-query';
-import type { RouteObject } from 'react-router';
-import { requireChannel, requireGuest, requireModerator, requireUser } from './auth/guards.ts';
+import { redirect, type RouteObject } from 'react-router';
+import { AdminLayout } from './admin/AdminLayout.tsx';
+import { AuditPage } from './admin/AuditPage.tsx';
+import { CategoriesPage } from './admin/CategoriesPage.tsx';
+import { ClientPage } from './admin/ClientPage.tsx';
+import { ClientsPage } from './admin/ClientsPage.tsx';
+import { UsersPage } from './admin/UsersPage.tsx';
+import {
+  requireAdmin,
+  requireChannel,
+  requireGuest,
+  requireModerator,
+  requireUser,
+} from './auth/guards.ts';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { RegisterPage } from './auth/RegisterPage.tsx';
 import { WelcomePage } from './auth/WelcomePage.tsx';
@@ -66,6 +78,19 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               path: 'moderation/rules',
               loader: requireModerator(queryClient),
               element: <RulesPage />,
+            },
+            {
+              path: 'admin',
+              loader: requireAdmin(queryClient),
+              element: <AdminLayout />,
+              children: [
+                { index: true, loader: () => redirect('/admin/users') },
+                { path: 'users', element: <UsersPage /> },
+                { path: 'categories', element: <CategoriesPage /> },
+                { path: 'clients', element: <ClientsPage /> },
+                { path: 'clients/:clientId', element: <ClientPage /> },
+                { path: 'audit', element: <AuditPage /> },
+              ],
             },
             { path: '*', element: <NotFoundPage /> },
           ],

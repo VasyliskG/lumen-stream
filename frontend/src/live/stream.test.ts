@@ -54,6 +54,15 @@ it('moves the stream to another tab when the first one is closed', async () => {
   expect(second.log).toContain('video_status');
 });
 
+it('opens nothing when the tab is closed before it gets the lock', async () => {
+  const request = vi.spyOn(navigator.locks, 'request');
+  request.mockImplementationOnce(((_name: string, _options: object, hold: () => unknown) =>
+    Promise.resolve().then(hold)) as typeof navigator.locks.request);
+  openTab().close();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(FakeEventSource.all).toHaveLength(0);
+});
+
 it('takes the stream away from a silent tab', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   // The holder of the lock is a tab that is frozen and says nothing.

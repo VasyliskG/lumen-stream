@@ -60,6 +60,21 @@ export function requireModerator(queryClient: QueryClient) {
   };
 }
 
+export function isAdmin(user: User): boolean {
+  return user.roles.includes('admin');
+}
+
+/** Route loader: for other users the administrator's panel does not exist. */
+export function requireAdmin(queryClient: QueryClient) {
+  const signedIn = requireUser(queryClient);
+  return async (args: LoaderFunctionArgs) => {
+    await signedIn(args);
+    const user = await queryClient.ensureQueryData(meQuery);
+    if (!user || !isAdmin(user)) throw new Response(null, { status: 404 });
+    return null;
+  };
+}
+
 /** Route loader: signed-in users have nothing to do on the sign-in pages. */
 export function requireGuest(queryClient: QueryClient) {
   return async ({ request }: LoaderFunctionArgs) => {

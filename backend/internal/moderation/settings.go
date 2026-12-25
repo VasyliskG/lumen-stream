@@ -66,16 +66,14 @@ type Threshold struct {
 // Settings changes the rules and thresholds of the platform. The service keeps
 // and checks them, the platform writes down who has changed what.
 type Settings struct {
-	pool   *pgxpool.Pool
-	q      *moderationdb.Queries
+	auditor
 	client *Client
-	logger *slog.Logger
 }
 
 // NewSettings returns the settings of the platform. Without a client every call
 // answers ErrUnavailable.
 func NewSettings(pool *pgxpool.Pool, client *Client, logger *slog.Logger) *Settings {
-	return &Settings{pool: pool, q: moderationdb.New(pool), client: client, logger: logger}
+	return &Settings{auditor: newAuditor(pool, logger), client: client}
 }
 
 // Rules returns all rules, the oldest first.
@@ -193,13 +191,32 @@ func ruleChange(verb string, id uuid.UUID, before, after *Rule) *change {
 	}
 }
 
-// change calls the service and writes the result to the audit log in one
-// transaction. Changes go one after another, otherwise the old values in the log
-// could be wrong. No change means that there is nothing to write.
 func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(context.Context) (*change, error)) error {
 	if s.client == nil {
 		return ErrUnavailable
 	}
+	return s.auditor.change(ctx, moderatorID, call, s.serviceError)
+}
+
+// auditor writes the changes in the moderation service to the audit log of the
+// platform.
+type auditor struct {
+	pool   *pgxpool.Pool
+	q      *moderationdb.Queries
+	logger *slog.Logger
+}
+
+func newAuditor(pool *pgxpool.Pool, logger *slog.Logger) auditor {
+	return auditor{pool: pool, q: moderationdb.New(pool), logger: logger}
+}
+
+// change calls the service and writes the result to the audit log in one
+// transaction. Changes go one after another, otherwise the old values in the log
+// could be wrong. No change means that there is nothing to write.
+func (s auditor) change(
+	ctx context.Context, actorID uuid.UUID, call func(context.Context) (*change, error),
+	serviceError func(context.Context, error) error,
+) error {
 	// A closed browser must not leave a change without an entry in the log.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
 	defer cancel()
@@ -215,7 +232,7 @@ func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(
 		defer cancel()
 		var err error
 		if done, err = call(callCtx); err != nil {
-			return s.serviceError(callCtx, err)
+			return serviceError(callCtx, err)
 		}
 		if done == nil {
 			return nil
@@ -225,7 +242,7 @@ func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(
 			return fmt.Errorf("encode audit details: %w", err)
 		}
 		if err := q.AddAuditEntry(ctx, moderationdb.AddAuditEntryParams{
-			ActorID: &moderatorID, Action: done.action, TargetType: done.targetType, TargetID: done.targetID, Details: details,
+			ActorID: &actorID, Action: done.action, TargetType: done.targetType, TargetID: done.targetID, Details: details,
 		}); err != nil {
 			return fmt.Errorf("add audit entry: %w", err)
 		}
@@ -233,8 +250,8 @@ func (s *Settings) change(ctx context.Context, moderatorID uuid.UUID, call func(
 	})
 	if err != nil && done != nil {
 		// The service has the change already, so at least this log must know about it.
-		s.logger.Error("a change of moderation settings is not in the audit log",
-			"moderator", moderatorID, "action", done.action, "target", done.targetID, "error", err)
+		s.logger.Error("a change in the moderation service is not in the audit log",
+			"actor", actorID, "action", done.action, "target", done.targetID, "error", err)
 	}
 	return err
 }

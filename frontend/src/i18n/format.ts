@@ -9,12 +9,14 @@ export function createFormat(language: string) {
   });
   const twoDigits = new Intl.NumberFormat(language, { minimumIntegerDigits: 2 });
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
+  const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
   return {
     number: (n: number) => number.format(n),
     /** 0.35 is 35%. */
     percent: (share: number) => percent.format(share),
     date: (iso: string) => date.format(new Date(iso)),
+    dateTime: (iso: string) => dateTime.format(new Date(iso)),
     megabytes: (bytes: number) => megabytes.format(bytes / (1 << 20)),
     /**
      * 65 seconds is 1:05, an hour and one second is 1:00:01. Intl.DurationFormat
