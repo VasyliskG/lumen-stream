@@ -78,6 +78,8 @@ const (
 	ChannelRejected Topic = "channel.rejected"
 	// PlaylistRejected says that the title of a playlist is rejected.
 	PlaylistRejected Topic = "playlist.rejected"
+	// AppealDecided says that a moderator has answered an appeal.
+	AppealDecided Topic = "appeal.decided"
 )
 
 // VideoStatusEvent is the payload of VideoStatusChanged.
@@ -89,6 +91,8 @@ type VideoStatusEvent struct {
 	Status         string    `json:"status"`
 	// IsFirstPublication separates a new video from one with new texts.
 	IsFirstPublication bool `json:"isFirstPublication,omitempty"`
+	// IsAppeal says that the author gets AppealDecided about the same change.
+	IsAppeal bool `json:"isAppeal,omitempty"`
 	// FailureCode tells why processing failed.
 	FailureCode string `json:"failureCode,omitempty"`
 }
@@ -98,6 +102,12 @@ type CommentCheckedEvent struct {
 	CommentID      uuid.UUID `json:"commentId"`
 	ContentVersion int32     `json:"contentVersion"`
 	IsPublished    bool      `json:"isPublished"`
+}
+
+// AppealEvent is the payload of AppealDecided.
+type AppealEvent struct {
+	AppealID   uuid.UUID `json:"appealId"`
+	IsApproved bool      `json:"isApproved"`
 }
 
 // AddVideoStatus stores VideoStatusChanged with a new ChangeID.

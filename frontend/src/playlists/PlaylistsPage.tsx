@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { api, ApiError, unwrap, type Playlist, type PlaylistInput } from '../api/client.ts';
 import { playlistQuery, playlistsKey, playlistsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { AppealBox } from '../social/AppealBox.tsx';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { NameStatus } from '../ui/NameStatus.tsx';
@@ -68,6 +69,9 @@ function PlaylistRow({ playlist }: { playlist: Playlist }) {
         check={playlist.check}
         note={playlist.isPublic ? t.playlists.hiddenUntilChecked : undefined}
       />
+      {playlist.check?.status === 'rejected' && (
+        <AppealBox contentType="playlist" contentId={playlist.id} />
+      )}
       {editing ? (
         <PlaylistForm
           submitLabel={t.common.save}

@@ -7,7 +7,9 @@ import {
   moderationQueueQuery,
   moderationStatsQuery,
 } from '../api/queries.ts';
+import type { QueueSource } from '../api/client.ts';
 import { useMessages, useText } from '../i18n/context.ts';
+import { labelOf } from '../i18n/messages.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { pageTitle } from '../ui/title.ts';
 import { categoryLabel } from './findings.ts';
@@ -21,9 +23,10 @@ export function ModerationPage() {
   const t = useMessages();
   const [params, setParams] = useSearchParams();
   const category = params.get('category') ?? '';
-  const queue = useInfiniteQuery(moderationQueueQuery(category));
+  const source = readSource(params.get('source'));
+  const queue = useInfiniteQuery(moderationQueueQuery(category, source));
   const { data: stats } = useQuery(moderationStatsQuery(30));
-  const forget = useForget(category);
+  const forget = useForget(category, source);
   const notice = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useText();
   const items = queue.data?.pages.flatMap((page) => page.items) ?? [];
@@ -33,6 +36,18 @@ export function ModerationPage() {
     ...(stats?.categories.map((c) => c.category) ?? []),
     ...(category ? [category] : []),
   ]);
+
+  function filter(name: 'category' | 'source', value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setParams(next, { replace: true });
+  }
+
+  /** An address that somebody has typed can have any source. */
+  function readSource(value: string | null): QueueSource | '' {
+    return value && labelOf(t.moderation.sources, value) ? (value as QueueSource) : '';
+  }
 
   return (
     <main className="page page-wide">
@@ -50,22 +65,37 @@ export function ModerationPage() {
       </div>
       <ModerationNav />
       <Stats />
-      <div className="filter queue-filter">
-        <label htmlFor="category">{t.moderation.reason}</label>
-        <select
-          id="category"
-          value={category}
-          onChange={({ target }) =>
-            setParams(target.value ? { category: target.value } : {}, { replace: true })
-          }
-        >
-          <option value="">{t.moderation.allReasons}</option>
-          {[...categories].map((value) => (
-            <option key={value} value={value}>
-              {categoryLabel(t, value)}
-            </option>
-          ))}
-        </select>
+      <div className="queue-filters">
+        <div className="filter queue-filter">
+          <label htmlFor="source">{t.moderation.source}</label>
+          <select
+            id="source"
+            value={source}
+            onChange={({ target }) => filter('source', target.value)}
+          >
+            <option value="">{t.moderation.allSources}</option>
+            {Object.entries(t.moderation.sources).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="filter queue-filter">
+          <label htmlFor="category">{t.moderation.reason}</label>
+          <select
+            id="category"
+            value={category}
+            onChange={({ target }) => filter('category', target.value)}
+          >
+            <option value="">{t.moderation.allReasons}</option>
+            {[...categories].map((value) => (
+              <option key={value} value={value}>
+                {categoryLabel(t, value)}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <p ref={notice} role="status" tabIndex={-1} className="queue-notice">
@@ -75,8 +105,11 @@ export function ModerationPage() {
       <div role="alert">
         {queue.error && <p className="form-error">{errorMessage(queue.error, noService)(t)}</p>}
       </div>
+      {items.some((item) => !item.hasDetails) && <p className="notice">{t.moderation.noDetails}</p>}
       {queue.data && items.length === 0 && !queue.hasNextPage && (
-        <p className="lead">{category ? t.moderation.emptyWithReason : t.moderation.empty}</p>
+        <p className="lead">
+          {category || source ? t.moderation.emptyWithFilter : t.moderation.empty}
+        </p>
       )}
       <ul className="queue">
         {items.map((item) => (
@@ -108,7 +141,7 @@ export function ModerationPage() {
 }
 
 /** Drops an item from the loaded lists and lets the other pages see the decision. */
-function useForget(category: string) {
+function useForget(category: string, source: QueueSource | '') {
   const queryClient = useQueryClient();
   return async (id: string) => {
     // A list that is still loading could bring the item back.
@@ -116,7 +149,7 @@ function useForget(category: string) {
     queryClient.setQueriesData<QueueData>({ queryKey: moderationQueueKey }, (old) =>
       old ? withoutItem(old, id) : old,
     );
-    const left = queryClient.getQueryData(moderationQueueQuery(category).queryKey);
+    const left = queryClient.getQueryData(moderationQueueQuery(category, source).queryKey);
     // Every page of the queue is a request to the moderation service, and their
     // number is limited. The list is asked again only when nothing is left of it.
     const isEmpty = !left?.pages.some((page) => page.items.length > 0);

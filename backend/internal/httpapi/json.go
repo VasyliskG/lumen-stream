@@ -13,6 +13,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
@@ -86,6 +87,10 @@ var errorStatuses = []struct {
 	{social.ErrChannelNotFound, http.StatusNotFound},
 	{social.ErrOwnChannel, http.StatusForbidden},
 	{comment.ErrNotFound, http.StatusNotFound},
+	{complaint.ErrNotFound, http.StatusNotFound},
+	{complaint.ErrOwnContent, http.StatusForbidden},
+	{complaint.ErrNotRejected, http.StatusConflict},
+	{complaint.ErrAppealExists, http.StatusConflict},
 	{history.ErrNotFound, http.StatusNotFound},
 	{moderation.ErrCheckNotFound, http.StatusNotFound},
 	{moderation.ErrNotInQueue, http.StatusConflict},
@@ -113,7 +118,7 @@ var takenFields = []struct {
 	{moderation.ErrNameTaken, "name"},
 }
 
-// Errors that share a status, but need different actions of an administrator.
+// Errors that share a status, but need different actions of the user.
 var errorCodes = []struct {
 	err    error
 	status int
@@ -124,6 +129,7 @@ var errorCodes = []struct {
 	{moderation.ErrNoAdminScope, http.StatusBadGateway, "no_admin_scope"},
 	{moderation.ErrOwnKey, http.StatusConflict, "own_key"},
 	{moderation.ErrOwnLimit, http.StatusConflict, "own_limit"},
+	{moderation.ErrInvolved, http.StatusForbidden, "other_moderator"},
 }
 
 // fail maps service errors to responses. Unknown errors are logged and hidden

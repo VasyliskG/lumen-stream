@@ -37,6 +37,9 @@ const (
 
 	KindChannelRejected  Kind = "channel_rejected"
 	KindPlaylistRejected Kind = "playlist_rejected"
+
+	KindAppealApproved Kind = "appeal_approved"
+	KindAppealRejected Kind = "appeal_rejected"
 )
 
 // Notification is one piece of news. The texts are nil when the video or the
@@ -51,6 +54,7 @@ type Notification struct {
 	CommentBody   *string
 	PlaylistTitle *string // only while the playlist has the title that was rejected
 	Reason        *string
+	AppealAbout   *string // the type of the content, only for appeals
 	ReadAt        *time.Time
 	CreatedAt     time.Time
 }
@@ -87,7 +91,8 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, before *page.Posit
 			ID: r.ID, Kind: Kind(r.Kind), VideoID: r.VideoID, VideoTitle: r.VideoTitle, ChannelTitle: r.ChannelTitle,
 			CommentAuthor: r.CommentAuthor, CommentBody: optional(r.CommentBody),
 			PlaylistTitle: optional(r.PlaylistTitle), Reason: optional(r.Reason),
-			ReadAt: r.ReadAt, CreatedAt: r.CreatedAt,
+			AppealAbout: optional(r.AppealAbout),
+			ReadAt:      r.ReadAt, CreatedAt: r.CreatedAt,
 		})
 	}
 	return items, next, nil

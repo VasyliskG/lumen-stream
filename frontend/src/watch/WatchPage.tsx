@@ -9,6 +9,7 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { AddToPlaylist } from '../playlists/AddToPlaylist.tsx';
 import { Comments } from '../social/Comments.tsx';
 import { LikeButton } from '../social/LikeButton.tsx';
+import { ReportButton } from '../social/ReportButton.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { Player } from './Player.tsx';
@@ -57,6 +58,9 @@ function Watch({ video }: { video: Video }) {
               <SubscribeButton channelId={video.channel.id} />
               <LikeButton video={video} />
               <AddToPlaylist videoId={video.id} />
+              {video.status === 'published' && !isOwner && (
+                <ReportButton contentType="video" contentId={video.id} className="toggle" />
+              )}
             </div>
           </div>
           <p className="watch-facts">

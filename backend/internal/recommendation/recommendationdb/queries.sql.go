@@ -153,7 +153,10 @@ SELECT v.id, v.channel_id, c.owner_id, v.category_id, v.view_count, v.published_
        COALESCE(n.votes, 0)::bigint AS votes, COALESCE(n.recent_votes, 0)::bigint AS recent_votes,
        EXISTS (SELECT 1 FROM content_checks k
                WHERE k.video_id = v.id AND k.content_version = v.content_version
-                 AND k.status = 'allowed' AND k.is_escalated) AS is_approved_by_moderator
+                 AND k.status = 'allowed' AND k.is_escalated)
+       OR EXISTS (SELECT 1 FROM review_cases r
+                  WHERE r.video_id = v.id AND r.content_version = v.content_version
+                    AND r.status = 'allowed') AS is_approved_by_moderator
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 LEFT JOIN (
@@ -191,7 +194,7 @@ type ListFeedVideosRow struct {
 }
 
 // Votes are the same as in ListVotes. An approval counts only for the version
-// that viewers see now.
+// that viewers see now: of the check, of an appeal or of reports without a violation.
 func (q *Queries) ListFeedVideos(ctx context.Context, recentSince time.Time) ([]ListFeedVideosRow, error) {
 	rows, err := q.db.Query(ctx, listFeedVideos, recentSince)
 	if err != nil {
@@ -349,7 +352,11 @@ SELECT d.channel_id, count(*) AS decided, count(*) FILTER (WHERE d.status = 'rej
 FROM (
     SELECT DISTINCT ON (k.video_id) v.channel_id, k.status
     FROM content_checks k JOIN videos v ON v.id = k.video_id
-    WHERE k.status IN ('allowed', 'rejected') AND k.decided_at >= $1::timestamptz
+    WHERE k.status IN ('allowed', 'rejected')
+      -- A later decision about reports or an appeal does not change the time of the check.
+      AND GREATEST(k.decided_at, (SELECT max(r.decided_at) FROM review_cases r
+                                  WHERE r.video_id = k.video_id AND r.content_version = k.content_version))
+          >= $1::timestamptz
     ORDER BY k.video_id, k.content_version DESC
 ) d
 GROUP BY d.channel_id

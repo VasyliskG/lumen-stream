@@ -1,0 +1,34 @@
+@startuml
+skinparam monochrome true
+skinparam shadowing false
+actor Viewer as v
+actor Author as a
+actor Moderator as m
+actor "Another moderator" as m2
+participant "API" as api
+database PostgreSQL as db
+participant Worker as w
+
+v -> api : report: reason, explanation
+api -> db : open a case or join the open one
+api --> v : accepted, the content stays visible
+m -> api : open the queue
+api --> m : one item: people, reasons, explanations
+alt no violation
+  m -> api : allow
+  api -> db : close the case for this version
+else violation
+  m -> api : reject with a reason
+  api -> db : close the case, hide the content,\naudit log, outbox event
+  db -> w : event
+  w -> a : notification with the reason
+  a -> api : appeal: why it is wrong
+  api -> db : open a case for this version
+  m2 -> api : open the queue
+  api --> m2 : content, reason, who rejected it, appeal
+  m2 -> api : allow or reject
+  api -> db : close the case, publish the content if allowed,\naudit log, outbox event
+  db -> w : event
+  w -> a : notification with the answer
+end
+@enduml

@@ -1384,6 +1384,16 @@ textarea {
   font-size: 0.9375rem;
 }
 
+.appeal {
+  margin-top: 0.5rem;
+  font-size: 0.9375rem;
+}
+
+.appeal-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 /* Notifications */
 
 .notifications {
@@ -1530,6 +1540,12 @@ textarea {
   margin-block: 1rem 1.5rem;
 }
 
+.queue-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
 .queue-filter {
   max-width: 100%;
 }
@@ -1589,6 +1605,22 @@ textarea {
 .queue-findings li {
   font-weight: 550;
   color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.queue-source {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.queue-reports {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.queue-details {
+  margin: 0;
+  padding-left: 1.25rem;
   overflow-wrap: anywhere;
 }
 

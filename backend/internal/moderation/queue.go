@@ -13,13 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation/moderationdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
-	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -73,16 +71,32 @@ type QueueFinding struct {
 
 // QueueItem is content that waits for a moderator.
 type QueueItem struct {
-	ID          uuid.UUID
+	ID          uuid.UUID // of the check or of the case
+	Source      Source
 	ContentType ContentType
 	ContentID   uuid.UUID
-	VideoID     *uuid.UUID // for a comment, the video above it; nil for names
-	Author      Author
-	Texts       []LabeledText
-	FrameURLs   []string
-	Findings    []QueueFinding
-	Note        *string // why there was no automatic check
-	CreatedAt   time.Time
+	// ContentVersion is the version that the item shows.
+	ContentVersion int32
+	VideoID        *uuid.UUID // for a comment, the video above it; nil for names
+	Author         Author
+	Texts          []LabeledText
+	FrameURLs      []string
+	Findings       []QueueFinding
+	Note           *string       // why there was no automatic check, or why it was not enough
+	Reports        *QueueReports // nil without open reports
+	Appeal         *QueueAppeal  // only for an appeal
+	// HasDetails is false when the service does not answer, so there may be
+	// findings and frames that are not shown.
+	HasDetails bool
+	// CanDecide is false when another moderator has to decide.
+	CanDecide bool
+	CreatedAt time.Time
+}
+
+// QueueFilter selects a part of the queue. Empty fields mean any.
+type QueueFilter struct {
+	Category string
+	Source   Source
 }
 
 // Queue shows moderators the content that waits for them and applies their
@@ -94,24 +108,29 @@ type Queue struct {
 	logger *slog.Logger
 }
 
-// NewQueue returns the queue of the platform. Without a client only the
-// statistics work.
+// NewQueue returns the queue of the platform. Without a client the items have no
+// findings, and only reports and appeals can be decided.
 func NewQueue(pool *pgxpool.Pool, client *Client, logger *slog.Logger) *Queue {
 	return &Queue{pool: pool, q: moderationdb.New(pool), client: client, logger: logger}
 }
 
 // List returns the content that waits for a decision, the oldest first, and the
-// position of the next page. An empty category means any.
-func (s *Queue) List(ctx context.Context, category string, after *page.Position, limit int32) ([]QueueItem, *page.Position, error) {
+// position of the next page. Reports and appeals can be decided without the
+// moderation service, so its failure only takes the details away.
+func (s *Queue) List(
+	ctx context.Context, moderatorID uuid.UUID, filter QueueFilter, after *page.Position, limit int32,
+) ([]QueueItem, *page.Position, error) {
 	var fields validation.Checker
-	fields.Line("category", category, 0, 50)
+	fields.Line("category", filter.Category, 0, 50)
+	switch filter.Source {
+	case "", SourceCheck, SourceReport, SourceAppeal:
+	default:
+		fields.Fail("source", "must be check, report or appeal")
+	}
 	if err := fields.Err(); err != nil {
 		return nil, nil, err
 	}
-	if s.client == nil {
-		return nil, nil, ErrUnavailable
-	}
-	params := moderationdb.ListQueueParams{Category: category, MaxRows: limit + 1}
+	params := moderationdb.ListQueueParams{Category: filter.Category, Source: string(filter.Source), MaxRows: limit + 1}
 	if after != nil {
 		params.AfterID, params.AfterTime = &after.ID, &after.Time
 	}
@@ -124,13 +143,15 @@ func (s *Queue) List(ctx context.Context, category string, after *page.Position,
 	})
 
 	checks, err := s.details(ctx, rows)
-	if err != nil {
+	hasDetails := err == nil
+	if err != nil && !errors.Is(err, ErrUnavailable) {
 		return nil, nil, err
 	}
 	items := make([]QueueItem, 0, len(rows))
 	for _, r := range rows {
 		item := toQueueItem(r)
-		if r.ExternalID != nil {
+		item.HasDetails = hasDetails || r.ExternalID == nil
+		if r.ExternalID != nil && hasDetails {
 			if check, ok := checks[*r.ExternalID]; ok {
 				item.addDetails(check)
 			} else {
@@ -138,6 +159,9 @@ func (s *Queue) List(ctx context.Context, category string, after *page.Position,
 			}
 		}
 		items = append(items, item)
+	}
+	if err := s.addCases(ctx, moderatorID, rows, items); err != nil {
+		return nil, nil, err
 	}
 	return items, next, nil
 }
@@ -153,6 +177,9 @@ func (s *Queue) details(ctx context.Context, rows []moderationdb.ListQueueRow) (
 	}
 	if len(ids) == 0 {
 		return nil, nil
+	}
+	if s.client == nil {
+		return nil, ErrUnavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, queueTimeout)
 	defer cancel()
@@ -175,9 +202,11 @@ func unavailable(ctx context.Context, logger *slog.Logger, err error) error {
 // replaces the texts with the ones it has checked.
 func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 	item := QueueItem{
-		ID: r.ID, VideoID: r.VideoID,
-		Author: Author{ID: r.AuthorID, DisplayName: r.AuthorName},
-		Note:   r.Reason, CreatedAt: r.CreatedAt,
+		ID: r.ID, Source: Source(r.Source), ContentVersion: r.CurrentVersion, VideoID: r.VideoID,
+		Author: Author{ID: r.AuthorID, DisplayName: r.AuthorName}, CreatedAt: r.CreatedAt,
+	}
+	if item.Source == SourceCheck {
+		item.Note = r.Reason
 	}
 	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID)
 	if item.ContentType == ContentComment {
@@ -233,15 +262,21 @@ func (item *QueueItem) addDetails(check CheckDetails) {
 // decision first, because it keeps the examples for training. If the next step
 // fails, a repeated call finishes the work. When the service already has another
 // decision, that one is applied, and the answer is ErrNotInQueue.
-func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome Verdict, reason string) error {
+//
+// Reports and appeals are decided only on the platform, see decideCase. The seen
+// version is the one that the moderator had on the screen.
+func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome Verdict, reason string, seenVersion int32) error {
 	wanted := Decision{Outcome: outcome, Reason: strings.TrimSpace(reason), ModeratorRef: moderatorID.String()}
 	if err := wanted.clean(); err != nil {
 		return err
 	}
-	if s.client == nil {
-		return ErrUnavailable
+	found, err := s.q.GetCase(ctx, id)
+	if err == nil {
+		return s.decideCase(ctx, moderatorID, id, found, wanted, seenVersion)
 	}
-	// The service must not get a decision about content that is gone.
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("get case: %w", err)
+	}
 	check, err := s.q.GetCheck(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCheckNotFound
@@ -249,15 +284,24 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	if err != nil {
 		return fmt.Errorf("get check: %w", err)
 	}
+	isStoredInService := check.ExternalID != nil && !check.IsPlatformReview
+	if s.client == nil && isStoredInService {
+		return ErrUnavailable
+	}
+	// The service must not get a decision about content that is gone.
 	if err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		_, err := lockWaiting(ctx, s.q.WithTx(tx), id, check)
-		return err
+		q := s.q.WithTx(tx)
+		if _, err := lockWaiting(ctx, q, id, check); err != nil {
+			return err
+		}
+		// Only here: a decision that the service already has must be applied.
+		return checkInvolved(ctx, q, moderatorID, check.AuthorID, nil)
 	}); err != nil {
 		return err
 	}
 
 	stored := wanted
-	if check.ExternalID != nil {
+	if isStoredInService {
 		callCtx, cancel := context.WithTimeout(ctx, queueTimeout)
 		defer cancel()
 		stored, err = s.client.Decide(callCtx, *check.ExternalID, wanted)
@@ -276,7 +320,7 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	if stored != wanted && err == nil {
 		return ErrNotInQueue
 	}
-	if errors.Is(err, ErrNotInQueue) && stored == wanted && check.ExternalID != nil {
+	if errors.Is(err, ErrNotInQueue) && stored == wanted && isStoredInService {
 		// A parallel request may have applied this decision from the service.
 		current, readErr := s.q.GetCheck(ctx, id)
 		if readErr == nil && current.Status == checkStatus(wanted.Outcome) {
@@ -302,8 +346,16 @@ func (d *Decision) clean() error {
 	return fields.Err()
 }
 
-// setVerdict saves the result of a check in the content that was locked for it.
-type setVerdict func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error
+// setVerdict saves the result in the content that was locked for it. The author
+// of an approved appeal gets an answer to it instead of the usual news.
+type setVerdict func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, isAppeal bool) error
+
+// lockedContent is the current state of the content of a check or a case.
+type lockedContent struct {
+	status  string
+	version int32
+	set     setVerdict
+}
 
 // lockWaiting locks the content and returns ErrNotInQueue unless this check
 // still waits for a moderator. The worker and the authors lock the content
@@ -311,7 +363,7 @@ type setVerdict func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, ve
 func lockWaiting(
 	ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow,
 ) (setVerdict, error) {
-	isWaiting, set, err := lockContent(ctx, q, check)
+	content, err := lockContent(ctx, q, checkTarget(check))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCheckNotFound
 	}
@@ -322,52 +374,54 @@ func lockWaiting(
 	if err != nil {
 		return nil, fmt.Errorf("get locked check: %w", err)
 	}
-	if !isWaiting || locked.Status != checkReview {
+	if content.status != checkReview || content.version != check.ContentVersion || locked.Status != checkReview {
 		return nil, ErrNotInQueue
 	}
-	return set, nil
+	return content.set, nil
 }
 
-// lockContent locks what the check is about and tells whether the checked
-// version waits for a moderator.
-func lockContent(
-	ctx context.Context, q *moderationdb.Queries, check moderationdb.GetCheckRow,
-) (isWaiting bool, set setVerdict, err error) {
-	version := check.ContentVersion
-	kind, id := contentOf(check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID)
+func checkTarget(check moderationdb.GetCheckRow) target {
+	return target{check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID}
+}
+
+// lockContent locks what a check or a case is about.
+func lockContent(ctx context.Context, q *moderationdb.Queries, about target) (lockedContent, error) {
+	kind, id := about.content()
 	switch kind {
 	case ContentComment:
 		found, err := q.LockComment(ctx, id)
-		return comment.Status(found.Status) == comment.StatusReview && found.ContentVersion == version,
-			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
-				status := comment.StatusRejected
-				if verdict == VerdictAllow {
-					status = comment.StatusPublished
-				}
-				return setCommentStatus(ctx, tx, q, id, found, status)
-			}, err
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {
+			status := comment.StatusRejected
+			if verdict == VerdictAllow {
+				status = comment.StatusPublished
+			}
+			return setCommentStatus(ctx, tx, q, id, found, status)
+		}
+		return lockedContent{found.Status, found.ContentVersion, set}, err
 	case ContentChannel:
 		found, err := q.LockChannel(ctx, id)
-		return channel.Status(found.Status) == channel.StatusReview && found.ContentVersion == version,
-			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
-				return setChannelVerdict(ctx, tx, q, outbox.ChannelEvent{ChannelID: id, ContentVersion: version}, verdict)
-			}, err
+		event := outbox.ChannelEvent{ChannelID: id, ContentVersion: found.ContentVersion}
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {
+			return setChannelVerdict(ctx, tx, q, event, verdict)
+		}
+		return lockedContent{found.Status, found.ContentVersion, set}, err
 	case ContentPlaylist:
 		found, err := q.LockPlaylist(ctx, id)
-		return playlist.Status(found.Status) == playlist.StatusReview && found.ContentVersion == version,
-			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
-				return setPlaylistVerdict(ctx, tx, q, outbox.PlaylistEvent{PlaylistID: id, ContentVersion: version}, verdict)
-			}, err
+		event := outbox.PlaylistEvent{PlaylistID: id, ContentVersion: found.ContentVersion}
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {
+			return setPlaylistVerdict(ctx, tx, q, event, verdict)
+		}
+		return lockedContent{found.Status, found.ContentVersion, set}, err
 	default:
 		found, err := q.LockVideo(ctx, id)
-		return video.Status(found.Status) == video.StatusReview && found.ContentVersion == version,
-			func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict) error {
-				status := video.StatusRejected
-				if verdict == VerdictAllow {
-					status = video.StatusPublished
-				}
-				return setVideoStatus(ctx, tx, q, id, found, status)
-			}, err
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, isAppeal bool) error {
+			status := video.StatusRejected
+			if verdict == VerdictAllow {
+				status = video.StatusPublished
+			}
+			return setVideoStatus(ctx, tx, q, id, found, status, isAppeal)
+		}
+		return lockedContent{found.Status, found.ContentVersion, set}, err
 	}
 }
 
@@ -381,22 +435,36 @@ func (s *Queue) apply(
 			return err
 		}
 		if err := q.DecideCheck(ctx, moderationdb.DecideCheckParams{
-			ID: id, Status: checkStatus(decision.Outcome), Reason: &decision.Reason,
+			ID: id, Status: checkStatus(decision.Outcome), Reason: &decision.Reason, DecidedBy: decision.moderatorID(),
 		}); err != nil {
 			return fmt.Errorf("save the decision: %w", err)
 		}
-		if err := set(ctx, tx, q, decision.Outcome); err != nil {
+		if err := set(ctx, tx, q, decision.Outcome, false); err != nil {
 			return err
 		}
-		return addAudit(ctx, q, id, check, decision, appliedBy)
+		reports, err := closeReports(ctx, q, checkTarget(check), check.ContentVersion, decision, decision.moderatorID())
+		if err != nil {
+			return err
+		}
+		return addAudit(ctx, q, id, check, decision, appliedBy, reports)
 	})
+}
+
+// moderatorID returns nil if the reference is not ours: the decision may have come
+// to the service another way.
+func (d Decision) moderatorID() *uuid.UUID {
+	id, err := uuid.Parse(d.ModeratorRef)
+	if err != nil {
+		return nil
+	}
+	return &id
 }
 
 // addAudit names the moderator who made the decision. Another one may have
 // finished the work after a failure.
 func addAudit(
 	ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow,
-	decision Decision, appliedBy uuid.UUID,
+	decision Decision, appliedBy uuid.UUID, reports int64,
 ) error {
 	details, err := json.Marshal(struct {
 		CheckID        uuid.UUID `json:"checkId"`
@@ -405,16 +473,19 @@ func addAudit(
 		Reason         string    `json:"reason"`
 		ModeratorRef   string    `json:"moderatorRef"`
 		AppliedBy      uuid.UUID `json:"appliedBy"`
-	}{id, check.ContentVersion, decision.Outcome, decision.Reason, decision.ModeratorRef, appliedBy})
+		Reports        int64     `json:"reports,omitempty"`
+		IsOwnContent   bool      `json:"isOwnContent,omitempty"`
+	}{
+		id, check.ContentVersion, decision.Outcome, decision.Reason, decision.ModeratorRef, appliedBy, reports,
+		decision.ModeratorRef == check.AuthorID.String(),
+	})
 	if err != nil {
 		return fmt.Errorf("encode audit details: %w", err)
 	}
-	entry := moderationdb.AddAuditEntryParams{Action: "moderation.decide", Details: details}
-	// The reference is not ours if the decision came to the service another way.
-	if moderatorID, err := uuid.Parse(decision.ModeratorRef); err == nil {
-		entry.ActorID = &moderatorID
+	entry := moderationdb.AddAuditEntryParams{
+		ActorID: decision.moderatorID(), Action: "moderation.decide", Details: details,
 	}
-	kind, contentID := contentOf(check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID)
+	kind, contentID := checkTarget(check).content()
 	entry.TargetType, entry.TargetID = string(kind), contentID.String()
 	if err := q.AddAuditEntry(ctx, entry); err != nil {
 		return fmt.Errorf("add audit entry: %w", err)
@@ -430,14 +501,30 @@ type CategoryCount struct {
 
 // Stats describes the work of moderation since some moment. Allowed and Rejected
 // are automatic verdicts, Escalated went to moderators. Confirmed and Dismissed
-// are their decisions: the content was rejected or published.
+// are their decisions: the content was rejected or published. Reports and appeals
+// are counted apart and do not change the other numbers.
 type Stats struct {
 	Allowed    int64
 	Rejected   int64
 	Escalated  int64
 	Confirmed  int64
 	Dismissed  int64
+	Reports    ReportStats
+	Appeals    AppealStats
 	Categories []CategoryCount
+}
+
+// ReportStats counts reported content by the decision: Confirmed was rejected.
+type ReportStats struct {
+	Confirmed int64
+	Dismissed int64
+}
+
+// AppealStats counts appeals by the decision: the content of Approved ones was
+// published.
+type AppealStats struct {
+	Approved int64
+	Rejected int64
 }
 
 // Stats counts the checks and decisions of the last days.
@@ -447,6 +534,10 @@ func (s *Queue) Stats(ctx context.Context, days int) (Stats, error) {
 	if err != nil {
 		return Stats{}, fmt.Errorf("count checks: %w", err)
 	}
+	cases, err := s.q.CountCases(ctx, since)
+	if err != nil {
+		return Stats{}, fmt.Errorf("count cases: %w", err)
+	}
 	categories, err := s.q.CountCategories(ctx, since)
 	if err != nil {
 		return Stats{}, fmt.Errorf("count categories: %w", err)
@@ -454,6 +545,8 @@ func (s *Queue) Stats(ctx context.Context, days int) (Stats, error) {
 	stats := Stats{
 		Allowed: row.Allowed, Rejected: row.Rejected, Escalated: row.Escalated,
 		Confirmed: row.Confirmed, Dismissed: row.Dismissed,
+		Reports: ReportStats{Confirmed: cases.ReportsConfirmed, Dismissed: cases.ReportsDismissed},
+		Appeals: AppealStats{Approved: cases.AppealsApproved, Rejected: cases.AppealsRejected},
 	}
 	for _, c := range categories {
 		stats.Categories = append(stats.Categories, CategoryCount(c))

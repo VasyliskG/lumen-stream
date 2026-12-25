@@ -12,7 +12,12 @@ export const moderation = {
   reason: 'Причина',
   allReasons: 'Усі',
   loadingQueue: 'Завантажуємо чергу…',
-  emptyWithReason: 'З такою причиною нічого не чекає.',
+  emptyWithFilter: 'За цим фільтром нічого не чекає.',
+  source: 'Звідки',
+  allSources: 'Усе',
+  sources: { check: 'Перевірка', report: 'Скарга', appeal: 'Апеляція' },
+  noDetails:
+    'Сервіс модерації не відповідає, тому результатів перевірки й кадрів може бракувати. Скарги та апеляції можна вирішувати й зараз.',
   empty: 'Черга порожня: усе перевірено.',
   categories: {
     stop_word: 'Заборонені слова',
@@ -53,19 +58,51 @@ export const moderation = {
   frames: 'Кадри',
   frame: (n: number) => `Кадр ${n}`,
   frameFailed: (n: number) => `Кадр ${n} не завантажився`,
-  publish: 'Опублікувати',
-  publishItem: (item: string) => `Опублікувати ${item}`,
-  published: (item: string) => `Опубліковано: ${item}.`,
-  reject: 'Відхилити',
-  rejectItem: (item: string) => `Відхилити ${item}`,
-  rejected: (item: string) => `Відхилено: ${item}.`,
+  publish: { check: 'Опублікувати', report: 'Порушень немає', appeal: 'Опублікувати' },
+  publishItem: {
+    check: (item: string) => `Опублікувати ${item}`,
+    report: (item: string) => `Порушень немає: ${item}`,
+    appeal: (item: string) => `Опублікувати ${item}`,
+  },
+  published: {
+    check: (item: string) => `Опубліковано: ${item}.`,
+    report: (item: string) => `Скарги закрито, порушень немає: ${item}.`,
+    appeal: (item: string) => `Апеляцію схвалено, опубліковано: ${item}.`,
+  },
+  reject: { check: 'Відхилити', report: 'Відхилити', appeal: 'Залишити відхиленим' },
+  rejectItem: {
+    check: (item: string) => `Відхилити ${item}`,
+    report: (item: string) => `Відхилити ${item}`,
+    appeal: (item: string) => `Залишити відхиленим ${item}`,
+  },
+  rejected: {
+    check: (item: string) => `Відхилено: ${item}.`,
+    report: (item: string) => `Відхилено за скаргами: ${item}.`,
+    appeal: (item: string) => `Апеляцію відхилено: ${item}.`,
+  },
   alreadyDecided: (item: string) =>
     `Рішення вже ухвалив інший модератор, або автор змінив чи видалив контент. Запис прибрано з черги: ${item}.`,
+  reportChanged: (item: string) =>
+    `Рішення вже ухвалив інший модератор, або автор змінив матеріал. Оновіть чергу, щоб побачити нову версію: ${item}.`,
+  otherModerator:
+    'Рішення має ухвалити інший модератор: ви автор цього матеріалу або вже його відхилили.',
   notDecided: 'Сервіс модерації не відповідає, рішення не застосовано. Спробуйте ще раз.',
   rejectReason: 'Причина відхилення',
   rejectReasonHint: 'Цей текст побачить автор',
   rejectReasonRequired: 'Напишіть, що порушено',
   rejectReasonLong: (max: number) => `Причина має бути не довша за ${max} символів`,
+
+  // Reports and appeals
+  reportedBy: (n: number) =>
+    `Скарги від ${count(n, { one: 'людини', few: 'людей', many: 'людей' })}`,
+  reportReasons: 'Причини скарг',
+  reasonCount: (reason: string, people: number) => `${reason}: ${format.number(people)}`,
+  reportDetails: 'Пояснення глядачів',
+  changedAfterReports: 'Після цих скарг автор змінив матеріал. Перевірте, чи порушення лишилося.',
+  appealText: 'Що пише автор',
+  appealAnswer: 'Відповідь автору',
+  rejectedByPerson: 'Відхилив модератор, причина',
+  rejectedAutomatically: 'Відхилила автоматична перевірка, причина',
 
   // Statistics
   stats: 'Статистика',
@@ -79,6 +116,12 @@ export const moderation = {
   decisions: 'Рішення модераторів',
   confirmedCount: 'Підозра підтвердилася, відхилено',
   dismissedCount: 'Підозра не підтвердилася, опубліковано',
+  reportDecisions: 'Скарги глядачів',
+  reportsConfirmed: 'Порушення є, відхилено',
+  reportsDismissed: 'Порушень немає',
+  appealDecisions: 'Апеляції авторів',
+  appealsApproved: 'Схвалено, опубліковано',
+  appealsRejected: 'Апеляцію відхилено',
   reasons: 'Причини',
 
   // Rules

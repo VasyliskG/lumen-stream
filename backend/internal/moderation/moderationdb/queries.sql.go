@@ -38,6 +38,32 @@ func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) er
 	return err
 }
 
+const addOverruled = `-- name: AddOverruled :exec
+INSERT INTO content_checks (video_id, comment_id, content_version, status, overruled_status, reason, decided_by, decided_at)
+VALUES ($1::uuid, $2::uuid, $3, 'rejected', 'allowed',
+        $4::text, $5::uuid, now())
+`
+
+type AddOverruledParams struct {
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ContentVersion int32
+	Reason         string
+	DecidedBy      uuid.UUID
+}
+
+// Content that was published without a check has no row yet.
+func (q *Queries) AddOverruled(ctx context.Context, arg AddOverruledParams) error {
+	_, err := q.db.Exec(ctx, addOverruled,
+		arg.VideoID,
+		arg.CommentID,
+		arg.ContentVersion,
+		arg.Reason,
+		arg.DecidedBy,
+	)
+	return err
+}
+
 const approveChannel = `-- name: ApproveChannel :exec
 UPDATE channels
 SET title = draft_title, description = draft_description, draft_title = NULL, draft_description = NULL,
@@ -48,6 +74,79 @@ WHERE id = $1
 func (q *Queries) ApproveChannel(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, approveChannel, id)
 	return err
+}
+
+const closeReports = `-- name: CloseReports :many
+UPDATE review_cases r
+SET status = $1, reason = $2::text, content_version = $3,
+    decided_by = (SELECT u.id FROM users u WHERE u.id = $4::uuid), decided_at = now()
+WHERE (r.video_id = $5::uuid OR r.comment_id = $6::uuid)
+  AND r.kind = 'report' AND r.status = 'open'
+RETURNING r.id
+`
+
+type CloseReportsParams struct {
+	Status         string
+	Reason         string
+	ContentVersion int32
+	DecidedBy      *uuid.UUID
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+}
+
+// The moderator has seen the reports together with the check or the appeal.
+func (q *Queries) CloseReports(ctx context.Context, arg CloseReportsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, closeReports,
+		arg.Status,
+		arg.Reason,
+		arg.ContentVersion,
+		arg.DecidedBy,
+		arg.VideoID,
+		arg.CommentID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countCases = `-- name: CountCases :one
+SELECT count(*) FILTER (WHERE kind = 'report' AND status = 'rejected') AS reports_confirmed,
+       count(*) FILTER (WHERE kind = 'report' AND status = 'allowed') AS reports_dismissed,
+       count(*) FILTER (WHERE kind = 'appeal' AND status = 'allowed') AS appeals_approved,
+       count(*) FILTER (WHERE kind = 'appeal' AND status = 'rejected') AS appeals_rejected
+FROM review_cases WHERE decided_at >= $1::timestamptz
+`
+
+type CountCasesRow struct {
+	ReportsConfirmed int64
+	ReportsDismissed int64
+	AppealsApproved  int64
+	AppealsRejected  int64
+}
+
+func (q *Queries) CountCases(ctx context.Context, since time.Time) (CountCasesRow, error) {
+	row := q.db.QueryRow(ctx, countCases, since)
+	var i CountCasesRow
+	err := row.Scan(
+		&i.ReportsConfirmed,
+		&i.ReportsDismissed,
+		&i.AppealsApproved,
+		&i.AppealsRejected,
+	)
+	return i, err
 }
 
 const countCategories = `-- name: CountCategories :many
@@ -84,12 +183,12 @@ func (q *Queries) CountCategories(ctx context.Context, since time.Time) ([]Count
 }
 
 const countChecks = `-- name: CountChecks :one
-SELECT count(*) FILTER (WHERE created_at >= $1 AND status = 'allowed' AND NOT is_escalated) AS allowed,
-       count(*) FILTER (WHERE created_at >= $1 AND status = 'rejected' AND NOT is_escalated) AS rejected,
+SELECT count(*) FILTER (WHERE created_at >= $1 AND result = 'allowed' AND NOT is_escalated) AS allowed,
+       count(*) FILTER (WHERE created_at >= $1 AND result = 'rejected' AND NOT is_escalated) AS rejected,
        count(*) FILTER (WHERE created_at >= $1 AND is_escalated) AS escalated,
-       count(*) FILTER (WHERE decided_at >= $1 AND status = 'rejected' AND is_escalated) AS confirmed,
-       count(*) FILTER (WHERE decided_at >= $1 AND status = 'allowed' AND is_escalated) AS dismissed
-FROM content_checks
+       count(*) FILTER (WHERE decided_at >= $1 AND result = 'rejected' AND is_escalated) AS confirmed,
+       count(*) FILTER (WHERE decided_at >= $1 AND result = 'allowed' AND is_escalated) AS dismissed
+FROM (SELECT created_at, decided_at, is_escalated, COALESCE(overruled_status, status) AS result FROM content_checks) k
 `
 
 type CountChecksRow struct {
@@ -100,6 +199,7 @@ type CountChecksRow struct {
 	Dismissed int64
 }
 
+// A decision about a report or an appeal does not change what the check has found.
 func (q *Queries) CountChecks(ctx context.Context, since time.Time) (CountChecksRow, error) {
 	row := q.db.QueryRow(ctx, countChecks, since)
 	var i CountChecksRow
@@ -113,18 +213,120 @@ func (q *Queries) CountChecks(ctx context.Context, since time.Time) (CountChecks
 	return i, err
 }
 
+const countReporters = `-- name: CountReporters :many
+SELECT case_id, count(DISTINCT reporter_id) AS people, max(content_version)::integer AS last_version
+FROM reports WHERE case_id = ANY ($1::uuid[])
+GROUP BY case_id
+`
+
+type CountReportersRow struct {
+	CaseID      uuid.UUID
+	People      int64
+	LastVersion int32
+}
+
+func (q *Queries) CountReporters(ctx context.Context, caseIds []uuid.UUID) ([]CountReportersRow, error) {
+	rows, err := q.db.Query(ctx, countReporters, caseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountReportersRow
+	for rows.Next() {
+		var i CountReportersRow
+		if err := rows.Scan(&i.CaseID, &i.People, &i.LastVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countReports = `-- name: CountReports :many
+SELECT case_id, reason, count(DISTINCT reporter_id) AS people
+FROM reports WHERE case_id = ANY ($1::uuid[])
+GROUP BY case_id, reason
+ORDER BY people DESC, reason
+`
+
+type CountReportsRow struct {
+	CaseID uuid.UUID
+	Reason string
+	People int64
+}
+
+// A person who has reported two versions counts once.
+func (q *Queries) CountReports(ctx context.Context, caseIds []uuid.UUID) ([]CountReportsRow, error) {
+	rows, err := q.db.Query(ctx, countReports, caseIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountReportsRow
+	for rows.Next() {
+		var i CountReportsRow
+		if err := rows.Scan(&i.CaseID, &i.Reason, &i.People); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const decideCase = `-- name: DecideCase :exec
+UPDATE review_cases
+SET status = $1, reason = $2::text, decided_by = $3::uuid,
+    content_version = $4, decided_at = now()
+WHERE id = $5
+`
+
+type DecideCaseParams struct {
+	Status         string
+	Reason         string
+	DecidedBy      uuid.UUID
+	ContentVersion int32
+	ID             uuid.UUID
+}
+
+func (q *Queries) DecideCase(ctx context.Context, arg DecideCaseParams) error {
+	_, err := q.db.Exec(ctx, decideCase,
+		arg.Status,
+		arg.Reason,
+		arg.DecidedBy,
+		arg.ContentVersion,
+		arg.ID,
+	)
+	return err
+}
+
 const decideCheck = `-- name: DecideCheck :exec
-UPDATE content_checks SET status = $2, reason = $3, decided_at = now() WHERE id = $1
+UPDATE content_checks k
+SET status = $1, reason = $2, decided_at = now(),
+    decided_by = (SELECT u.id FROM users u WHERE u.id = $3::uuid)
+WHERE k.id = $4
 `
 
 type DecideCheckParams struct {
-	ID     uuid.UUID
-	Status string
-	Reason *string
+	Status    string
+	Reason    *string
+	DecidedBy *uuid.UUID
+	ID        uuid.UUID
 }
 
+// The moderator may be deleted between the decision and this change.
 func (q *Queries) DecideCheck(ctx context.Context, arg DecideCheckParams) error {
-	_, err := q.db.Exec(ctx, decideCheck, arg.ID, arg.Status, arg.Reason)
+	_, err := q.db.Exec(ctx, decideCheck,
+		arg.Status,
+		arg.Reason,
+		arg.DecidedBy,
+		arg.ID,
+	)
 	return err
 }
 
@@ -181,18 +383,20 @@ const finishCheck = `-- name: FinishCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
     categories = $4::text[], is_escalated = $5,
+    is_platform_review = $6,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
-WHERE video_id = $6::uuid AND content_version = $7
+WHERE video_id = $7::uuid AND content_version = $8 AND overruled_status IS NULL
 `
 
 type FinishCheckParams struct {
-	Status         string
-	ExternalID     *uuid.UUID
-	Reason         *string
-	Categories     []string
-	IsEscalated    bool
-	VideoID        uuid.UUID
-	ContentVersion int32
+	Status           string
+	ExternalID       *uuid.UUID
+	Reason           *string
+	Categories       []string
+	IsEscalated      bool
+	IsPlatformReview bool
+	VideoID          uuid.UUID
+	ContentVersion   int32
 }
 
 func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error {
@@ -202,6 +406,7 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 		arg.Reason,
 		arg.Categories,
 		arg.IsEscalated,
+		arg.IsPlatformReview,
 		arg.VideoID,
 		arg.ContentVersion,
 	)
@@ -212,18 +417,20 @@ const finishCommentCheck = `-- name: FinishCommentCheck :exec
 UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
     categories = $4::text[], is_escalated = $5,
+    is_platform_review = $6,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
-WHERE comment_id = $6::uuid AND content_version = $7
+WHERE comment_id = $7::uuid AND content_version = $8 AND overruled_status IS NULL
 `
 
 type FinishCommentCheckParams struct {
-	Status         string
-	ExternalID     *uuid.UUID
-	Reason         *string
-	Categories     []string
-	IsEscalated    bool
-	CommentID      uuid.UUID
-	ContentVersion int32
+	Status           string
+	ExternalID       *uuid.UUID
+	Reason           *string
+	Categories       []string
+	IsEscalated      bool
+	IsPlatformReview bool
+	CommentID        uuid.UUID
+	ContentVersion   int32
 }
 
 func (q *Queries) FinishCommentCheck(ctx context.Context, arg FinishCommentCheckParams) error {
@@ -233,6 +440,7 @@ func (q *Queries) FinishCommentCheck(ctx context.Context, arg FinishCommentCheck
 		arg.Reason,
 		arg.Categories,
 		arg.IsEscalated,
+		arg.IsPlatformReview,
 		arg.CommentID,
 		arg.ContentVersion,
 	)
@@ -245,7 +453,7 @@ SET status = $1, external_id = $2, reason = $3,
     categories = $4::text[], is_escalated = $5,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
 WHERE (channel_id = $6::uuid OR playlist_id = $7::uuid)
-  AND content_version = $8
+  AND content_version = $8 AND overruled_status IS NULL
 `
 
 type FinishNameCheckParams struct {
@@ -273,18 +481,67 @@ func (q *Queries) FinishNameCheck(ctx context.Context, arg FinishNameCheckParams
 	return err
 }
 
-const getCheck = `-- name: GetCheck :one
-SELECT video_id, comment_id, channel_id, playlist_id, content_version, external_id, status FROM content_checks WHERE id = $1
+const getCase = `-- name: GetCase :one
+SELECT r.kind, r.video_id, r.comment_id, r.channel_id, r.playlist_id, r.content_version, r.status, r.decided_by,
+       COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
+FROM review_cases r
+LEFT JOIN comments c ON c.id = r.comment_id
+LEFT JOIN playlists p ON p.id = r.playlist_id
+LEFT JOIN videos v ON v.id = r.video_id
+LEFT JOIN channels h ON h.id = COALESCE(r.channel_id, v.channel_id)
+WHERE r.id = $1
 `
 
-type GetCheckRow struct {
+type GetCaseRow struct {
+	Kind           string
 	VideoID        *uuid.UUID
 	CommentID      *uuid.UUID
 	ChannelID      *uuid.UUID
 	PlaylistID     *uuid.UUID
 	ContentVersion int32
-	ExternalID     *uuid.UUID
 	Status         string
+	DecidedBy      *uuid.UUID
+	AuthorID       uuid.UUID
+}
+
+func (q *Queries) GetCase(ctx context.Context, id uuid.UUID) (GetCaseRow, error) {
+	row := q.db.QueryRow(ctx, getCase, id)
+	var i GetCaseRow
+	err := row.Scan(
+		&i.Kind,
+		&i.VideoID,
+		&i.CommentID,
+		&i.ChannelID,
+		&i.PlaylistID,
+		&i.ContentVersion,
+		&i.Status,
+		&i.DecidedBy,
+		&i.AuthorID,
+	)
+	return i, err
+}
+
+const getCheck = `-- name: GetCheck :one
+SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.content_version, k.external_id, k.status,
+       k.is_platform_review, COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
+FROM content_checks k
+LEFT JOIN comments c ON c.id = k.comment_id
+LEFT JOIN playlists p ON p.id = k.playlist_id
+LEFT JOIN videos v ON v.id = k.video_id
+LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
+WHERE k.id = $1
+`
+
+type GetCheckRow struct {
+	VideoID          *uuid.UUID
+	CommentID        *uuid.UUID
+	ChannelID        *uuid.UUID
+	PlaylistID       *uuid.UUID
+	ContentVersion   int32
+	ExternalID       *uuid.UUID
+	Status           string
+	IsPlatformReview bool
+	AuthorID         uuid.UUID
 }
 
 func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, error) {
@@ -298,6 +555,8 @@ func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, erro
 		&i.ContentVersion,
 		&i.ExternalID,
 		&i.Status,
+		&i.IsPlatformReview,
+		&i.AuthorID,
 	)
 	return i, err
 }
@@ -306,8 +565,14 @@ const getContext = `-- name: GetContext :one
 SELECT ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = $1::uuid ORDER BY t.name)::text[] AS tags,
        EXISTS (SELECT 1 FROM content_checks k
-               WHERE k.video_id = $1::uuid AND k.status = 'allowed') AS was_allowed
+               WHERE k.video_id = $1::uuid AND k.status = 'allowed'
+                 AND k.content_version > $2::integer) AS was_allowed
 `
+
+type GetContextParams struct {
+	VideoID         uuid.UUID
+	ReportedVersion int32
+}
 
 type GetContextRow struct {
 	Tags       []string
@@ -316,39 +581,170 @@ type GetContextRow struct {
 
 // Runs after LockVideo as a separate statement: a query that waits for the lock
 // would still see the tags from before the wait.
-func (q *Queries) GetContext(ctx context.Context, videoID uuid.UUID) (GetContextRow, error) {
-	row := q.db.QueryRow(ctx, getContext, videoID)
+func (q *Queries) GetContext(ctx context.Context, arg GetContextParams) (GetContextRow, error) {
+	row := q.db.QueryRow(ctx, getContext, arg.VideoID, arg.ReportedVersion)
 	var i GetContextRow
 	err := row.Scan(&i.Tags, &i.WasAllowed)
 	return i, err
 }
 
+const getOverruledStatus = `-- name: GetOverruledStatus :one
+SELECT status FROM content_checks
+WHERE (video_id = $1::uuid OR comment_id = $2::uuid
+       OR channel_id = $3::uuid OR playlist_id = $4::uuid)
+  AND content_version = $5 AND overruled_status IS NOT NULL
+`
+
+type GetOverruledStatusParams struct {
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+// What a moderator has decided about this version against its check.
+func (q *Queries) GetOverruledStatus(ctx context.Context, arg GetOverruledStatusParams) (string, error) {
+	row := q.db.QueryRow(ctx, getOverruledStatus,
+		arg.VideoID,
+		arg.CommentID,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.ContentVersion,
+	)
+	var status string
+	err := row.Scan(&status)
+	return status, err
+}
+
+const getRejection = `-- name: GetRejection :one
+SELECT decided_by, (is_escalated OR overruled_status IS NOT NULL)::boolean AS is_by_person
+FROM content_checks
+WHERE (video_id = $1::uuid OR comment_id = $2::uuid
+       OR channel_id = $3::uuid OR playlist_id = $4::uuid)
+  AND content_version = $5
+`
+
+type GetRejectionParams struct {
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+type GetRejectionRow struct {
+	DecidedBy  *uuid.UUID
+	IsByPerson bool
+}
+
+// Who has rejected this version: a person, or the automatic check.
+func (q *Queries) GetRejection(ctx context.Context, arg GetRejectionParams) (GetRejectionRow, error) {
+	row := q.db.QueryRow(ctx, getRejection,
+		arg.VideoID,
+		arg.CommentID,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.ContentVersion,
+	)
+	var i GetRejectionRow
+	err := row.Scan(&i.DecidedBy, &i.IsByPerson)
+	return i, err
+}
+
+const getReportedVersion = `-- name: GetReportedVersion :one
+SELECT COALESCE(max(r.content_version), 0)::integer
+FROM review_cases r
+WHERE (r.video_id = $1::uuid OR r.comment_id = $2::uuid)
+  AND r.kind = 'report' AND r.status = 'rejected'
+  AND NOT EXISTS (
+      SELECT 1 FROM review_cases a
+      WHERE (a.video_id = r.video_id OR a.comment_id = r.comment_id)
+        AND a.kind = 'appeal' AND a.status = 'allowed' AND a.content_version = r.content_version)
+`
+
+type GetReportedVersionParams struct {
+	VideoID   *uuid.UUID
+	CommentID *uuid.UUID
+}
+
+// The last version that a moderator has rejected because of reports, or 0. An
+// approved appeal cancels the rejection.
+func (q *Queries) GetReportedVersion(ctx context.Context, arg GetReportedVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, getReportedVersion, arg.VideoID, arg.CommentID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const hasOtherModerator = `-- name: HasOtherModerator :one
+SELECT EXISTS (SELECT 1 FROM users u
+               JOIN user_roles r ON r.user_id = u.id AND r.role_code IN ('moderator', 'admin')
+               WHERE NOT u.is_blocked AND u.id <> ALL ($1::uuid[]))
+`
+
+func (q *Queries) HasOtherModerator(ctx context.Context, involved []uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasOtherModerator, involved)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listQueue = `-- name: ListQueue :many
-SELECT k.id, k.external_id, k.reason, k.created_at, k.comment_id, k.channel_id, k.playlist_id, v.id AS video_id,
+WITH entries AS (
+    SELECT k.id, 'check'::text AS source, k.created_at, k.content_version, ''::text AS appeal,
+           k.video_id, k.comment_id, k.channel_id, k.playlist_id
+    FROM content_checks k WHERE k.status = 'review'
+    UNION ALL
+    SELECT r.id, r.kind, r.created_at, r.content_version, r.body,
+           r.video_id, r.comment_id, r.channel_id, r.playlist_id
+    FROM review_cases r WHERE r.status = 'open'
+), waiting AS (
+    SELECT e.id, e.source, e.created_at, e.content_version, e.appeal,
+           e.video_id, e.comment_id, e.channel_id, e.playlist_id,
+           COALESCE(c.status, h.status, p.status, v.status)::text AS content_status,
+           COALESCE(c.content_version, h.content_version, p.content_version, v.content_version)::integer AS current_version
+    FROM entries e
+    LEFT JOIN comments c ON c.id = e.comment_id
+    LEFT JOIN videos v ON v.id = e.video_id
+    LEFT JOIN channels h ON h.id = e.channel_id
+    LEFT JOIN playlists p ON p.id = e.playlist_id
+)
+SELECT w.id, w.source::text AS source, w.created_at::timestamptz AS created_at, w.current_version, w.appeal::text AS appeal,
+       c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, v.id AS video_id,
+       k.external_id, k.reason, k.decided_by,
+       COALESCE(k.is_escalated OR k.overruled_status IS NOT NULL, false)::boolean AS was_decided_by_person,
        u.id AS author_id, u.display_name AS author_name,
-       COALESCE(v.title, h.draft_title, p.title, '')::text AS title,
-       COALESCE(v.description, h.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
+       COALESCE(v.title, ch.draft_title, p.title, '')::text AS title,
+       COALESCE(v.description, ch.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
-             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags
-FROM content_checks k
-LEFT JOIN comments c ON c.id = k.comment_id
-LEFT JOIN videos v ON v.id = COALESCE(k.video_id, c.video_id)
-LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
-LEFT JOIN playlists p ON p.id = k.playlist_id
+             WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
+       o.id AS report_case_id
+FROM waiting w
+LEFT JOIN comments c ON c.id = w.comment_id
+LEFT JOIN videos v ON v.id = COALESCE(w.video_id, c.video_id)
+LEFT JOIN channels ch ON ch.id = w.channel_id
+LEFT JOIN channels h ON h.id = COALESCE(w.channel_id, v.channel_id)
+LEFT JOIN playlists p ON p.id = w.playlist_id
+LEFT JOIN content_checks k ON k.content_version = w.current_version
+    AND (k.video_id = w.video_id OR k.comment_id = w.comment_id
+         OR k.channel_id = w.channel_id OR k.playlist_id = w.playlist_id)
+LEFT JOIN review_cases o ON o.kind = 'report' AND o.status = 'open'
+    AND (o.video_id = w.video_id OR o.comment_id = w.comment_id)
 JOIN users u ON u.id = COALESCE(c.author_id, p.owner_id, h.owner_id)
-WHERE k.status = 'review'
-  AND CASE WHEN k.comment_id IS NOT NULL THEN c.status = 'review' AND c.content_version = k.content_version
-           WHEN k.channel_id IS NOT NULL THEN h.status = 'review' AND h.content_version = k.content_version
-           WHEN k.playlist_id IS NOT NULL THEN p.status = 'review' AND p.content_version = k.content_version
-           ELSE v.status = 'review' AND v.content_version = k.content_version END
-  AND ($1::text = '' OR $1 = ANY (k.categories))
-  AND ($2::uuid IS NULL
-       OR (k.created_at, k.id) > ($3::timestamptz, $2::uuid))
-ORDER BY k.created_at, k.id
-LIMIT $4
+WHERE CASE w.source WHEN 'check' THEN w.content_status = 'review' AND w.content_version = w.current_version
+                    WHEN 'appeal' THEN w.content_status = 'rejected' AND w.content_version = w.current_version
+                    ELSE w.content_status = 'published' END
+  AND ($1::text = '' OR w.source = $1)
+  AND ($2::text = '' OR $2 = ANY (k.categories))
+  AND ($3::uuid IS NULL
+       OR (w.created_at, w.id) > ($4::timestamptz, $3::uuid))
+ORDER BY w.created_at, w.id
+LIMIT $5
 `
 
 type ListQueueParams struct {
+	Source    string
 	Category  string
 	AfterID   *uuid.UUID
 	AfterTime *time.Time
@@ -356,25 +752,34 @@ type ListQueueParams struct {
 }
 
 type ListQueueRow struct {
-	ID          uuid.UUID
-	ExternalID  *uuid.UUID
-	Reason      *string
-	CreatedAt   time.Time
-	CommentID   *uuid.UUID
-	ChannelID   *uuid.UUID
-	PlaylistID  *uuid.UUID
-	VideoID     *uuid.UUID
-	AuthorID    uuid.UUID
-	AuthorName  string
-	Title       string
-	Description string
-	Body        string
-	Tags        []string
+	ID                 uuid.UUID
+	Source             string
+	CreatedAt          time.Time
+	CurrentVersion     int32
+	Appeal             string
+	CommentID          *uuid.UUID
+	ChannelID          *uuid.UUID
+	PlaylistID         *uuid.UUID
+	VideoID            *uuid.UUID
+	ExternalID         *uuid.UUID
+	Reason             *string
+	DecidedBy          *uuid.UUID
+	WasDecidedByPerson bool
+	AuthorID           uuid.UUID
+	AuthorName         string
+	Title              string
+	Description        string
+	Body               string
+	Tags               []string
+	ReportCaseID       *uuid.UUID
 }
 
-// Checks of old versions keep the status review, so the versions are compared.
+// Checks and appeals of old versions stay open, so the versions are compared. A
+// report follows the content and waits while a new version is checked. Content is
+// in the queue once, because each source needs another status of it.
 func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQueueRow, error) {
 	rows, err := q.db.Query(ctx, listQueue,
+		arg.Source,
 		arg.Category,
 		arg.AfterID,
 		arg.AfterTime,
@@ -389,20 +794,67 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 		var i ListQueueRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.ExternalID,
-			&i.Reason,
+			&i.Source,
 			&i.CreatedAt,
+			&i.CurrentVersion,
+			&i.Appeal,
 			&i.CommentID,
 			&i.ChannelID,
 			&i.PlaylistID,
 			&i.VideoID,
+			&i.ExternalID,
+			&i.Reason,
+			&i.DecidedBy,
+			&i.WasDecidedByPerson,
 			&i.AuthorID,
 			&i.AuthorName,
 			&i.Title,
 			&i.Description,
 			&i.Body,
 			&i.Tags,
+			&i.ReportCaseID,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReportDetails = `-- name: ListReportDetails :many
+SELECT d.case_id, d.details
+FROM (SELECT r.case_id, r.details, r.created_at,
+             row_number() OVER (PARTITION BY r.case_id ORDER BY r.created_at DESC, r.reporter_id) AS place
+      FROM reports r
+      WHERE r.case_id = ANY ($1::uuid[]) AND r.details <> '') d
+WHERE d.place <= $2::integer
+ORDER BY d.case_id, d.place
+`
+
+type ListReportDetailsParams struct {
+	CaseIds    []uuid.UUID
+	MaxDetails int32
+}
+
+type ListReportDetailsRow struct {
+	CaseID  uuid.UUID
+	Details string
+}
+
+// Only the newest ones: a popular video can get thousands.
+func (q *Queries) ListReportDetails(ctx context.Context, arg ListReportDetailsParams) ([]ListReportDetailsRow, error) {
+	rows, err := q.db.Query(ctx, listReportDetails, arg.CaseIds, arg.MaxDetails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListReportDetailsRow
+	for rows.Next() {
+		var i ListReportDetailsRow
+		if err := rows.Scan(&i.CaseID, &i.Details); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -622,6 +1074,44 @@ func (q *Queries) LockVideo(ctx context.Context, id uuid.UUID) (LockVideoRow, er
 	return i, err
 }
 
+const overrule = `-- name: Overrule :execrows
+UPDATE content_checks
+SET overruled_status = COALESCE(overruled_status, status), status = $1,
+    reason = $2::text, decided_by = $3::uuid
+WHERE (video_id = $4::uuid OR comment_id = $5::uuid
+       OR channel_id = $6::uuid OR playlist_id = $7::uuid)
+  AND content_version = $8
+`
+
+type OverruleParams struct {
+	Status         string
+	Reason         string
+	DecidedBy      uuid.UUID
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ChannelID      *uuid.UUID
+	PlaylistID     *uuid.UUID
+	ContentVersion int32
+}
+
+// The first result stays for the statistics, together with its time.
+func (q *Queries) Overrule(ctx context.Context, arg OverruleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, overrule,
+		arg.Status,
+		arg.Reason,
+		arg.DecidedBy,
+		arg.VideoID,
+		arg.CommentID,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.ContentVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setChannelStatus = `-- name: SetChannelStatus :exec
 UPDATE channels SET status = $2 WHERE id = $1
 `
@@ -729,4 +1219,23 @@ type StartNameCheckParams struct {
 func (q *Queries) StartNameCheck(ctx context.Context, arg StartNameCheckParams) error {
 	_, err := q.db.Exec(ctx, startNameCheck, arg.ChannelID, arg.PlaylistID, arg.ContentVersion)
 	return err
+}
+
+const wasAllowedAfter = `-- name: WasAllowedAfter :one
+SELECT EXISTS (SELECT 1 FROM content_checks k
+               WHERE (k.video_id = $1::uuid OR k.comment_id = $2::uuid)
+                 AND k.status = 'allowed' AND k.content_version > $3)
+`
+
+type WasAllowedAfterParams struct {
+	VideoID        *uuid.UUID
+	CommentID      *uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) WasAllowedAfter(ctx context.Context, arg WasAllowedAfterParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasAllowedAfter, arg.VideoID, arg.CommentID, arg.ContentVersion)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

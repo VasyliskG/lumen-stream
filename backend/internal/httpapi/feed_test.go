@@ -292,9 +292,22 @@ func TestFeedModeration(t *testing.T) {
 	check(approved, 2, "allowed", false, 1)
 	want("the approval was for an older text", "Звичайне", "Порушник", "Схвалене людиною", "Мало переглядів")
 
+	decide := func(kind, status string, id uuid.UUID, version int) {
+		app.exec(t, `INSERT INTO review_cases (kind, video_id, content_version, status, reason, decided_at)
+			VALUES ($1, $2, $3, $4, 'причина', now())`, kind, id, version, status)
+	}
+	decide("report", "allowed", approved, 2)
+	want("a moderator found nothing wrong after reports", "Схвалене людиною", "Звичайне", "Порушник", "Мало переглядів")
+
 	check(rejected[2], 2, "allowed", false, 1)
 	check(rejected[3], 2, "allowed", false, 1)
+	app.exec(t, "DELETE FROM review_cases")
 	want("the author has corrected the videos", usual...)
+
+	app.exec(t, "DELETE FROM content_checks WHERE video_id = ANY ($1)", []uuid.UUID{approved, rejected[2], rejected[3]})
+	want("one new and one old rejection", usual...)
+	decide("report", "rejected", rejected[1], 1)
+	want("an old check, but a new rejection after reports", "Звичайне", "Порушник", "Схвалене людиною", "Мало переглядів")
 
 	for _, id := range rejected[2:] {
 		app.exec(t, "DELETE FROM content_checks WHERE video_id = $1 AND content_version = 2", id)

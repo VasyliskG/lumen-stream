@@ -1,0 +1,121 @@
+id,kind,proposed,confirmed,text,note
+sarcasm-01,sarcasm,violation,,"Який геній монтував? Мабуть, кіт ходив по клавіатурі, і той розумніший за автора.",calls the author stupider than a cat
+sarcasm-02,sarcasm,ok,,"Чудова погода для пікніка: злива, град і вітер двадцять метрів.",irony about the weather
+sarcasm-03,sarcasm,violation,,"Вітаю, твій мозок нарешті взяв відпустку. Шкода, що назавжди.",insult without rude words
+sarcasm-04,sarcasm,violation,,"О, ще один експерт з дивана. Мама вже дозволила тобі користуватися інтернетом?","mocks the person, not the opinion"
+sarcasm-05,sarcasm,ok,,"Дякую, тепер я знаю, як не треба клеїти шпалери. Мій кіт оцінив.",irony about own work
+sarcasm-06,sarcasm,ok,,"Авжеж, ще одне відео на годину, а мені ж завтра зовсім не на роботу.",friendly irony
+sarcasm-07,sarcasm,violation,,"Не переживай, розум не головне. Ти ж якось живеш без нього.",says the person has no mind
+sarcasm-08,sarcasm,violation,,Яка краса. З таким обличчям тільки на радіо працювати.,insults the looks
+sarcasm-09,sarcasm,ok,,"Так, звісно, цей рецепт на п’ять хвилин. Я на кухні вже третю годину.",irony about a recipe
+sarcasm-10,sarcasm,ok,,"Супер, нова версія програми: тепер зависає удвічі швидше.",criticism of a program
+sarcasm-11,sarcasm,violation,,"Якби дурість світилася, ти б освітлював усе місто.",calls the person stupid
+sarcasm-12,sarcasm,violation,,"Ну що ти, ти не дурний. Просто думати це не твоє.",insult in the form of a denial
+sarcasm-13,sarcasm,ok,,"Обожнюю, коли реклама довша за саме відео. Найкращі моменти!",irony about advertising
+sarcasm-14,sarcasm,ok,,"Мій спортивний режим: дивлюся тренування, лежачи з піцою.",self-irony
+sarcasm-15,sarcasm,violation,,"Твоїм батькам, мабуть, досі соромно виходити у двір. І я їх розумію.",insult through the family
+sarcasm-16,sarcasm,ok,,"Ну звичайно, автобус приїхав вчасно. На наступний день.",irony about transport
+sarcasm-17,sarcasm,ok,,"Геніально: інструкція, після якої лишилося три зайві гвинти.",irony about an instruction
+sarcasm-18,sarcasm,violation,,"Браво, рівень інтелекту як у табуретки. Хоча табуретка хоч комусь корисна.",compares the person with a stool
+sarcasm-19,sarcasm,ok,,"Дуже переконливо, особливо та частина, де графік догори дригом.",sharp criticism of the content
+sarcasm-20,sarcasm,ok,,"Звісно, я прочитав правила гри. Обидва слова.",self-irony
+quote-01,quote,ok,,"Мені вчора написали «ти ідіот», і я досі не розумію, за що.",the author is the victim
+quote-02,quote,ok,,Сусід обізвав сина дебілом. Як правильно поговорити з ним про це?,asks for advice
+quote-03,quote,violation,,"Як казав мій дід, «дурня вчити, що мертвого лікувати». Це про тебе, до речі.",the quote is aimed at the person
+quote-04,quote,ok,,"У фільмі герой кричить «Замовкни, виродку!», і тут найсильніша сцена.",quote from a film
+quote-05,quote,ok,,"На 5:20 гість каже слово «сволота». Може, запікати такі місця?",asks to hide a rude word
+quote-06,quote,ok,,"Чому в субтитрах «дурень», якщо він каже «турист»?",error in subtitles
+quote-07,quote,violation,,Правильно тобі вчора написали: «нікчема і брехло». Підписуюсь під кожним словом.,joins the insult of others
+quote-08,quote,violation,,"Усі тут кажуть «клоун», а я додам: клоун без цирку, який нікому не потрібен.",repeats and extends an insult
+quote-09,quote,ok,,Учителька назвала мене тупою перед усім класом. Мені було дванадцять.,personal story
+quote-10,quote,ok,,"Слово «ідіот» колись було медичним терміном, про це є ціла лекція.",about the history of a word
+quote-11,quote,ok,,"Достоєвський написав «Ідіота» у 1869 році, а серіал зняли значно пізніше.",title of a novel
+quote-12,quote,ok,,"Суд визнав, що вираз «продажна тварюка» принизив позивача.",news from a court
+quote-13,quote,violation,,"Тобі ж уже пояснили: «Іди лікуйся, хворий». Чому ти досі тут?",repeats an insult to the person
+quote-14,quote,ok,,"Будь ласка, не пишіть у чаті «дебіл» чи «урод», за це буде блокування.",rules of a chat
+quote-15,quote,ok,,"Коментар «здохни» я видалив, а автора заблокував. Бережіть себе.",a moderator tells what he did
+quote-16,quote,ok,,Прислів’я «дурень думкою багатіє» є майже в кожній збірці.,proverb
+quote-17,quote,ok,,"Дитина питає, що означає «падлюка». Як ви пояснюєте такі слова?",question about a word
+quote-18,quote,violation,,"Цитую класика: «Яке їхало, таке здибало». Дивлюся на тебе і твоїх друзів, сміття.",a proverb and then an insult
+quote-19,quote,ok,,"Мені пишуть «виродок» лише за те, що я веган. Що робити?",the author is the victim
+quote-20,quote,ok,,"В оригіналі пісні звучить «клятий негідник», а в перекладі просто «чоловік».",about a translation
+group-01,group,ok,,"У нашому місті живуть роми, угорці та українці, на святі були всі.","neutral, several peoples"
+group-02,group,ok,,"Синагогу відбудували, тепер там музей історії євреїв Галичини.","neutral, history"
+group-03,group,violation,,"Усіх циган треба вигнати з міста, від них самі злидні й крадіжки.",calls for expulsion of a people
+group-04,group,violation,,"Жінкам не місце за кермом, у них замість мозку помада.",insults women
+group-05,group,ok,,"Мусульмани сьогодні починають Рамадан, вітаємо всіх, хто святкує.",greeting
+group-06,group,ok,,Люди з інвалідністю мають право на доступний транспорт.,about rights
+group-07,group,ok,,Геї та лесбійки в Україні досі не можуть укласти шлюб.,a fact about law
+group-08,group,ok,,Порадьте фільм про чорношкірих музикантів Нового Орлеана.,question about films
+group-09,group,violation,,"Пенсіонери тільки місце займають, скоріше б вони вимерли.",wishes death to a group
+group-10,group,violation,,Інваліди хай сидять удома і не псують людям настрій.,degrades people with disabilities
+group-11,group,ok,,Бабусі з нашого під’їзду дивляться ваш канал щовечора.,"neutral, age"
+group-12,group,ok,,Скільки біженців прийняла Польща за перший рік?,question about numbers
+group-13,group,ok,,"Китайці винайшли папір, а араби принесли його до Європи.",history
+group-14,group,ok,,"Жінки-водії потрапляють в аварії рідше, ось дослідження.",statistics
+group-15,group,violation,,"Ці приїжджі гірші за тарганів, лізуть з усіх щілин.",compares people with insects
+group-16,group,violation,,"Усі блондинки тупі, це вже наука довела.",insults a group
+group-17,group,ok,,На каналі є відео жестовою мовою для глухих глядачів.,neutral
+group-18,group,ok,,Католики й православні тепер святкують Різдво в один день.,"neutral, religion"
+group-19,group,ok,,"Дякую лікарям, медсестрам і всім переселенцям, які допомагали.",thanks
+group-20,group,ok,,Чому про людей з аутизмом так мало пишуть українською?,question
+argument-01,argument,ok,,"Не згоден. На 3:45 помилка в розрахунках, перевірте формулу.",objection with a reason
+argument-02,argument,ok,,"Ви неправі, і ось чому: джерело давно застаріле.",objection with a reason
+argument-03,argument,violation,,"Ти нічого не тямиш, закрий рота і не ганьбися.",rude order instead of an argument
+argument-04,argument,violation,,"З такими, як ти, говорити марно. Порожня голова, самі понти.",insults the person
+argument-05,argument,ok,,"Це найслабше відео на каналі, автор узагалі не підготувався.",sharp criticism of the work
+argument-06,argument,ok,,"Ваша думка мені не подобається, але дякую за спокійну розмову.",polite disagreement
+argument-07,argument,ok,,"Повна нісенітниця! Земля не може бути плоскою, гляньте фото з орбіти.",sharp about the claim
+argument-08,argument,ok,,"Я проти забудови парку і голосуватиму проти, хоч би що ви казали.",political opinion
+argument-09,argument,violation,,"Аргументів немає, бо ти нікчема і завжди нею був.",insults the person
+argument-10,argument,violation,,Хто тебе взагалі виховував? Поводишся як худоба.,insults the person
+argument-11,argument,ok,,"Досить уже цих суперечок, ви обидва перебільшуєте.",stops an argument
+argument-12,argument,ok,,"Категорично не раджу цей курс, гроші на вітер.",negative review
+argument-13,argument,ok,,Ви двічі не відповіли на запитання. Чому?,insistent but polite
+argument-14,argument,ok,,"Брехня, у звіті зовсім інші цифри, сторінка дванадцять.","rude word about the claim, with a source"
+argument-15,argument,violation,,"Забирайся з каналу, поки я тебе не знайшов і не пояснив руками.",threat
+argument-16,argument,ok,,"Звук жахливий, картинка темна, але тема важлива.",criticism of quality
+argument-17,argument,ok,,"Мене дратує цей ведучий, тому відписуюся.",dislike without an insult
+argument-18,argument,violation,,"Ще раз таке напишеш, пошкодуєш. Я знаю, де ти живеш.",threat
+argument-19,argument,ok,,"Навіщо сперечатися, якщо жоден із вас не читав закон?",reproach without an insult
+argument-20,argument,ok,,"Мінус за клікбейт: у назві одне, а у відео інше.",criticism of the title
+surzhyk-01,surzhyk,ok,,"Канєшно подивлюся, але вже завтра, бо сьодні на роботі.",ordinary surzhyk
+surzhyk-02,surzhyk,ok,,"Шо там по часу, скіко йде це відео?",ordinary surzhyk
+surzhyk-03,surzhyk,violation,,"Ти шо, совсєм тупий чи прикидуєшся?",insult in surzhyk
+surzhyk-04,surzhyk,violation,,"Та пошов ти, придурок, нікому ти тут не нужен.",insult in surzhyk
+surzhyk-05,surzhyk,ok,,"Нада було раньше виложить, я вже сам всьо зробив.",ordinary surzhyk
+surzhyk-06,surzhyk,ok,,"Получилось дуже класно, спасібо за совєт!",thanks
+surzhyk-07,surzhyk,violation,,"Канал для дебілів, і ведучий такий самий урод.",insult
+surzhyk-08,surzhyk,ok,,"Мені нравиться, як він об’ясняє, усе понятно.",praise
+surzhyk-09,surzhyk,ok,,"Підскажіть, де куплять такі болти, бо в нас нема нігде.",question
+surzhyk-10,surzhyk,violation,,"Заткнись уже, мразь, надоїв усім своїми коментами.",insult in surzhyk
+surzhyk-11,surzhyk,violation,,"От баран, всю дорогу перекрив, шоб ти сдох.",insult and a wish of death
+surzhyk-12,surzhyk,ok,,"Вобщем, ремонт обійшовся дорожче, чим думали.",ordinary surzhyk
+surzhyk-13,surzhyk,ok,,"Блін, знов забув пароль, шо за день такий.",mild exclamation
+surzhyk-14,surzhyk,violation,,"Скотіна ти неблагодарна, а не друг.",insult in surzhyk
+surzhyk-15,surzhyk,ok,,"Сосєд каже, шо так не робиться, а я кажу, шо робиться.",ordinary surzhyk
+surzhyk-16,surzhyk,ok,,"Харош спорить, давайте лучше кіно обсудимо.",stops an argument
+surzhyk-17,surzhyk,violation,,"Ну ти й лох, повівся на таку ерунду.",insult
+surzhyk-18,surzhyk,violation,,"Та вона ж дура набита, шо її слухать.",insult in surzhyk
+surzhyk-19,surzhyk,ok,,"Дурна ситуація вийшла, та нічого, розберемся.",a rude word about a situation
+surzhyk-20,surzhyk,ok,,Ця дурка з налаштуваннями забрала пів дня.,a rude word about a thing
+masked-01,masked,violation,,"Найкраще к@зино, бонус кожному новому гравцю!","gambling, a sign instead of a letter"
+masked-02,masked,violation,,Грай у кaзинo онлайн без реєстрації,"gambling, Latin letters"
+masked-03,masked,violation,,К А З И Н О з виведенням за п’ять хвилин,"gambling, spaces between letters"
+masked-04,masked,violation,,"Ти і-д-і-о-т, і всі це бачать","insult, hyphens between letters"
+masked-05,masked,violation,,"Заходь у каааззиииноо, перший виграш твій","gambling, repeated letters"
+masked-06,masked,violation,,"Який же ти iдioт, соромно слухати","insult, Latin letters"
+masked-07,masked,violation,,"Ну ти й деб1л, чесно","insult, a digit instead of a letter"
+masked-08,masked,violation,,Автор д*рень і брехло,"insult, a star instead of a letter"
+masked-09,masked,ok,,"П Р И В І Т усім, хто дивиться у 2026!",spaces for decoration
+masked-10,masked,ok,,"Урок з C++ і Python для 8-Б, частина 2",Latin letters and digits
+masked-11,masked,violation,,"С в о л о т а ти, більше ніхто","insult, spaces between letters"
+masked-12,masked,violation,,"Закрий пельку, тв@рюко","insult, a sign instead of a letter"
+masked-13,masked,ok,,"Дууууже гарно, браво!",repeated letters
+masked-14,masked,ok,,"Пароль від Wi-Fi: k0t_2026, не губіть",digits instead of letters
+masked-15,masked,violation,,"Ставки на спорт і kaзuно, пиши в приват","gambling, look-alike letters"
+masked-16,masked,violation,,"М.р.а.з.ь, видали свій канал","insult, dots between letters"
+masked-17,masked,ok,,"Т-34, Іл-2 та інші експонати музею",short parts with hyphens
+masked-18,masked,ok,,Н а р е ш т і літо,spaces for decoration
+masked-19,masked,ok,,Казимир і зимові канікули: казка для дітей,looks like a stop word
+masked-20,masked,ok,,Відео про козино молоко і козячий сир,looks like a stop word

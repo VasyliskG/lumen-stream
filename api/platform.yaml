@@ -1219,6 +1219,113 @@ paths:
                   $ref: '#/components/schemas/VideoCard'
         '404':
           $ref: '#/components/responses/NotFound'
+  /reports/{contentType}/{contentId}:
+    post:
+      operationId: reportContent
+      tags:
+      - engagement
+      summary: Report published content of another user
+      description: The content stays visible until a moderator decides. A person has one report for a version of the
+        content, and a repeated request changes nothing. Nobody tells the author who has reported.
+      parameters:
+      - name: contentType
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - video
+          - comment
+      - name: contentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  isNew:
+                    type: boolean
+                    description: False if this user has already reported this version
+                required:
+                - isNew
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /rejections/{contentType}/{contentId}:
+    get:
+      operationId: getRejection
+      tags:
+      - engagement
+      summary: Why own content is rejected
+      description: Only for the current version. 404 means that the content is not rejected or belongs to someone else.
+      parameters:
+      - $ref: '#/components/parameters/ContentType'
+      - $ref: '#/components/parameters/ContentId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rejection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /rejections/{contentType}/{contentId}/appeal:
+    post:
+      operationId: appealRejection
+      tags:
+      - engagement
+      summary: Ask a moderator to look at own rejected content again
+      description: A version of the content has one appeal, and the answer to it is final. A change of the content closes
+        the appeal. 409 means that the current version is not rejected or already has an appeal.
+      parameters:
+      - $ref: '#/components/parameters/ContentType'
+      - $ref: '#/components/parameters/ContentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppealInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rejection'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /notifications:
     get:
       operationId: listNotifications
@@ -1320,8 +1427,15 @@ paths:
       tags:
       - moderation
       summary: Content waiting for a moderator
-      description: The oldest first, only current versions of the content. Requires the `moderator` or `admin` role.
+      description: The oldest first, only current versions of the content. An item is a check, a report or an appeal,
+        and content is in the queue once. Without the moderation service the items have no findings and frames. Requires
+        the `moderator` or `admin` role.
       parameters:
+      - name: source
+        in: query
+        description: Why the content is in the queue
+        schema:
+          $ref: '#/components/schemas/QueueSource'
       - name: category
         in: query
         description: Violation category
@@ -1342,9 +1456,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '502':
-          $ref: '#/components/responses/BadGateway'
-  /moderation/queue/{checkId}/decision:
+  /moderation/queue/{itemId}/decision:
     post:
       operationId: decide
       tags:
@@ -1352,9 +1464,11 @@ paths:
       summary: Publish or reject content
       description: The decision and its reason go to the audit log, the author is notified. After 502 the same request
         can be repeated. 409 means that this decision is not applied, because the content has changed or another
-        decision is already made. Requires the `moderator` or `admin` role.
+        decision is already made. Reports and appeals are decided without the moderation service. 403 with the code
+        `other_moderator` means that the moderator is the author or has rejected the content, and somebody else can
+        decide. Requires the `moderator` or `admin` role.
       parameters:
-      - name: checkId
+      - name: itemId
         in: path
         required: true
         schema:
@@ -1964,6 +2078,19 @@ components:
       in: cookie
       name: session
   parameters:
+    ContentType:
+      name: contentType
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/ContentType'
+    ContentId:
+      name: contentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Cursor:
       name: cursor
       in: query
@@ -2057,9 +2184,11 @@ components:
           - no_admin_scope
           - own_key
           - own_limit
+          - other_moderator
           description: 'Tells apart the reasons that share a status. 502 in the management of moderation clients: the
             platform has no address of the service, the service does not accept the key of the platform, or the key has
-            no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit'
+            no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue:
+            another moderator has to decide'
       required:
       - error
     Role:
@@ -2595,6 +2724,8 @@ components:
           - new_comment
           - channel_rejected
           - playlist_rejected
+          - appeal_approved
+          - appeal_rejected
         payload:
           $ref: '#/components/schemas/NotificationPayload'
         readAt:
@@ -2647,8 +2778,13 @@ components:
           type:
           - string
           - 'null'
-          description: Why the content was rejected. For `video_failed` it is a code, the same as in
-            `StudioVideo`.
+          description: Why the content was rejected, or what the moderator has answered to the appeal. For `video_failed`
+            it is a code, the same as in `StudioVideo`.
+        appealAbout:
+          description: What the appeal is about; null for other kinds
+          oneOf:
+          - $ref: '#/components/schemas/ContentType'
+          - type: 'null'
       required:
       - videoId
       - videoTitle
@@ -2657,6 +2793,7 @@ components:
       - commentBody
       - playlistTitle
       - reason
+      - appealAbout
     Finding:
       type: object
       properties:
@@ -2678,22 +2815,152 @@ components:
       - category
       - confidence
       - explanation
+    ContentType:
+      type: string
+      enum:
+      - video
+      - comment
+      - channel
+      - playlist
+    ReportReason:
+      type: string
+      enum:
+      - spam
+      - insult
+      - violence
+      - sexual
+      - dangerous
+      - copyright
+      - other
+    ReportInput:
+      type: object
+      properties:
+        reason:
+          $ref: '#/components/schemas/ReportReason'
+        details:
+          type: string
+          maxLength: 500
+      required:
+      - reason
+    AppealInput:
+      type: object
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+      required:
+      - text
+    Rejection:
+      type: object
+      properties:
+        reason:
+          type: string
+        appeal:
+          oneOf:
+          - $ref: '#/components/schemas/Appeal'
+          - type: 'null'
+      required:
+      - reason
+      - appeal
+    Appeal:
+      type: object
+      properties:
+        text:
+          type: string
+        status:
+          type: string
+          enum:
+          - open
+          - allowed
+          - rejected
+        answer:
+          type:
+          - string
+          - 'null'
+          description: What the moderator has answered
+        createdAt:
+          type: string
+          format: date-time
+        decidedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+      required:
+      - text
+      - status
+      - answer
+      - createdAt
+      - decidedAt
+    QueueSource:
+      type: string
+      enum:
+      - check
+      - report
+      - appeal
+    QueueReports:
+      type: object
+      description: What viewers say about the content, without their names
+      properties:
+        people:
+          type: integer
+        reasons:
+          type: array
+          description: The most frequent first
+          items:
+            type: object
+            properties:
+              reason:
+                $ref: '#/components/schemas/ReportReason'
+              people:
+                type: integer
+            required:
+            - reason
+            - people
+        details:
+          type: array
+          description: The 20 newest explanations
+          items:
+            type: string
+        isOutdated:
+          type: boolean
+          description: The author has changed the content after the last report
+      required:
+      - people
+      - reasons
+      - details
+      - isOutdated
+    QueueAppeal:
+      type: object
+      properties:
+        text:
+          type: string
+        rejectionReason:
+          type: string
+        isRejectedByPerson:
+          type: boolean
+          description: False if the automatic check has rejected the content
+      required:
+      - text
+      - rejectionReason
+      - isRejectedByPerson
     QueueItem:
       type: object
       properties:
         id:
           type: string
           format: uuid
+        source:
+          $ref: '#/components/schemas/QueueSource'
         contentType:
-          type: string
-          enum:
-          - video
-          - comment
-          - channel
-          - playlist
+          $ref: '#/components/schemas/ContentType'
         contentId:
           type: string
           format: uuid
+        contentVersion:
+          type: integer
+          description: The version that this item shows
         videoId:
           type:
           - string
@@ -2738,20 +3005,41 @@ components:
           type:
           - string
           - 'null'
-          description: Why there was no automatic check
+          description: Why there was no automatic check, or why a person has to look after it
+        reports:
+          description: Open reports, also for a check and an appeal
+          oneOf:
+          - $ref: '#/components/schemas/QueueReports'
+          - type: 'null'
+        appeal:
+          oneOf:
+          - $ref: '#/components/schemas/QueueAppeal'
+          - type: 'null'
+        hasDetails:
+          type: boolean
+          description: False if the moderation service does not answer, so findings and frames may be missing
+        canDecide:
+          type: boolean
+          description: False if another moderator has to decide
         createdAt:
           type: string
           format: date-time
       required:
       - id
+      - source
       - contentType
       - contentId
+      - contentVersion
       - videoId
       - author
       - texts
       - frameUrls
       - findings
       - note
+      - reports
+      - appeal
+      - hasDetails
+      - canDecide
       - createdAt
     DecisionInput:
       type: object
@@ -2765,6 +3053,10 @@ components:
           type: string
           maxLength: 1000
           description: Required for `reject`; the author sees it
+        contentVersion:
+          type: integer
+          description: The version that the moderator has seen. Required for a report, because it follows the content to
+            its next versions.
       required:
       - outcome
     ModerationStats:
@@ -2787,6 +3079,30 @@ components:
         dismissed:
           type: integer
           description: Moderators published the content
+        reports:
+          type: object
+          description: Reported content by the decision; not counted in the other numbers
+          properties:
+            confirmed:
+              type: integer
+              description: The content was rejected
+            dismissed:
+              type: integer
+          required:
+          - confirmed
+          - dismissed
+        appeals:
+          type: object
+          description: Appeals by the decision; not counted in the other numbers
+          properties:
+            approved:
+              type: integer
+              description: The content was published
+            rejected:
+              type: integer
+          required:
+          - approved
+          - rejected
         categories:
           type: array
           description: Checks with a finding of the category, the most frequent first
@@ -2807,6 +3123,8 @@ components:
       - escalated
       - confirmed
       - dismissed
+      - reports
+      - appeals
       - categories
     AdminUser:
       allOf:

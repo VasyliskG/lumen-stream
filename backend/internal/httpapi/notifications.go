@@ -38,6 +38,7 @@ type notificationPayloadBody struct {
 	CommentBody   *string    `json:"commentBody"`
 	PlaylistTitle *string    `json:"playlistTitle"`
 	Reason        *string    `json:"reason"`
+	AppealAbout   *string    `json:"appealAbout"`
 }
 
 func newNotificationBody(n notification.Notification) notificationBody {
@@ -46,7 +47,7 @@ func newNotificationBody(n notification.Notification) notificationBody {
 		Payload: notificationPayloadBody{
 			VideoID: n.VideoID, VideoTitle: n.VideoTitle, ChannelTitle: n.ChannelTitle,
 			CommentAuthor: n.CommentAuthor, CommentBody: n.CommentBody, PlaylistTitle: n.PlaylistTitle,
-			Reason: n.Reason,
+			Reason: n.Reason, AppealAbout: n.AppealAbout,
 		},
 	}
 }
