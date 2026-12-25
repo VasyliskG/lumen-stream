@@ -10,9 +10,20 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
+	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 )
 
 const maxSearchLength = 200
+
+// All lists of videos share one limit per address, and requests with a text have a
+// lower one, because the search costs the database more. A viewer who clicks without
+// a pause makes about 70 requests to the lists or 50 to the search in a minute: the
+// browser reads all opened pages of a list again when the viewer returns to it. The
+// rest is for people who share an address.
+var (
+	catalogLimit = ratelimit.Rule{Name: "catalog", Max: 300, Window: time.Minute}
+	searchLimit  = ratelimit.Rule{Name: "search", Max: 100, Window: time.Minute}
+)
 
 type videoCardBody struct {
 	ID           uuid.UUID      `json:"id"`
@@ -69,6 +80,13 @@ func (s *server) searchVideos(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	rule := catalogLimit
+	if f.Text != "" {
+		rule = searchLimit
+	}
+	if !s.allow(w, r, rule, s.clientIP(r)) {
+		return
+	}
 	cards, next, err := s.Catalog.Search(r.Context(), f)
 	if err != nil {
 		s.fail(w, r, err)
@@ -83,7 +101,7 @@ func (s *server) listChannelVideos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before, limit, ok := readPage(w, r)
-	if !ok {
+	if !ok || !s.allow(w, r, catalogLimit, s.clientIP(r)) {
 		return
 	}
 	if _, err := s.Channels.Get(r.Context(), id, nil); err != nil {
