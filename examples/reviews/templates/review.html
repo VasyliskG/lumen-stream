@@ -1,0 +1,34 @@
+{{define "title"}}Ваш відгук{{end}}
+{{define "content"}}
+<h1>Ваш відгук</h1>
+<div class="status {{.State}}" role="status">
+  {{if eq .State "published"}}
+  <strong>Опубліковано</strong>
+  <p>Дякуємо! Відгук уже бачать усі гості.</p>
+  {{else if eq .State "rejected"}}
+  <strong>Відхилено</strong>
+  {{if .Reasons}}
+  <p>Причина:</p>
+  <ul>{{range .Reasons}}<li>{{.}}</li>{{end}}</ul>
+  {{else}}
+  <p>Причина: не відповідає правилам.</p>
+  {{end}}
+  {{else if eq .State "awaiting"}}
+  <strong>Чекає на перевірку</strong>
+  <p>Відгук прочитає власник кав'ярні й вирішить, чи публікувати його.</p>
+  {{else}}
+  <strong>Чекає на перевірку</strong>
+  <p>Відгук збережено. Він з'явиться на сайті, щойно пройде автоматичну перевірку.</p>
+  {{end}}
+</div>
+{{if or (eq .State "awaiting") (eq .State "unchecked")}}
+<p class="hint">Сторінка оновлюється сама. Збережіть її адресу, щоб повернутися пізніше.</p>
+{{end}}
+<article>
+  <h2>{{.Name}}</h2>
+  <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{date .CreatedAt}}</time>
+  <p class="text">{{.Text}}</p>
+  {{if .PhotoType}}<p class="hint">До відгуку додано фото.</p>{{end}}
+</article>
+<p><a href="/">До всіх відгуків</a></p>
+{{end}}

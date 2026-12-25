@@ -59,6 +59,7 @@ moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
 infra/             Docker Compose, gateway and deployment configs
 docs/              diagrams and technical notes
+examples/          applications that use the moderation service from outside
 experiments/       measurements that support technical decisions
 ```
 
@@ -363,6 +364,47 @@ cd backend && go run ./cmd/receval -data ../experiments/recommendations/data/ml-
 ```
 
 The data is [MovieLens 32M](https://grouplens.org/datasets/movielens/32m/) by GroupLens, University of Minnesota, which does not endorse this project. It is free for research; commercial use needs permission. Source: F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems 5, 4: 19:1-19:19. <https://doi.org/10.1145/2827872>
+
+### Example client of the moderation service
+
+`examples/reviews` is a small site with reviews of a coffee shop. It shares no code, database or accounts with the platform and knows the moderation service only from its [contract](api/moderation.yaml), like an application of another team. It is one Go program without dependencies; the reviews and the photos are files in `examples/reviews/data`.
+
+A new review is saved first and then checked. It is published, rejected with a reason, or waits for the owner of the coffee shop, who decides on the page `/owner`. If the service does not answer, refuses the key or answers `429`, the review stays hidden and the check is repeated with the same `Idempotency-Key`. The API key stays on the server and needs only the scopes `check` and `review`.
+
+```bash
+cd examples/reviews
+read -rs REVIEWS_MODERATION_KEY && export REVIEWS_MODERATION_KEY
+read -rs REVIEWS_OWNER_PASSWORD && export REVIEWS_OWNER_PASSWORD   # at least 10 characters
+go run .   # http://localhost:8070, the page of the owner is /owner with any user name
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REVIEWS_ADDR` | `127.0.0.1:8070` | listen address |
+| `REVIEWS_DATA_DIR` | `data` | directory for the reviews and photos |
+| `REVIEWS_MODERATION_URL` | `http://localhost:8090` | address of the moderation service |
+| `REVIEWS_MODERATION_KEY` | required | API key with the scopes `check,review` |
+| `REVIEWS_OWNER_PASSWORD` | required | password for the page `/owner` |
+
+The password goes with every request to `/owner`, so outside of localhost the site needs HTTPS. Photos are published as they are, together with their EXIF data.
+
+#### Demonstration
+
+The steps take about two minutes, and the limit in step 4 up to two more. Before them, start the platform with a `MODERATION_API_KEY` that has the scope `admin`, and sign in as an administrator.
+
+1. On the page `/admin/clients` add the client "Кав'ярня" with 60 requests per minute. Issue it a key with the scopes `check` and `review` and start the site with it. Issue a second key with the scope `configure`: the page `/moderation/rules` changes only the rules of the platform, so the rules of the coffee shop are set with this key.
+2. Add a stop word for the coffee shop, then send the review "Просто жах": it is rejected. The same text as a comment in lumen-stream is not touched by this rule.
+
+   ```bash
+   read -rs CONFIGURE_KEY
+   curl -H "Authorization: Bearer $CONFIGURE_KEY" -H 'Content-Type: application/json' \
+     http://localhost:8090/v1/rules \
+     -d '{"kind":"stop_word","value":"жах","action":"reject","isEnabled":true}'
+   ```
+
+3. For a review that waits, add one more rule in the same way, with the value `холодна` and the action `review`, and send "Кава холодна". It is on the page `/owner` and not on the page `/moderation` of the platform; the waiting content of the platform is not on `/owner`. Approve or reject it: the page of the review shows the result.
+4. Lower the limit of the client to 5 requests per minute, wait a minute and send six reviews. The last one waits and is published by itself within a minute. All requests of the client count, also opening `/owner` and the reading of waiting checks every 30 seconds, so decide on all waiting reviews before this step.
+5. Set the limit back to 60, revoke the first key and send one more review. The site works and the review waits. After a start with a new key it is published.
 
 ## License
 
