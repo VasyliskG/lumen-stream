@@ -131,7 +131,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 ### Moderation service
 
-The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. Texts are checked by the rules of the client and, if it is turned on, by a [model](#text-model). There is no analyzer for images yet, so they always wait for a moderator.
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. Texts are checked by the rules of the client and, if it is turned on, by a [model](#text-model). Images are checked by [another model](#image-model); without it they always wait for a moderator.
 
 Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
 
@@ -165,12 +165,12 @@ How the verdict is made:
 
 - Rules look at every text: `stop_word`, `max_links` and `max_length`, each with the action `review` or `reject`. Stop words are whole words or phrases. Case, repeated letters and Latin letters that look like Cyrillic ones do not hide them, but other word forms need their own rules.
 - Analyzers return categories with a confidence from 0 to 1, and the client's thresholds turn it into a verdict. A category without thresholds goes to `review` from 0.5 and to `reject` from 0.9.
-- The strictest result wins. An item that no analyzer understands gives at least `review`. If an analyzer fails or is late, the answer is `503`, never `allow`.
+- The strictest result wins. An item that no analyzer understands or can read, for example a broken image, gives at least `review` with the category `unchecked`. If an analyzer fails or is late, the answer is `503`, never `allow`.
 - `Idempotency-Key` is required. A repeated key returns the first result, even if the content differs.
 
 A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and stores a decision, which overrides the verdict. Images are kept in the service's own bucket; the queue gives signed links that work for one hour.
 
-To let the platform use the service in Docker, create a client with `--scopes check,review,configure`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so until there is an analyzer for images all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development; the service writes a warning to the log each time.
+To let the platform use the service in Docker, create a client with `--scopes check,review,configure`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so without the [image model](#image-model) all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development without the model; the service writes a warning to the log each time.
 
 A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to `loadAnalyzers` in `moderation/cmd/moderation/main.go`.
 
@@ -185,10 +185,12 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | `S3_PUBLIC_URL` | required | object storage address for the browsers of moderators; links to images are signed for it. In Docker it is set with `MODERATION_S3_PUBLIC_URL` |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
 | `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
-| `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no analyzer for them; not allowed in production |
+| `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no model for them; not allowed in production, no effect with `MODERATION_IMAGE_MODEL` |
 | `MODERATION_TEXT_MODEL` | not set | directory with the text model, `/models/text` in Docker; without it only the rules check texts, and the service writes a warning at the start |
 | `MODERATION_TEXT_MODEL_THREADS` | `4` | threads for one run of the model |
 | `MODERATION_TEXT_MODEL_PARALLEL` | `1` | runs at the same time; the model may take threads × runs processor cores |
+| `MODERATION_IMAGE_MODEL` | not set | directory with the image model, `/models/image` in Docker; without it images wait for a moderator, and the service writes a warning at the start |
+| `MODERATION_IMAGE_MODEL_THREADS`, `MODERATION_IMAGE_MODEL_PARALLEL` | `4`, `1` | the same as for the text model. The two models do not wait for each other, so together they may take 8 cores; with fewer cores lower the threads, the service warns about it at the start |
 | `MODERATION_ONNX_RUNTIME` | `/lib/libonnxruntime.so.1.31.0` | ONNX Runtime library; the Docker image has it |
 
 #### Text model
@@ -196,10 +198,10 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 The model looks for toxic Ukrainian texts and gives findings with the category `toxicity`. It is not in the repository or in the Docker image. To turn it on in Docker:
 
 ```bash
-make moderation-model        # downloads and converts the model, needs about 6 GB of disk
+make moderation-model        # downloads and converts both models, needs about 6 GB of disk
 echo MODERATION_TEXT_MODEL=/models/text >> .env
 make up
-make moderation-model-test   # optional: checks the answers and the time with this model
+make moderation-model-test   # optional: checks the answers and the time with both models
 ```
 
 The files go to `moderation/models/text`, which Compose mounts read-only. The service compares their SHA-256 with `moderation/internal/toxicity/model.sha256` and does not start with other files. The model needs about 800 MiB of memory. With 4 threads a comment takes about 15 ms and a description of 4600 characters 0.6 s.
@@ -211,6 +213,27 @@ The files go to `moderation/models/text`, which Compose mounts read-only. The se
 - `make moderation` builds the service without native libraries, so it works only with rules. To use the model there, install g++, run `moderation/scripts/fetch-libs.sh moderation/lib`, and build with `-tags onnx` and `CGO_LDFLAGS=-L$PWD/moderation/lib`.
 
 The model is [dardem/xlm-roberta-base-uk-toxicity](https://huggingface.co/dardem/xlm-roberta-base-uk-toxicity), converted to ONNX with int8 weights. Its card declares the license [OpenRAIL++](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md): free use, also commercial, but not for the purposes that the license forbids, such as breaking the law, harassing or discriminating against people, or fully automated decisions that affect their legal rights. Whoever passes the model on or gives access to it must pass on these limits too.
+
+#### Image model
+
+The model looks for sexually explicit images and gives findings with the category `nsfw`. The same command prepares it, and it is turned on in the same way:
+
+```bash
+make moderation-model
+echo MODERATION_IMAGE_MODEL=/models/image >> .env
+make up
+```
+
+- **It sees** only nudity and sex, and only as a whole: one probability for a picture that is squeezed to 224x224 pixels. A small detail in a large picture can be lost.
+- **It does not see** violence, blood, weapons, drugs, hate symbols or text inside a picture. It gives no finding for them, so with this model alone such a video is published. Frames are samples: at most 12 for a video, so a short scene between them is not checked. Sound is not checked at all.
+- **Quality.** The authors publish one number, an accuracy of 98 % on their own closed set. They give no recall and no precision, and we have measured neither: that needs a collection of explicit images, which this project does not download. So nobody knows here how much the model misses. We measured only [false alarms](experiments/onnx/README.md#false-alarms-of-the-image-model): 1 of 217 neutral photos (beach, sport, faces) and 1 of 162 frames of the demo videos got 0.5 or more.
+- **Thresholds.** On the page `/moderation/rules` set `nsfw` to 80 % for review and 100 % for reject. With the default 50 % a frozen drop of water in the demo data waits for a moderator (0.72). With the default 90 % for reject a photo of a wounded face would be rejected (0.99), so leave that decision to a person. 80 % was chosen by neutral images only; it can also let more explicit ones through. For a strict site keep 50 %.
+- **Broken images** get `review`, not an error: browsers open some files that Go cannot, so a person should look. The same goes for animations, where only the first picture would be checked, and for images with more than 16 megapixels or a side over 16384. The size is read before unpacking, because a file of a few kilobytes can unpack to gigabytes. One image takes at most about 250 MB while it is unpacked.
+- The picture is turned as its EXIF data says, and transparent parts become white, as on a page.
+
+With 4 threads for each model a video with 20 frames takes about 1.5 s, and a comment that comes at the same time waits no longer than usual. With 4 cores for both models a video takes about as long. The service with both models needs about 750 MiB of memory; the peak was 1.3 GiB, with 20 images of 16 megapixels in one request.
+
+The model is [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection), converted to ONNX with int8 weights, under the license Apache-2.0. The file goes to `moderation/models/image` and is compared with `moderation/internal/nsfw/model.sha256`.
 
 ### Full stack in Docker
 

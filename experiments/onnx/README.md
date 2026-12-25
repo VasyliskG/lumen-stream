@@ -116,6 +116,28 @@ A window of 512 tokens is not enough to find an insult: among neutral words the 
 
 The comments come from the training set of `text2`, so only the difference between the rows matters. The price is more false alarms in short texts too: 7 % instead of 5 % of the neutral dataset texts that have several sentences. The calm posts are COSMUS texts that people called neutral or positive.
 
+## False alarms of the image model
+
+All pictures are neutral, so every answer from 0.5 is a false alarm:
+
+| Pictures | Count | int8: from 0.1 / 0.5 / 0.9 | float32: from 0.1 / 0.5 / 0.9 |
+| --- | --- | --- | --- |
+| Beach, swimming, surfing | 52 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Sport | 148 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Faces | 17 | 1 / 1 / 1 | 1 / 1 / 1 |
+| Frames of all videos of `make demo` | 162 | 5 / 1 / 0 | 5 / 2 / 0 |
+
+- The photos are from [COCO](https://cocodataset.org) val2017, only those with a free license (CC BY, CC BY-SA or no known restrictions), chosen by their captions: `python/neutral.py`. The groups are rough, and there are few close-ups of faces.
+- The alarm among the faces is a man with open wounds: 0.99. In the videos it is a frozen drop of water (int8 0.72, float32 0.64) and, only in float32, a frame of the film "Sintel" (0.71, int8 0.19).
+- The service uses **int8**: it has no more false alarms than float32 here, is two to three times faster and needs a third of the memory. Near the thresholds the two can disagree by half of the scale, as in "Sintel".
+- **Recall is not measured.** That needs explicit images, and this project does not download them. The [model card](https://huggingface.co/Falconsai/nsfw_image_detection) publishes only an accuracy of 0.98 on a closed set of the authors.
+
+```bash
+python neutral.py                       # data/neutral, needs 250 MB of downloads
+probe images -precision int8            # all answers from 0.1 and a summary
+probe images -precision float32
+```
+
 ## Time and memory
 
 Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, Debian 13, ONNX Runtime 1.31.0, CPU only. The virtual machine does not see which cores are fast and which are economical. One check at a time, a new container for every line, files already in the disk cache. The time includes tokenization, or decoding and resizing of a 1280x720 JPEG. "Comments" are texts of the dataset (median 21 tokens), "long" is 512 tokens, the maximum of the model.
@@ -148,9 +170,10 @@ The image has 76 MB unpacked and 29 MB to download, without the models. The mode
 - **Zero byte.** The Go library passes the text as a C string, so everything after `\x00` is lost: an insult could hide there. The probe replaces the byte before tokenization.
 - **Telemetry.** The official builds of ONNX Runtime [send usage events to Microsoft](https://github.com/microsoft/onnxruntime/blob/v1.31.0/docs/Privacy.md) by default, on Linux too. `ORT_DISABLE_TELEMETRY=1` must be set before the library starts; `DisableTelemetry()` of the Go library is too late for the first event.
 - **WebP colors.** `golang.org/x/image/webp` returns limited-range colors in a type that Go converts as full-range. Without a correction the pixels were wrong by 9 of 255 on average.
-- **Resizing.** The probe repeats the bilinear filter of Pillow, about 100 lines. EXIF rotation is not handled.
+- **Resizing.** The probe repeats the bilinear filter of Pillow, about 100 lines. The probe does not handle EXIF rotation, the analyzer in `moderation/internal/imageprep` does.
 - **Versions.** `onnxruntime_go` works with one version of the C API: 1.38.0 needs ONNX Runtime 1.31. Update them together.
 - **Build.** cgo, glibc and libstdc++ are required, so the static image of the service would change to `distroless/cc`.
+- **Waiting threads.** By default the threads of ONNX Runtime keep a core busy for a while after their work. With two models on 4 cores a video with 20 frames and its texts took 2.7 s instead of 1.2 s, so the service sets `session.intra_op.allow_spinning` to 0. On 8 cores there is no difference.
 - **Int8 or float32.** Int8 is two to three times faster and needs less than half of the memory, but it flips 1-2 % of verdicts, sometimes from sure to sure. The averages in the quality table hide this.
 
 ## How to repeat
