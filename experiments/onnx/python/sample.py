@@ -1,7 +1,9 @@
-"""Writes texts for manual labelling: sample.py. The answers of the models are not used
+"""Writes texts for manual labelling: sample.py. Labels that a person has already given
+come from labels.csv, which keeps only hashes of the texts. The answers of the models are not used
 and not shown, otherwise the labels would repeat them."""
 
 import csv
+import hashlib
 import random
 import re
 from pathlib import Path
@@ -13,6 +15,7 @@ import texts
 from models import COMMENTS, SEMINATURAL, fetch_comments
 
 OUT = Path("/data/labelling.csv")
+LABELS = Path(__file__).with_name("labels.csv")
 SEED = 38
 MIN_CHARS, MAX_CHARS = 10, 200
 # Rough comments are rare, so a plain random sample would hold too few toxic texts to
@@ -29,6 +32,10 @@ ROUGH_WORDS = re.compile(
 def key(text):
     """The text without links, names, punctuation and case, to find near copies."""
     return re.sub(r"\W+", "", re.sub(r"https?://\S+|pic\.twitter\S+|@\w+", "", text)).lower()
+
+
+def label(text, labels):
+    return labels.get(hashlib.sha256(text.encode()).hexdigest()[:16], "")
 
 
 def training_texts():
@@ -62,9 +69,11 @@ for group, count in (("rough", ROUGH), ("negative", NEGATIVE), ("other", OTHER))
 random.shuffle(chosen)
 if OUT.exists():
     raise SystemExit(f"{OUT} exists and may hold labels, move it away first")
+with LABELS.open(encoding="utf-8", newline="") as file:
+    labels = {row["sha256"]: row["toxic"] for row in csv.DictReader(file)}
 with OUT.open("w", encoding="utf-8-sig", newline="") as file:  # the mark helps spreadsheets
     writer = csv.writer(file)
     writer.writerow(["toxic", "text"])
-    writer.writerows(["", text] for text in chosen)
+    writer.writerows([label(text, labels), text] for text in chosen)
 print(f"{COMMENTS[0]}: {len(rows)} texts, {len(seen)} fit, {copies} of them are in the training sets")
 print({group: len(items) for group, items in groups.items()}, "->", OUT, len(chosen))

@@ -76,13 +76,12 @@ No suitable labelled Ukrainian set was found in December 2026 (Hugging Face, Git
 So the texts need labels made by a person. `python/sample.py` takes 400 short Ukrainian texts from [YShynkarov/COSMUS](https://huggingface.co/datasets/YShynkarov/COSMUS) (`2dceb00`, MIT): Telegram comments and reviews of 2022-2024. Texts that are also in the training sets above are left out; there were 3. To keep enough toxic texts, 150 have rough words, 150 are negative and 100 are other ones, so the share of toxic texts does not show how often they really occur, and explicit words are over-represented.
 
 ```bash
-python sample.py                        # data/labelling.csv, always the same texts
-# a person writes 1 (toxic) or 0 into the first column of every row, without looking at the models
+python sample.py                        # data/labelling.csv, always the same texts, with the labels
 probe quality -model text -labels /data/labelling.csv    # both precisions, from 0.5 and 0.9, and all mistakes
 probe quality -model text2 -labels /data/labelling.csv
 ```
 
-One person labelled all 400 texts, 79 as toxic:
+One person labelled all 400 texts, 79 as toxic. `python/labels.csv` keeps the labels with hashes of the texts, not the texts themselves:
 
 | Model | From | Precision | Recall | F1 | Macro F1 | False alarms | Missed |
 | --- | --- | --- | --- | --- | --- | --- | --- |
