@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DayViews } from '../api/client.ts';
 import { timezone } from '../api/queries.ts';
@@ -77,12 +77,13 @@ describe('statistics of the channel', () => {
 
     await actions.selectOptions(screen.getByLabelText('Період'), '90');
     expect(location()).toBe('/studio/stats?days=90');
-    await screen.findByRole('heading', { name: 'Перегляди за днями' });
-    expect(calls.at(-1)).toEqual({
-      key: 'GET /studio/stats',
-      body: undefined,
-      query: { days: '90', timezone: timezone() },
-    });
+    await waitFor(() =>
+      expect(calls.at(-1)).toEqual({
+        key: 'GET /studio/stats',
+        body: undefined,
+        query: { days: '90', timezone: timezone() },
+      }),
+    );
   });
 
   it('explains an empty page of a new channel', async () => {

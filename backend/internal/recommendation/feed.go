@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 const (
 	// orderTTL is how long the next page works after the previous one.
 	orderTTL = 2 * time.Hour
+	// saveTimeout keeps the first page fast when Redis does not answer.
+	saveTimeout = 300 * time.Millisecond
 	// profileVotes limits the work for a user with a very long history. All
 	// votes still hide their videos.
 	profileVotes = 1000
@@ -97,7 +100,12 @@ func (s *Service) Feed(
 	})
 	if after == nil && next != nil {
 		if err := s.saveOrder(ctx, viewer, id, order); err != nil {
-			return nil, nil, err
+			if ctx.Err() != nil {
+				return nil, nil, err
+			}
+			// The home page is worth more than its next pages, which need the order.
+			slog.WarnContext(ctx, "the feed has only one page", "error", err)
+			next = nil
 		}
 	}
 	found := make([]FeedItem, 0, len(rows))
@@ -339,6 +347,8 @@ func encodeOrder(order []feedPlace) []byte {
 }
 
 func (s *Service) saveOrder(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, order []feedPlace) error {
+	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
+	defer cancel()
 	if err := s.rdb.Set(ctx, orderKey(viewer, id), encodeOrder(order), orderTTL).Err(); err != nil {
 		return fmt.Errorf("save feed: %w", err)
 	}

@@ -423,7 +423,7 @@ Every ten places are filled in the same way. When a list ends, the next one take
 - **Guests and new users** have no votes, so they get the popular and the new videos.
 - **Seen videos.** A vote is a like, a place in a playlist or a view of more than half. Videos with a vote and own videos are not shown. A video left before the middle stays: this may be chance, and it does not count as interest either.
 - **Channels.** At most two videos of one channel go one after another, while there are others.
-- **Pages.** The first page saves the order of the feed, at most 500 videos, in Redis for two hours, and the cursor points into it. A like in the meantime cannot repeat or lose a video. A video hidden in the meantime is skipped.
+- **Pages.** The first page saves the order of the feed, at most 500 videos, in Redis for two hours, and the cursor points into it. A like in the meantime cannot repeat or lose a video. A video hidden in the meantime is skipped. Without Redis the feed has only the first page.
 - **Freshness.** Votes of the viewer are read every time. The list of videos, their popularity and the factors below stay in the memory of the API for a minute.
 
 **Signals of moderation.** The score of a video is multiplied by a factor of its channel, `1 - (rejected / decided - 0.2)`, but not less than 0.5 and not more than 1. It counts the videos with a decision in the last 90 days, and only the last decision about each. Fewer than two rejected videos change nothing. A video whose current version a moderator has approved always has the factor 1: the decision of a person has priority. The formula is in `backend/internal/recommendation/penalty.go`; search, the catalog, subscriptions and the page of the channel do not use it.
