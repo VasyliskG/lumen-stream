@@ -262,6 +262,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /channels/{channelId}/subscription:
     put:
       operationId: subscribe
@@ -412,6 +414,8 @@ paths:
                 $ref: '#/components/schemas/VideoCardPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /videos/{videoId}:
     get:
       operationId: getVideo
@@ -751,6 +755,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
     delete:
       operationId: unlikeVideo
       tags:
@@ -770,6 +776,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /videos/{videoId}/watch-events:
     post:
       operationId: addWatchEvent
@@ -1270,6 +1278,8 @@ paths:
                 $ref: '#/components/schemas/FeedItemPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /videos/{videoId}/similar:
     get:
       operationId: listSimilarVideos

@@ -20,11 +20,12 @@ import (
 const sessionCookie = "session"
 
 // Sign-in is limited per address and per address with email. There is no limit
-// per email alone, because it would let anyone lock another person out.
+// per email alone, because it would let anyone lock another person out. These limits
+// protect passwords, so they work without Redis too.
 var (
-	registerLimit   = ratelimit.Rule{Name: "register-ip", Max: 10, Window: time.Hour}
-	loginIPLimit    = ratelimit.Rule{Name: "login-ip", Max: 60, Window: 15 * time.Minute}
-	loginEmailLimit = ratelimit.Rule{Name: "login-email", Max: 10, Window: 15 * time.Minute}
+	registerLimit   = ratelimit.Rule{Name: "register-ip", Max: 10, Window: time.Hour, Strict: true}
+	loginIPLimit    = ratelimit.Rule{Name: "login-ip", Max: 60, Window: 15 * time.Minute, Strict: true}
+	loginEmailLimit = ratelimit.Rule{Name: "login-email", Max: 10, Window: 15 * time.Minute, Strict: true}
 )
 
 type userBody struct {
@@ -213,12 +214,12 @@ func (s *server) cookie(value string, maxAge int) *http.Cookie {
 }
 
 // allow counts the request and answers 429 when the limit is exceeded. If Redis
-// is down, requests pass: sign-in matters more than the limit.
+// is down, only strict rules can refuse a request: the site matters more than the
+// other limits.
 func (s *server) allow(w http.ResponseWriter, r *http.Request, rule ratelimit.Rule, key string) bool {
 	wait, err := s.Limiter.Hit(r.Context(), rule, key)
 	if err != nil {
 		s.Logger.Warn("rate limiter is unavailable", "error", err)
-		return true
 	}
 	if wait == 0 {
 		return true

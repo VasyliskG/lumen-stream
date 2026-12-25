@@ -21,8 +21,9 @@ type uploadRef struct {
 }
 
 // Source describes the videos that wait for processing, so that the outbox can
-// repeat their lost events. The event of a video that is processed now is still
-// in the queue, so nobody starts it again.
+// repeat their lost events. An event may be done before its video, when other
+// authors go first or the author has another conversion. Such an event is repeated
+// too, which is harmless: it only makes a worker look into the queue.
 func Source() outbox.Source {
 	return outbox.NewSource(Group, func(ctx context.Context, tx pgx.Tx) ([]uploadRef, error) {
 		ids, err := videodb.New(tx).ListUnprocessed(ctx)

@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
@@ -44,18 +46,34 @@ func newEnv(t *testing.T) *env {
 	}
 	e.service = video.NewService(e.pool, e.files)
 	e.processor = video.NewProcessor(e.pool, e.files, slog.New(slog.DiscardHandler))
-	err := e.pool.QueryRow(e.ctx, `
-		WITH u AS (INSERT INTO users (email, password_hash, display_name) VALUES ('a@example.com', 'x', 'Author') RETURNING id),
-		     c AS (INSERT INTO channels (owner_id, handle, title) SELECT id, 'author', 'Author' FROM u)
-		SELECT u.id, (SELECT min(id) FROM categories) FROM u`).Scan(&e.owner, &e.category)
-	if err != nil {
+	if err := e.pool.QueryRow(e.ctx, "SELECT min(id) FROM categories").Scan(&e.category); err != nil {
 		t.Fatal(err)
 	}
+	e.owner = e.author("first")
 	return e
+}
+
+// author creates a user with a channel.
+func (e *env) author(handle string) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	err := e.pool.QueryRow(e.ctx, `
+		WITH u AS (INSERT INTO users (email, password_hash, display_name) VALUES ($1 || '@example.com', 'x', 'Author') RETURNING id),
+		     c AS (INSERT INTO channels (owner_id, handle, title) SELECT id, $1, 'Author' FROM u)
+		SELECT id FROM u`, handle).Scan(&id)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return id
 }
 
 // uploaded creates a video whose file is already accepted.
 func (e *env) uploaded(ffmpegArgs ...string) uuid.UUID {
+	e.t.Helper()
+	return e.uploadedBy(e.owner, ffmpegArgs...)
+}
+
+func (e *env) uploadedBy(owner uuid.UUID, ffmpegArgs ...string) uuid.UUID {
 	e.t.Helper()
 	path := filepath.Join(e.t.TempDir(), "source.mp4")
 	if len(ffmpegArgs) == 0 {
@@ -65,18 +83,18 @@ func (e *env) uploaded(ffmpegArgs ...string) uuid.UUID {
 	} else if out, err := exec.Command("ffmpeg", append(append([]string{"-v", "error"}, ffmpegArgs...), path)...).CombinedOutput(); err != nil {
 		e.t.Fatalf("generate: %v: %s", err, out)
 	}
-	v, err := e.service.Create(e.ctx, e.owner, video.Input{Title: "Відео", CategoryID: e.category})
+	v, err := e.service.Create(e.ctx, owner, video.Input{Title: "Відео", CategoryID: e.category})
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(func() { _ = e.files.DeletePrefix(e.ctx, video.FilePrefix(v.ID)) })
-	if _, err := e.service.StartUpload(e.ctx, e.owner, v.ID, "video/mp4", 1); err != nil {
+	if _, err := e.service.StartUpload(e.ctx, owner, v.ID, "video/mp4", 1); err != nil {
 		e.t.Fatal(err)
 	}
 	if err := e.files.Upload(e.ctx, video.SourceKey(v.ID), path, "video/mp4"); err != nil {
 		e.t.Fatal(err)
 	}
-	if _, err := e.service.CompleteUpload(e.ctx, e.owner, v.ID); err != nil {
+	if _, err := e.service.CompleteUpload(e.ctx, owner, v.ID); err != nil {
 		e.t.Fatal(err)
 	}
 	return v.ID
@@ -123,6 +141,168 @@ func (e *env) count(query string, id uuid.UUID) int {
 		e.t.Fatal(err)
 	}
 	return n
+}
+
+// tiny is a video that is converted at once.
+var tiny = []string{"-f", "lavfi", "-i", "color=size=64x64:rate=5:duration=1"}
+
+// startJob makes the video look like one that another worker converts now.
+func (e *env) startJob(id uuid.UUID) {
+	e.t.Helper()
+	e.exec("UPDATE videos SET status = 'processing' WHERE id = $1", id)
+	e.exec("UPDATE transcode_jobs SET status = 'running', attempts = 1, updated_at = now() WHERE video_id = $1", id)
+}
+
+// abandon moves the last sign of life of the conversion into the past.
+func (e *env) abandon(id uuid.UUID) {
+	e.t.Helper()
+	e.exec("UPDATE transcode_jobs SET updated_at = now() - interval '1 minute' WHERE video_id = $1", id)
+}
+
+func (e *env) exec(query string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.ctx, query, args...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// wantStatus checks videos of any author.
+func (e *env) wantStatus(want video.Status, ids ...uuid.UUID) {
+	e.t.Helper()
+	for _, id := range ids {
+		var got video.Status
+		if err := e.pool.QueryRow(e.ctx, "SELECT status FROM videos WHERE id = $1", id).Scan(&got); err != nil {
+			e.t.Fatal(err)
+		}
+		if got != want {
+			e.t.Errorf("video %s: status = %s, want %s", id, got, want)
+		}
+	}
+}
+
+func TestAuthorsTakeTurns(t *testing.T) {
+	e := newEnv(t)
+	second, third := e.author("second"), e.author("third")
+	first1, first2, first3 := e.uploaded(tiny...), e.uploaded(tiny...), e.uploaded(tiny...)
+	second1, second2 := e.uploadedBy(second, tiny...), e.uploadedBy(second, tiny...)
+	third1 := e.uploadedBy(third, tiny...)
+
+	// The event of any video starts the work on all.
+	e.process(third1)
+
+	rows, err := e.pool.Query(e.ctx, "SELECT video_id FROM transcode_jobs WHERE status = 'done' ORDER BY updated_at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []uuid.UUID{first1, second1, third1, first2, second2, first3}; !slices.Equal(got, want) {
+		t.Errorf("order = %v, want %v", got, want)
+	}
+}
+
+func TestBusyAuthorWaits(t *testing.T) {
+	e := newEnv(t)
+	running, waiting := e.uploaded(tiny...), e.uploaded(tiny...)
+	other := e.uploadedBy(e.author("second"), tiny...)
+	e.startJob(running)
+
+	e.process(waiting)
+	e.wantStatus(video.StatusModeration, other)
+	e.wantStatus(video.StatusProcessing, running)
+	e.wantStatus(video.StatusUploaded, waiting)
+
+	// The worker of the first video was killed. Its event comes to another one.
+	e.abandon(running)
+	e.process(running)
+	e.wantStatus(video.StatusModeration, running, waiting)
+	if n := e.count("SELECT attempts FROM transcode_jobs WHERE video_id = $1", running); n != 2 {
+		t.Errorf("attempts = %d, want 2", n)
+	}
+}
+
+func TestFailureDoesNotStopTheQueue(t *testing.T) {
+	e := newEnv(t)
+	broken := e.uploaded(tiny...)
+	if err := e.files.Delete(e.ctx, video.SourceKey(broken)); err != nil {
+		t.Fatal(err)
+	}
+	other := e.uploadedBy(e.author("second"), tiny...)
+	if err := e.processor.HandleUploaded(e.ctx, event(broken)); err == nil {
+		t.Error("no error, so the event would not come again")
+	}
+	e.wantStatus(video.StatusModeration, other)
+	e.wantStatus(video.StatusProcessing, broken)
+}
+
+func TestTwoWorkersConvertEveryVideoOnce(t *testing.T) {
+	e := newEnv(t)
+	second := e.author("second")
+	ids := []uuid.UUID{}
+	for range 3 {
+		ids = append(ids, e.uploaded(tiny...), e.uploadedBy(second, tiny...))
+	}
+
+	var wg sync.WaitGroup
+	for range 2 {
+		processor := video.NewProcessor(e.pool, e.files, slog.New(slog.DiscardHandler))
+		wg.Go(func() {
+			for _, id := range ids {
+				if err := processor.HandleUploaded(e.ctx, event(id)); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+
+	e.wantStatus(video.StatusModeration, ids...)
+	for _, id := range ids {
+		if n := e.count("SELECT attempts FROM transcode_jobs WHERE video_id = $1", id); n != 1 {
+			t.Errorf("attempts = %d, want 1", n)
+		}
+		if n := e.count("SELECT count(*) FROM outbox_events WHERE topic = '"+string(outbox.VideoProcessed)+"' AND payload->>'videoId' = $1::uuid::text", id); n != 1 {
+			t.Errorf("events = %d, want 1", n)
+		}
+	}
+}
+
+func TestLostVideoStopsTheConversion(t *testing.T) {
+	long := []string{"-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=30:duration=30", "-preset", "ultrafast"}
+	for name, lose := range map[string]func(*env, uuid.UUID){
+		"deleted": func(e *env, id uuid.UUID) {
+			if err := e.service.Delete(e.ctx, e.owner, id); err != nil {
+				e.t.Fatal(err)
+			}
+		},
+		"taken by another worker": func(e *env, id uuid.UUID) {
+			e.exec("UPDATE transcode_jobs SET attempts = attempts + 1, updated_at = now() WHERE video_id = $1", id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.processor.SetHeartbeat(50 * time.Millisecond)
+			id := e.uploaded(long...)
+			ctx, cancel := context.WithTimeout(e.ctx, time.Minute)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- e.processor.HandleUploaded(ctx, event(id)) }()
+			for e.count("SELECT count(*) FROM transcode_jobs WHERE status = 'running' AND video_id = $1", id) == 0 {
+				time.Sleep(10 * time.Millisecond)
+			}
+			lose(e, id)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			for _, key := range e.keys(id) {
+				if key != "source" {
+					t.Errorf("the conversion went on and stored %s", key)
+				}
+			}
+		})
+	}
 }
 
 func TestProcessVideo(t *testing.T) {
@@ -193,6 +373,7 @@ func TestProcessGivesUpAfterThreeAttempts(t *testing.T) {
 		if got := e.get(id).Status; got != video.StatusProcessing {
 			t.Fatalf("attempt %d: status = %s", attempt, got)
 		}
+		e.abandon(id) // the event comes again after a pause
 	}
 	e.process(id)
 	if v := e.get(id); v.Status != video.StatusFailed || *v.Reason != video.ReasonFailed {

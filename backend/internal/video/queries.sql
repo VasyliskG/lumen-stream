@@ -85,6 +85,44 @@ SELECT sqlc.arg(video_id), t.id FROM tags t WHERE t.name = ANY (sqlc.arg(names):
 -- name: ListUnprocessed :many
 SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id;
 
+-- name: LockQueue :exec
+-- Two workers choose the next video one after another, otherwise both could take
+-- the videos of one author.
+SELECT pg_advisory_xact_lock(hashtext('video.queue'));
+
+-- name: NextForProcessing :one
+-- The next video belongs to the author who waits longest and has no conversion now.
+-- The wait of an author starts when their oldest video joins the queue or when their
+-- previous conversion ends, whichever is later, so authors take turns. A running job
+-- without a recent sign of life belongs to a worker that has stopped or failed.
+WITH jobs AS (
+    SELECT j.video_id, v.channel_id, j.updated_at,
+           j.status = 'running' AND j.updated_at > now() - sqlc.arg(lease)::interval AS is_active
+    FROM videos v
+    JOIN transcode_jobs j ON j.video_id = v.id
+    WHERE v.status IN ('uploaded', 'processing') AND j.status IN ('queued', 'running')
+), authors AS (
+    SELECT channel_id, min(updated_at) AS waits_since
+    FROM jobs
+    GROUP BY channel_id
+    HAVING NOT bool_or(is_active)
+)
+SELECT jobs.video_id
+FROM authors
+JOIN jobs USING (channel_id)
+ORDER BY GREATEST(authors.waits_since, (
+             SELECT max(j.updated_at)
+             FROM videos v
+             JOIN transcode_jobs j ON j.video_id = v.id
+             WHERE v.channel_id = authors.channel_id AND j.status IN ('done', 'failed'))),
+         jobs.updated_at, jobs.video_id
+LIMIT 1;
+
+-- name: KeepJob :execrows
+-- Shows that the attempt goes on. No row means that it has lost the video.
+UPDATE transcode_jobs SET updated_at = now()
+WHERE video_id = $1 AND attempts = $2 AND status = 'running';
+
 -- name: LockForProcessing :one
 SELECT v.status, v.content_version, j.attempts, j.status AS job_status
 FROM videos v

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -112,5 +113,32 @@ func TestCatalog(t *testing.T) {
 
 	for _, query := range []string{"sort=best", "categoryId=x", "limit=0", "cursor=x", "q=%00", "tag=%ff"} {
 		guest.want(http.StatusBadRequest, "GET", "/videos?"+query, nil, nil)
+	}
+}
+
+func TestListLimits(t *testing.T) {
+	app := newTestApp(t)
+	_, channel := app.author(t)
+	for name, tc := range map[string]struct {
+		rule  ratelimit.Rule
+		paths []string
+		free  string // works after the limit
+	}{
+		"catalog": {catalogLimit, []string{"/videos", "/feed", "/channels/" + channel.ID.String() + "/videos"}, "/videos?q=x"},
+		"search":  {searchLimit, []string{"/videos?q=x"}, "/videos"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := app.client(t)
+			for i := range tc.rule.Max {
+				c.want(http.StatusOK, "GET", tc.paths[int(i)%len(tc.paths)], nil, nil)
+			}
+			for _, path := range tc.paths {
+				if resp := c.want(http.StatusTooManyRequests, "GET", path, nil, nil); resp.Header.Get("Retry-After") == "" {
+					t.Error("Retry-After is missing")
+				}
+			}
+			c.want(http.StatusOK, "GET", tc.free, nil, nil)
+			app.client(t).want(http.StatusOK, "GET", tc.paths[0], nil, nil)
+		})
 	}
 }

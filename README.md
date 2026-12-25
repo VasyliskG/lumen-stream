@@ -284,6 +284,8 @@ make down              # stop (data volumes are kept)
 | Redis | localhost:6379 | append-only persistence |
 | S3 (SeaweedFS) | http://localhost:8333 | buckets `media` and `moderation`, keys from `.env` |
 
+Docker from snap stops the containers with `operation not permitted`. Install [Docker from docker.com](https://docs.docker.com/engine/install/) or, only for development, set `NO_NEW_PRIVILEGES=false` in `.env`.
+
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
 
 ### Security
@@ -300,7 +302,7 @@ A new route of an API needs a row in `access_test.go` of its service, otherwise 
 
 Files live only in the object storage. The browser uploads a video straight to the bucket with a signed URL that fixes the file type and the exact size (up to 500 MB). The web server passes `/media/` on to the storage, so the bucket works on the same address as the site and stays closed without a signature.
 
-After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The original file is then deleted. If the file cannot be processed, the author gets the reason.
+After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The original file is then deleted. If the file cannot be processed, the author gets the reason. Authors take turns, so many videos of one author do not hold up the others. Several workers can run at the same time, and each author has at most one conversion.
 
 Then the worker sends the title, description, tags and frames to the moderation service. The video becomes public, is rejected with a reason, or waits for a moderator. New texts are checked again, and the frames are sent only until they are approved once. While the service does not answer, the video stays hidden and the check is repeated every minute.
 

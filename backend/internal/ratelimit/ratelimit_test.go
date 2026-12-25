@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
@@ -41,6 +42,37 @@ func TestLimiter(t *testing.T) {
 		t.Fatal(err)
 	}
 	if wait := hit(key); wait != 0 {
+		t.Errorf("after reset: wait = %v, want 0", wait)
+	}
+}
+
+func TestWithoutRedisOnlyStrictRulesWork(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}) // nothing listens there
+	t.Cleanup(func() { _ = rdb.Close() })
+	limiter := ratelimit.New(rdb)
+	strict := ratelimit.Rule{Name: "strict", Max: 2, Window: time.Minute, Strict: true}
+	soft := ratelimit.Rule{Name: "soft", Max: 2, Window: time.Minute}
+
+	hit := func(rule ratelimit.Rule) time.Duration {
+		t.Helper()
+		wait, err := limiter.Hit(t.Context(), rule, "key")
+		if err == nil {
+			t.Fatal("the failure of Redis is hidden")
+		}
+		return wait
+	}
+	for i := range 3 {
+		if wait := hit(soft); wait != 0 {
+			t.Errorf("soft hit %d: wait = %v, want 0", i+1, wait)
+		}
+		if wait := hit(strict); (wait > 0) != (i == 2) {
+			t.Errorf("strict hit %d: wait = %v", i+1, wait)
+		}
+	}
+	if err := limiter.Reset(t.Context(), strict, "key"); err == nil {
+		t.Error("the failure of Redis is hidden")
+	}
+	if wait := hit(strict); wait != 0 {
 		t.Errorf("after reset: wait = %v, want 0", wait)
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
@@ -262,6 +263,52 @@ func TestLoginFailures(t *testing.T) {
 	}
 	// The owner signs in from another address.
 	app.client(t).want(http.StatusOK, "POST", "/auth/login", object{"email": email, "password": testPassword}, nil)
+}
+
+func TestSignInIsLimitedWithoutRedis(t *testing.T) {
+	app := newTestApp(t)
+	email := newEmail()
+	app.client(t).register(email)
+
+	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"}) // nothing listens there
+	t.Cleanup(func() { _ = rdb.Close() })
+	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
+		Logger: app.logger, Identity: app.identity, Catalog: catalog.NewService(app.pool, app.files),
+		Limiter: ratelimit.New(rdb), TrustedProxies: 1,
+	})))
+	t.Cleanup(srv.Close)
+	client := func() *client {
+		c := app.client(t)
+		c.url = srv.URL + "/api/v1"
+		return c
+	}
+
+	c := client()
+	login := func(status int, password string) {
+		t.Helper()
+		c.want(status, "POST", "/auth/login", object{"email": email, "password": password}, nil)
+	}
+	login(http.StatusUnauthorized, "wrong")
+	login(http.StatusOK, testPassword) // forgets the failure
+	for range loginEmailLimit.Max {
+		login(http.StatusUnauthorized, "wrong")
+	}
+	login(http.StatusTooManyRequests, testPassword)
+
+	c = client()
+	for range registerLimit.Max {
+		c.register(newEmail())
+	}
+	resp := c.want(http.StatusTooManyRequests, "POST", "/auth/register",
+		object{"email": newEmail(), "password": testPassword, "displayName": "Тест"}, nil)
+	if resp.Header.Get("Retry-After") == "" {
+		t.Error("Retry-After is missing")
+	}
+
+	// The other limits let everyone through.
+	for range searchLimit.Max + 1 {
+		c.want(http.StatusOK, "GET", "/videos?q=x", nil, nil)
+	}
 }
 
 func TestCrossOriginRequestIsRejected(t *testing.T) {

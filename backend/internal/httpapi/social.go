@@ -3,12 +3,18 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
+
+// Likes and their removal share one limit per user. Clicking without a pause through
+// the pages of videos makes about 90 a minute.
+var likeLimit = ratelimit.Rule{Name: "like", Max: 120, Window: time.Minute}
 
 func (s *server) likeVideo(w http.ResponseWriter, r *http.Request) {
 	s.changeLike(w, r, s.Social.Like)
@@ -20,7 +26,7 @@ func (s *server) unlikeVideo(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) changeLike(w http.ResponseWriter, r *http.Request, change func(context.Context, video.Viewer, uuid.UUID) error) {
 	id, ok := pathID(w, r, "videoId")
-	if !ok {
+	if !ok || !s.allow(w, r, likeLimit, currentUser(r.Context()).ID.String()) {
 		return
 	}
 	if err := change(r.Context(), currentViewer(r), id); err != nil {

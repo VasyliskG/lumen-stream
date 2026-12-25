@@ -11,33 +11,47 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// redisTimeout bounds the wait for Redis. The limits stand in front of ordinary
+// pages, which must stay fast when Redis does not answer.
+const redisTimeout = 300 * time.Millisecond
+
 // Rule allows Max hits per Window for every key.
 type Rule struct {
 	Name   string
 	Max    int64
 	Window time.Duration
+	// Strict keeps the limit without Redis: the process counts the hits itself.
+	Strict bool
 }
 
 // Limiter stores the counters in Redis, so all processes share them.
 type Limiter struct {
-	rdb *redis.Client
+	rdb   *redis.Client
+	local *memory
 }
 
 // New returns a limiter that uses the given client.
 func New(rdb *redis.Client) *Limiter {
-	return &Limiter{rdb: rdb}
+	return &Limiter{rdb: rdb, local: newMemory()}
 }
 
 // Hit counts one request. When the limit is exceeded, it returns the time
-// left until the window ends; otherwise it returns zero.
+// left until the window ends; otherwise it returns zero. The time is valid also
+// next to an error: without Redis only strict rules can be exceeded.
 func (l *Limiter) Hit(ctx context.Context, rule Rule, key string) (time.Duration, error) {
 	k := redisKey(rule, key)
+	redisCtx, cancel := context.WithTimeout(ctx, redisTimeout)
+	defer cancel()
 	pipe := l.rdb.TxPipeline()
-	count := pipe.Incr(ctx, k)
-	pipe.ExpireNX(ctx, k, rule.Window)
-	ttl := pipe.PTTL(ctx, k)
-	if _, err := pipe.Exec(ctx); err != nil {
-		return 0, fmt.Errorf("rate limit %s: %w", rule.Name, err)
+	count := pipe.Incr(redisCtx, k)
+	pipe.ExpireNX(redisCtx, k, rule.Window)
+	ttl := pipe.PTTL(redisCtx, k)
+	if _, err := pipe.Exec(redisCtx); err != nil {
+		var wait time.Duration
+		if rule.Strict {
+			wait = l.local.hit(k, rule, time.Now())
+		}
+		return wait, fmt.Errorf("rate limit %s: %w", rule.Name, err)
 	}
 	if count.Val() <= rule.Max {
 		return 0, nil
@@ -47,7 +61,11 @@ func (l *Limiter) Hit(ctx context.Context, rule Rule, key string) (time.Duration
 
 // Reset forgets the hits of a key.
 func (l *Limiter) Reset(ctx context.Context, rule Rule, key string) error {
-	if err := l.rdb.Del(ctx, redisKey(rule, key)).Err(); err != nil {
+	k := redisKey(rule, key)
+	l.local.forget(k)
+	redisCtx, cancel := context.WithTimeout(ctx, redisTimeout)
+	defer cancel()
+	if err := l.rdb.Del(redisCtx, k).Err(); err != nil {
 		return fmt.Errorf("reset rate limit %s: %w", rule.Name, err)
 	}
 	return nil

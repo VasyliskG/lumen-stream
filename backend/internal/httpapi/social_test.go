@@ -132,3 +132,22 @@ func TestSubscriptions(t *testing.T) {
 	viewer.want(http.StatusNoContent, "DELETE", subA, nil, nil)
 	checkChannel(viewer, 0, false)
 }
+
+func TestLikeLimit(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	path := "/videos/" + app.publish(t, owner, published{title: "Відео", category: app.categoryID(t)}).String() + "/like"
+	for i := range likeLimit.Max {
+		owner.want(http.StatusNoContent, []string{"PUT", "DELETE"}[i%2], path, nil, nil)
+	}
+	for _, method := range []string{"PUT", "DELETE"} {
+		if resp := owner.want(http.StatusTooManyRequests, method, path, nil, nil); resp.Header.Get("Retry-After") == "" {
+			t.Error("Retry-After is missing")
+		}
+	}
+	// The limit belongs to the user and not to the video or the address.
+	other := app.client(t)
+	other.ip = owner.ip
+	other.register(newEmail())
+	other.want(http.StatusNoContent, "PUT", path, nil, nil)
+}

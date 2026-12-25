@@ -91,6 +91,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("parse REDIS_URL: %w", err)
 	}
+	// Without it a request to a hung Redis ignores the short timeout of the limits.
+	redisOptions.ContextTimeoutEnabled = true
 	rdb := redis.NewClient(redisOptions)
 	defer func() { _ = rdb.Close() }()
 

@@ -17,7 +17,7 @@ func newFeedItemBody(item recommendation.FeedItem) feedItemBody {
 
 func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {
 	after, limit, ok := readPage(w, r)
-	if !ok {
+	if !ok || !s.allow(w, r, catalogLimit, s.clientIP(r)) {
 		return
 	}
 	items, next, err := s.Recommender.Feed(r.Context(), currentViewer(r).ID, after, limit)
