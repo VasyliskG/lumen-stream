@@ -133,6 +133,9 @@ var access = map[string][]string{
 	"DELETE /api/v1/studio/videos/{videoId}":               authors,
 	"POST /api/v1/studio/videos/{videoId}/upload":          authors,
 	"POST /api/v1/studio/videos/{videoId}/upload/complete": authors,
+	// Without a channel or for a foreign video the answer is 404, not 403.
+	"GET /api/v1/studio/stats":                  users,
+	"GET /api/v1/studio/videos/{videoId}/stats": users,
 
 	"GET /api/v1/moderation/queue":                    moderators,
 	"POST /api/v1/moderation/queue/{itemId}/decision": moderators,
@@ -261,6 +264,7 @@ var foreign = map[string]struct {
 	"DELETE /api/v1/studio/videos/{videoId}":               {nil, 404},
 	"POST /api/v1/studio/videos/{videoId}/upload":          {object{"contentType": "video/mp4", "sizeBytes": 10}, 404},
 	"POST /api/v1/studio/videos/{videoId}/upload/complete": {nil, 404},
+	"GET /api/v1/studio/videos/{videoId}/stats":            {nil, 404},
 }
 
 func TestForeignContent(t *testing.T) {
@@ -311,6 +315,9 @@ func TestForeignContent(t *testing.T) {
 				"videoId": videoID, "commentId": commentID.String(), "playlistId": playlistID.String(),
 				"channelId": channel.ID.String(), "contentType": kind, "contentId": id, "playlist": "master.m3u8",
 			})
+			if strings.HasSuffix(route, "/stats") {
+				path += "?timezone=UTC" // required, without it the answer is 400
+			}
 			var body any
 			if row.body != nil {
 				body = row.body
