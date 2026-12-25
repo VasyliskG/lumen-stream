@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Comment, type CommentInput } from '../api/client.ts';
 import { commentsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
@@ -8,6 +8,7 @@ import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { useSignInRedirect } from './signIn.ts';
+import { useComments } from './useComments.ts';
 
 const maxCommentLength = 2000;
 
@@ -15,20 +16,10 @@ export function Comments({ videoId }: { videoId: string }) {
   const t = useMessages();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const queryClient = useQueryClient();
-  const list = useInfiniteQuery(commentsQuery(videoId));
+  const { list, comments, newCount, showNew, isShowing } = useComments(videoId, user?.id);
+  const listElement = useRef<HTMLUListElement>(null);
   const [formKey, setFormKey] = useState(0);
   const key = commentsQuery(videoId).queryKey;
-
-  const comments: Comment[] = [];
-  const seen = new Set<string>();
-  for (const page of list.data?.pages ?? []) {
-    for (const item of page.items) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id);
-        comments.push(item);
-      }
-    }
-  }
 
   async function add(body: CommentInput): Promise<FormFailure<CommentInput> | undefined> {
     try {
@@ -85,7 +76,25 @@ export function Comments({ videoId }: { videoId: string }) {
       </div>
       {list.data && comments.length === 0 && <p className="comment-empty">{t.social.noComments}</p>}
 
-      <ul className="comment-list">
+      {user && (
+        // Always takes its place, so the list does not move when the button appears.
+        <div className="comment-news" role="status">
+          {newCount > 0 && (
+            <button
+              type="button"
+              className="toggle"
+              disabled={isShowing}
+              onClick={() => {
+                // The button disappears, so the focus goes to what it has shown.
+                void showNew().then(() => listElement.current?.focus());
+              }}
+            >
+              {t.social.showNew(newCount)}
+            </button>
+          )}
+        </div>
+      )}
+      <ul ref={listElement} className="comment-list" tabIndex={-1}>
         {comments.map((comment) => (
           <CommentItem
             key={comment.id}

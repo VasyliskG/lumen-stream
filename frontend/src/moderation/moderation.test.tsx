@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { QueueItem } from '../api/client.ts';
 import { messages as uk } from '../i18n/uk/index.ts';
-import { guest, mockServer, openPage, user } from '../test/app.tsx';
+import { guest, menuItem, mockServer, openPage, user } from '../test/app.tsx';
 import { describeFindings } from './findings.ts';
 
 const moderator = { ...user, roles: ['viewer', 'moderator'] };
@@ -103,7 +103,7 @@ it('opens for an administrator from the header', async () => {
     'GET /moderation/queue': { status: 200, body: { items: [], nextCursor: null } },
   });
   const { actions } = openPage('/history');
-  await actions.click(await screen.findByRole('link', { name: 'Модерація' }));
+  await actions.click(await menuItem('link', 'Модерація'));
   expect(await screen.findByText('Черга порожня: усе перевірено.')).toBeVisible();
 });
 

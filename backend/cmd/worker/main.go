@@ -1,6 +1,6 @@
 // Command worker runs the background jobs of the platform: it delivers events
 // from the database to Redis Streams, converts videos, sends them and the
-// comments to moderation and removes the files of deleted videos.
+// comments to moderation, notifies users and removes the files of deleted videos.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
@@ -74,11 +75,16 @@ func run() error {
 		return &stream.Consumer{Redis: rdb, Logger: logger, Stream: topic.Stream(), Group: group, Name: name, Handler: handler}
 	}
 
+	notifier := notification.NewNotifier(pool, notification.NewSignals(rdb), logger)
+
 	// One conversion at a time already uses all processor cores.
 	jobs := []func(context.Context){
 		outbox.NewRelay(pool, rdb, logger).Run,
 		consumer(outbox.VideoUploaded, "transcoding", processor.HandleUploaded).Run,
 		consumer(outbox.VideoDeleted, "file-cleanup", processor.HandleDeleted).Run,
+		consumer(outbox.VideoStatusChanged, "notifications", notifier.HandleVideoStatus).Run,
+		consumer(outbox.CommentChecked, "notifications", notifier.HandleComment).Run,
+		notifier.RunCleaner,
 	}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.

@@ -1,0 +1,169 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { Notification, StudioVideo } from '../api/client.ts';
+import { menuItem, mockServer, openPage, user } from '../test/app.tsx';
+import { FakeEventSource, mockStreams, onStream, removeStreams } from '../test/live.ts';
+
+const stream = '/notifications/stream';
+const me = { 'GET /me': { status: 200, body: user } };
+const nothing: Notification['payload'] = {
+  videoId: null,
+  videoTitle: null,
+  channelTitle: null,
+  commentAuthor: null,
+  commentBody: null,
+  reason: null,
+};
+const news = (
+  id: string,
+  kind: Notification['kind'],
+  payload: Partial<Notification['payload']>,
+  readAt: string | null = null,
+): Notification => ({
+  id,
+  kind,
+  payload: { ...nothing, ...payload },
+  readAt,
+  createdAt: `2026-12-24T10:00:00.00000${id}Z`,
+});
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn());
+  mockStreams();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  removeStreams();
+});
+
+/** A server with a list that is marked as read like the real one. */
+function server(list: Notification[], extra: Parameters<typeof mockServer>[0] = {}) {
+  const calls = mockServer({
+    ...me,
+    'GET /notifications/unread-count': () => ({
+      status: 200,
+      body: { count: list.filter((n) => !n.readAt).length },
+    }),
+    'GET /notifications': () => ({ status: 200, body: { items: [...list], nextCursor: null } }),
+    'POST /notifications/read': (body) => {
+      const { until } = body as { until: string };
+      list.forEach((n, i) => {
+        if (n.createdAt <= until) list[i] = { ...n, readAt: '2026-12-24T11:00:00Z' };
+      });
+      return { status: 204 };
+    },
+    ...extra,
+  });
+  return () => calls.filter((call) => call.key === 'POST /notifications/read').map((c) => c.body);
+}
+
+it('shows what happened and marks it as read', async () => {
+  const list = [
+    news('6', 'video_rejected', { videoId: 'v1', videoTitle: 'Похід', reason: 'Чужа музика' }),
+    news('5', 'video_failed', { videoId: 'v2', videoTitle: 'Довге', reason: 'too_long' }),
+    news('4', 'new_video', { videoId: 'v3', videoTitle: 'Море', channelTitle: 'Подорожі' }),
+    news('3', 'new_comment', {
+      videoId: 'v1',
+      videoTitle: 'Похід',
+      commentAuthor: 'Тарас',
+      commentBody: 'Гарно!',
+    }),
+    news('2', 'new_video', {}, '2026-12-24T10:30:00Z'),
+  ];
+  const marked = server(list);
+  openPage('/notifications');
+
+  const rejected = await screen.findByRole('link', { name: 'Ваше відео «Похід» відхилено' });
+  expect(rejected).toHaveAttribute('href', '/studio/videos/v1');
+  expect(screen.getByText('Чужа музика')).toBeVisible();
+  expect(screen.getByText(/Відео довше за 15 хвилин/)).toBeVisible();
+  expect(
+    screen.getByRole('link', { name: 'Нове відео «Море» на каналі «Подорожі»' }),
+  ).toHaveAttribute('href', '/videos/v3');
+  expect(screen.getByRole('link', { name: 'Тарас коментує ваше відео «Похід»' })).toBeVisible();
+  expect(screen.getByText('Гарно!')).toBeVisible();
+
+  // A deleted video has no title and no link.
+  const gone = screen.getByText('Відео недоступне').closest('li');
+  expect(within(gone as HTMLElement).queryByRole('link')).toBeNull();
+
+  await waitFor(() => expect(marked()).toEqual([{ until: list[0]?.createdAt }]));
+  expect(await screen.findByRole('link', { name: 'Сповіщення' })).toBeVisible();
+  // The user still sees what was new.
+  expect(screen.getAllByText('Нове:')).toHaveLength(4);
+});
+
+it('changes the number in the header and adds news to the open list', async () => {
+  const list: Notification[] = [];
+  const marked = server(list);
+  openPage('/notifications');
+  expect(await screen.findByText(/Тут з’являться новини/)).toBeVisible();
+  await onStream(stream, (source) => source.open());
+
+  list.unshift(news('1', 'video_published', { videoId: 'v1', videoTitle: 'Похід' }));
+  await onStream(stream, (source) => source.say('notification'));
+  expect(
+    await screen.findByRole('link', { name: 'Ваше відео «Похід» опубліковано' }),
+  ).toBeVisible();
+  await waitFor(() => expect(marked()).toHaveLength(1));
+});
+
+it('announces only the growth of the number', async () => {
+  const list = [news('1', 'new_video', {})];
+  server(list, {
+    'GET /history': { status: 200, body: { items: [], nextCursor: null } },
+  });
+  openPage('/history');
+  expect(await screen.findByRole('link', { name: 'Сповіщення, непрочитаних: 1' })).toBeVisible();
+  const statuses = () => screen.getAllByRole('status').map((element) => element.textContent);
+  expect(statuses()).not.toContain('Сповіщення, непрочитаних: 1');
+
+  list.unshift(news('2', 'new_video', {}));
+  await onStream(stream, (source) => source.open());
+  await waitFor(() => expect(statuses()).toContain('Сповіщення, непрочитаних: 2'));
+});
+
+it('changes the status of a video without a reload', async () => {
+  const video: StudioVideo = {
+    id: 'v1',
+    title: 'Похід',
+    description: '',
+    categoryId: 7,
+    tags: [],
+    status: 'moderation',
+    reason: null,
+    thumbnailUrl: null,
+    durationMs: 1000,
+    viewCount: 0,
+    likeCount: 0,
+    createdAt: '2026-12-24T09:00:00Z',
+    publishedAt: null,
+  };
+  server([], {
+    'GET /me': { status: 200, body: { ...user, channelId: 'c1' } },
+    'GET /studio/videos': () => ({
+      status: 200,
+      body: { items: [{ ...video }], nextCursor: null },
+    }),
+  });
+  openPage('/studio');
+  await screen.findByText('На перевірці', { selector: '.status' });
+  await onStream(stream, (source) => source.open());
+  video.status = 'published';
+  await onStream(stream, (source) => source.say('video_status'));
+  expect(await screen.findByText('Опубліковано', { selector: '.status' })).toBeVisible();
+});
+
+it('closes the stream after the sign-out', async () => {
+  server([], {
+    'GET /history': { status: 200, body: { items: [], nextCursor: null } },
+    'GET /videos': { status: 200, body: { items: [], nextCursor: null } },
+    'GET /categories': { status: 200, body: [] },
+    'POST /auth/logout': { status: 204 },
+  });
+  const { actions } = openPage('/history');
+  await onStream(stream, (source) => source.open());
+  await actions.click(await menuItem('button', 'Вийти'));
+  expect(await screen.findByRole('link', { name: 'Увійти' })).toBeVisible();
+  expect(FakeEventSource.opened(stream)).toHaveLength(0);
+});

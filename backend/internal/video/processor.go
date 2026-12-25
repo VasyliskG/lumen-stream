@@ -161,7 +161,7 @@ func failureReason(err error) string {
 // begin starts a new attempt and returns its number.
 func (p *Processor) begin(ctx context.Context, id uuid.UUID) (int16, error) {
 	var attempt int16
-	err := p.locked(ctx, id, func(_ pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
+	err := p.locked(ctx, id, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
 		status := Status(row.Status)
 		if status != StatusUploaded && status != StatusProcessing {
 			return errStale
@@ -170,7 +170,10 @@ func (p *Processor) begin(ctx context.Context, id uuid.UUID) (int16, error) {
 		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusProcessing)}); err != nil {
 			return err
 		}
-		return q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobRunning, Attempts: attempt})
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobRunning, Attempts: attempt}); err != nil {
+			return err
+		}
+		return addStatus(ctx, tx, id, row.ContentVersion, StatusProcessing)
 	})
 	return attempt, err
 }
@@ -224,16 +227,24 @@ func (p *Processor) finish(ctx context.Context, id uuid.UUID, attempt int16, r p
 		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobDone, Attempts: attempt}); err != nil {
 			return fmt.Errorf("finish job: %w", err)
 		}
+		if err := addStatus(ctx, tx, id, row.ContentVersion, StatusModeration); err != nil {
+			return err
+		}
 		return outbox.Add(ctx, tx, outbox.VideoProcessed, outbox.VideoEvent{VideoID: id, ContentVersion: row.ContentVersion})
 	})
 }
 
 func (p *Processor) fail(ctx context.Context, id uuid.UUID, attempt int16, reason string) error {
-	err := p.current(ctx, id, attempt, func(_ pgx.Tx, q *videodb.Queries, _ videodb.LockForProcessingRow) error {
+	err := p.current(ctx, id, attempt, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
 		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusFailed)}); err != nil {
 			return err
 		}
-		return q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobFailed, Attempts: attempt, LastError: &reason})
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobFailed, Attempts: attempt, LastError: &reason}); err != nil {
+			return err
+		}
+		return outbox.AddVideoStatus(ctx, tx, outbox.VideoStatusEvent{
+			VideoID: id, ContentVersion: row.ContentVersion, Status: string(StatusFailed), FailureCode: reason,
+		})
 	})
 	if errors.Is(err, errStale) {
 		return nil
@@ -245,16 +256,24 @@ func (p *Processor) fail(ctx context.Context, id uuid.UUID, attempt int16, reaso
 }
 
 func (p *Processor) release(ctx context.Context, id uuid.UUID, attempt int16) error {
-	err := p.current(ctx, id, attempt, func(_ pgx.Tx, q *videodb.Queries, _ videodb.LockForProcessingRow) error {
+	err := p.current(ctx, id, attempt, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
 		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusUploaded)}); err != nil {
 			return err
 		}
-		return q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobQueued, Attempts: attempt - 1})
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobQueued, Attempts: attempt - 1}); err != nil {
+			return err
+		}
+		return addStatus(ctx, tx, id, row.ContentVersion, StatusUploaded)
 	})
 	if err != nil {
 		return fmt.Errorf("release the job: %w", err)
 	}
 	return nil
+}
+
+// addStatus tells the author about a new stage.
+func addStatus(ctx context.Context, tx pgx.Tx, id uuid.UUID, version int32, status Status) error {
+	return outbox.AddVideoStatus(ctx, tx, outbox.VideoStatusEvent{VideoID: id, ContentVersion: version, Status: string(status)})
 }
 
 // CleanTemp removes directories left by a worker that was killed. Younger ones

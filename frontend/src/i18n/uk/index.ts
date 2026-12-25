@@ -4,6 +4,7 @@ import { common } from './common.tsx';
 import { format } from './format.ts';
 import { history } from './history.ts';
 import { moderation } from './moderation.tsx';
+import { notifications } from './notifications.ts';
 import { playlists } from './playlists.ts';
 import { social } from './social.ts';
 import { studio } from './studio.ts';
@@ -20,4 +21,5 @@ export const messages = {
   history,
   studio,
   moderation,
+  notifications,
 };

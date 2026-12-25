@@ -230,7 +230,8 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 		return fmt.Errorf("get check: %w", err)
 	}
 	if err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		return lockWaiting(ctx, s.q.WithTx(tx), id, check)
+		_, err := lockWaiting(ctx, s.q.WithTx(tx), id, check)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -281,35 +282,46 @@ func (d *Decision) clean() error {
 	return fields.Err()
 }
 
+// lockedContent is a video or a comment, the other one is nil.
+type lockedContent struct {
+	video   *moderationdb.LockVideoRow
+	comment *moderationdb.LockCommentRow
+}
+
 // lockWaiting locks the content and returns ErrNotInQueue unless this check
 // still waits for a moderator. The worker and the authors lock the content
 // before they change its checks, so the lock protects the check too.
-func lockWaiting(ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow) error {
+func lockWaiting(
+	ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow,
+) (lockedContent, error) {
+	var content lockedContent
 	var isWaiting bool
 	var err error
 	if check.VideoID != nil {
 		var v moderationdb.LockVideoRow
 		v, err = q.LockVideo(ctx, *check.VideoID)
 		isWaiting = video.Status(v.Status) == video.StatusReview && v.ContentVersion == check.ContentVersion
+		content.video = &v
 	} else {
 		var c moderationdb.LockCommentRow
 		c, err = q.LockComment(ctx, *check.CommentID)
 		isWaiting = comment.Status(c.Status) == comment.StatusReview && c.ContentVersion == check.ContentVersion
+		content.comment = &c
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrCheckNotFound
+		return content, ErrCheckNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("lock content: %w", err)
+		return content, fmt.Errorf("lock content: %w", err)
 	}
 	locked, err := q.GetCheck(ctx, id)
 	if err != nil {
-		return fmt.Errorf("get locked check: %w", err)
+		return content, fmt.Errorf("get locked check: %w", err)
 	}
 	if !isWaiting || locked.Status != checkReview {
-		return ErrNotInQueue
+		return content, ErrNotInQueue
 	}
-	return nil
+	return content, nil
 }
 
 func (s *Queue) apply(
@@ -317,7 +329,8 @@ func (s *Queue) apply(
 ) error {
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if err := lockWaiting(ctx, q, id, check); err != nil {
+		content, err := lockWaiting(ctx, q, id, check)
+		if err != nil {
 			return err
 		}
 		if err := q.DecideCheck(ctx, moderationdb.DecideCheckParams{
@@ -325,32 +338,28 @@ func (s *Queue) apply(
 		}); err != nil {
 			return fmt.Errorf("save the decision: %w", err)
 		}
-		if err := setContentStatus(ctx, q, check, decision.Outcome); err != nil {
+		if err := setContentStatus(ctx, tx, q, check, content, decision.Outcome); err != nil {
 			return err
 		}
 		return addAudit(ctx, q, id, check, decision, appliedBy)
 	})
 }
 
-func setContentStatus(ctx context.Context, q *moderationdb.Queries, check moderationdb.GetCheckRow, outcome Verdict) error {
-	var err error
-	if check.VideoID != nil {
+func setContentStatus(
+	ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, check moderationdb.GetCheckRow, content lockedContent, outcome Verdict,
+) error {
+	if content.video != nil {
 		status := video.StatusRejected
 		if outcome == VerdictAllow {
 			status = video.StatusPublished
 		}
-		err = q.SetVideoStatus(ctx, moderationdb.SetVideoStatusParams{ID: *check.VideoID, Status: string(status)})
-	} else {
-		status := comment.StatusRejected
-		if outcome == VerdictAllow {
-			status = comment.StatusPublished
-		}
-		err = q.SetCommentStatus(ctx, moderationdb.SetCommentStatusParams{ID: *check.CommentID, Status: string(status)})
+		return setVideoStatus(ctx, tx, q, *check.VideoID, *content.video, status)
 	}
-	if err != nil {
-		return fmt.Errorf("save the content status: %w", err)
+	status := comment.StatusRejected
+	if outcome == VerdictAllow {
+		status = comment.StatusPublished
 	}
-	return nil
+	return setCommentStatus(ctx, tx, q, *check.CommentID, *content.comment, status)
 }
 
 // addAudit names the moderator who made the decision. Another one may have

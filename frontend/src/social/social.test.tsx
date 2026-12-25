@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Channel, Comment, Video } from '../api/client.ts';
-import { mockServer, openPage, user } from '../test/app.tsx';
+import { menuItem, mockServer, openPage, user } from '../test/app.tsx';
+import { FakeEventSource, mockStreams, onStream, removeStreams } from '../test/live.ts';
 
 /** Stands for hls.js: jsdom cannot play videos. */
 const { FakeHls } = vi.hoisted(() => {
@@ -183,7 +184,7 @@ it('subscribes on the channel page, reverts on error, and lists subscriptions fr
   expect(screen.getByText('3 підписники')).toBeInTheDocument();
 
   // Navigate to Subscriptions via the header link and load the second page.
-  await actions.click(screen.getByRole('link', { name: 'Підписки' }));
+  await actions.click(await menuItem('link', 'Підписки'));
   expect(await screen.findByRole('heading', { name: 'Підписки' })).toBeInTheDocument();
   expect(await screen.findByRole('link', { name: 'Карпати щодня' })).toHaveAttribute(
     'href',
@@ -286,4 +287,46 @@ it('lists, adds, edits and deletes comments safely without rendering HTML', asyn
   await waitFor(() =>
     expect(within(section).queryByText('Оновлена думка')).not.toBeInTheDocument(),
   );
+});
+
+it('offers new comments with a button and updates the label of an own one', async () => {
+  mockStreams();
+  const own = { author: { id: user.id, displayName: user.displayName } };
+  const list = [
+    makeComment({ id: 'own', body: 'Моє', status: 'moderation', ...own }),
+    makeComment({ id: 'old', body: 'Старе', createdAt: '2026-12-24T09:00:00Z' }),
+  ];
+  mockServer({
+    'GET /me': { status: 200, body: user },
+    [`GET ${videoPath}`]: { status: 200, body: video },
+    [`GET ${videoPath}/comments`]: () => ({
+      status: 200,
+      body: { items: [...list], nextCursor: null },
+    }),
+    'GET /channels/c1': { status: 200, body: channel },
+  });
+  const { actions } = openPage(videoPath);
+  const stream = `${videoPath}/comments/stream`;
+  await screen.findByText('Старе');
+  await actions.type(screen.getByLabelText('Ваш коментар'), 'Чернетка');
+  await onStream(stream, (source) => source.open());
+
+  list[0] = makeComment({ id: 'own', body: 'Моє', ...own });
+  list.unshift(makeComment({ id: 'new', body: 'Нове', createdAt: '2026-12-24T11:00:00Z' }));
+  await onStream(stream, (source) => source.say('comment'));
+  const button = await screen.findByRole('button', { name: 'Показати 1 новий коментар' });
+  expect(screen.queryByText('Нове')).toBeNull();
+  expect(screen.queryByText('На перевірці')).toBeNull();
+
+  await actions.click(button);
+  expect(await screen.findByText('Нове')).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Показати/ })).toBeNull());
+  expect(screen.getByLabelText('Ваш коментар')).toHaveValue('Чернетка');
+
+  // A hidden tab gives the connection back.
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => expect(FakeEventSource.opened(stream)).toHaveLength(0));
+  visibility.mockRestore();
+  removeStreams();
 });

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { guest, mockServer, openPage, user } from '../test/app.tsx';
+import { guest, menuItem, mockServer, openPage, user } from '../test/app.tsx';
 import { nextPath } from './guards.ts';
 
 const password = 'long enough password';
@@ -149,7 +149,7 @@ describe('session', () => {
       },
     });
     const { actions } = openPage('/');
-    await actions.click(await screen.findByRole('button', { name: 'Вийти' }));
+    await actions.click(await menuItem('button', 'Вийти'));
 
     expect(await screen.findByRole('link', { name: 'Увійти' })).toBeInTheDocument();
     expect(screen.queryByText('Олена')).not.toBeInTheDocument();

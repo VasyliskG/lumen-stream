@@ -2,7 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Video } from '../api/client.ts';
 import { count } from '../i18n/uk/format.ts';
-import { mockServer, openPage, user } from '../test/app.tsx';
+import { menuItem, mockServer, openPage, user } from '../test/app.tsx';
 
 type Listener = (event: string, data: Record<string, unknown>) => void;
 
@@ -177,7 +177,7 @@ async function openTracked(me?: object, reply = { status: 204 }) {
   });
   const page = openPage(path);
   await screen.findByRole('heading', { name: video.title });
-  if (me) await screen.findByRole('link', { name: 'Історія' });
+  if (me) await menuItem('link', 'Історія');
   else await screen.findByRole('link', { name: 'Увійти' });
   const events = () =>
     calls

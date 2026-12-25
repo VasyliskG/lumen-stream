@@ -16,6 +16,7 @@ export const common: Messages['common'] = {
   studio: 'Studio',
   moderation: 'Moderation',
   signOut: 'Sign out',
+  menu: (name) => `Menu: ${name}`,
 
   // Buttons
   save: 'Save',

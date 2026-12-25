@@ -48,6 +48,40 @@ type CommentEvent struct {
 	ContentVersion int32     `json:"contentVersion"`
 }
 
+// The events about results. The notification module tells the users about them.
+const (
+	// VideoStatusChanged says that a video has moved to another status.
+	VideoStatusChanged Topic = "video.status_changed"
+	// CommentChecked says that a comment is published or rejected.
+	CommentChecked Topic = "comment.checked"
+)
+
+// VideoStatusEvent is the payload of VideoStatusChanged.
+type VideoStatusEvent struct {
+	// ChangeID differs for every change, also when a video fails twice.
+	ChangeID       uuid.UUID `json:"changeId"`
+	VideoID        uuid.UUID `json:"videoId"`
+	ContentVersion int32     `json:"contentVersion"`
+	Status         string    `json:"status"`
+	// IsFirstPublication separates a new video from one with new texts.
+	IsFirstPublication bool `json:"isFirstPublication,omitempty"`
+	// FailureCode tells why processing failed.
+	FailureCode string `json:"failureCode,omitempty"`
+}
+
+// CommentCheckedEvent is the payload of CommentChecked.
+type CommentCheckedEvent struct {
+	CommentID      uuid.UUID `json:"commentId"`
+	ContentVersion int32     `json:"contentVersion"`
+	IsPublished    bool      `json:"isPublished"`
+}
+
+// AddVideoStatus stores VideoStatusChanged with a new ChangeID.
+func AddVideoStatus(ctx context.Context, tx pgx.Tx, event VideoStatusEvent) error {
+	event.ChangeID = uuid.New()
+	return Add(ctx, tx, VideoStatusChanged, event)
+}
+
 // Add stores an event in the transaction.
 func Add(ctx context.Context, tx pgx.Tx, topic Topic, payload any) error {
 	body, err := json.Marshal(payload)

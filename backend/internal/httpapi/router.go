@@ -12,6 +12,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -39,8 +40,14 @@ type Deps struct {
 	// Moderation is the queue of moderators.
 	Moderation *moderation.Queue
 	// Rules changes the rules and thresholds of moderation.
-	Rules   *moderation.Settings
-	Limiter *ratelimit.Limiter
+	Rules         *moderation.Settings
+	Notifications *notification.Service
+	// Hub gives signals to the open streams.
+	Hub *notification.Hub
+	// StreamPing is the pause between the checks of an open stream. Zero means
+	// the default.
+	StreamPing time.Duration
+	Limiter    *ratelimit.Limiter
 	// SecureCookies restricts cookies to HTTPS.
 	SecureCookies bool
 	// TrustedProxies is the number of reverse proxies in front of the server.
@@ -53,6 +60,9 @@ type server struct {
 
 // NewRouter returns the root handler with all routes and middleware attached.
 func NewRouter(deps Deps) http.Handler {
+	if deps.StreamPing == 0 {
+		deps.StreamPing = defaultStreamPing
+	}
 	s := &server{Deps: deps}
 	mux := http.NewServeMux()
 
@@ -87,6 +97,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/v1/videos/{videoId}/like", s.signedIn(s.unlikeVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments", s.maybeSignedIn(s.listComments))
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/comments", s.signedIn(s.addComment))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/stream", s.signedIn(s.streamComments))
 	mux.HandleFunc("PUT /api/v1/comments/{commentId}", s.signedIn(s.updateComment))
 	mux.HandleFunc("DELETE /api/v1/comments/{commentId}", s.signedIn(s.deleteComment))
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/watch-events", s.signedIn(s.addWatchEvent))
@@ -101,6 +112,11 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}/videos", s.signedIn(s.setPlaylistVideos))
 	mux.HandleFunc("PUT /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.addPlaylistVideo))
 	mux.HandleFunc("DELETE /api/v1/playlists/{playlistId}/videos/{videoId}", s.signedIn(s.removePlaylistVideo))
+
+	mux.HandleFunc("GET /api/v1/notifications", s.signedIn(s.listNotifications))
+	mux.HandleFunc("GET /api/v1/notifications/unread-count", s.signedIn(s.countUnreadNotifications))
+	mux.HandleFunc("POST /api/v1/notifications/read", s.signedIn(s.markNotificationsRead))
+	mux.HandleFunc("GET /api/v1/notifications/stream", s.signedIn(s.streamNotifications))
 
 	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.createVideo, identity.RoleAuthor))
 	mux.HandleFunc("GET /api/v1/studio/videos", s.withRole(s.listMyVideos, identity.RoleAuthor))

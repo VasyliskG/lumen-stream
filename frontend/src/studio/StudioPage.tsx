@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import type { StudioVideo } from '../api/client.ts';
 import { studioVideosQuery } from '../api/queries.ts';
+import { useLive } from '../live/useLive.ts';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { pageTitle } from '../ui/title.ts';
@@ -16,8 +17,12 @@ export function StudioPage() {
   const [params, setParams] = useSearchParams();
   const wanted = params.get('status');
   const status = isVideoStatus(wanted) ? wanted : undefined;
+  const isLive = useLive();
   const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } =
-    useInfiniteQuery(studioVideosQuery(status));
+    useInfiniteQuery({
+      ...studioVideosQuery(status),
+      ...(isLive && { refetchInterval: false }),
+    });
   const videos = data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
