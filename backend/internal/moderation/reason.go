@@ -9,6 +9,9 @@ import "cmp"
 // Moderators may publish without one.
 const reasonAllowed = "Порушень не знайдено."
 
+// noteReported tells moderators why content without findings waits for them.
+const noteReported = "Попередню версію відхилено через скарги глядачів, тому нову теж має переглянути модератор."
+
 // reasons are the explanations for one kind of content.
 type reasons struct {
 	// general is for a rejection when the service does not say which item is wrong.

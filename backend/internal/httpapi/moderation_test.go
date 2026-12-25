@@ -450,12 +450,14 @@ func TestModerationServiceFailure(t *testing.T) {
 	q := app.queuedVideo(t, owner)
 	for _, status := range []int{400, 401, 403, 404, 429, 500, 503} {
 		app.moderation.set(func() { app.moderation.status = status })
+		if items := moderator.queue("").Items; len(items) != 1 || items[0].HasDetails || len(items[0].Texts) == 0 {
+			t.Errorf("queue = %+v, want the texts of the platform", items)
+		}
 		var got errorBody
-		moderator.want(http.StatusBadGateway, "GET", "/moderation/queue", nil, &got)
+		moderator.want(http.StatusBadGateway, "POST", "/moderation/queue/"+q.check.String()+"/decision", object{"outcome": "allow"}, &got)
 		if got.Error != moderation.ErrUnavailable.Error() {
 			t.Errorf("error = %q, want no details", got.Error)
 		}
-		moderator.decide(http.StatusBadGateway, q, "allow", "")
 		app.wantState(t, q, "review review 0")
 	}
 	moderator.want(http.StatusOK, "GET", "/moderation/stats", nil, nil)
@@ -481,6 +483,8 @@ func TestModerationDecisionForLostCheck(t *testing.T) {
 
 func TestModerationWithoutService(t *testing.T) {
 	app := newTestApp(t)
+	owner, _ := app.author(t)
+	q := app.queuedVideo(t, owner)
 	srv := httptest.NewServer(NewRouter(Deps{
 		Logger: app.logger, Identity: app.identity, Limiter: app.limiter,
 		Moderation: moderation.NewQueue(app.pool, nil, app.logger),
@@ -488,8 +492,11 @@ func TestModerationWithoutService(t *testing.T) {
 	t.Cleanup(srv.Close)
 	app.url = srv.URL
 	moderator, _ := app.moderator(t)
-	moderator.want(http.StatusBadGateway, "GET", "/moderation/queue", nil, nil)
-	moderator.decide(http.StatusBadGateway, queued{check: uuid.New()}, "allow", "")
+	if items := moderator.queue("").Items; len(items) != 1 || items[0].HasDetails {
+		t.Errorf("queue = %+v, want one item without details", items)
+	}
+	moderator.decide(http.StatusBadGateway, q, "allow", "")
+	app.wantState(t, q, "review review 0")
 	moderator.want(http.StatusOK, "GET", "/moderation/stats", nil, nil)
 }
 

@@ -49,6 +49,7 @@ type payload struct {
 	PlaylistID     uuid.UUID `json:"playlistId,omitzero"`
 	ContentVersion int32     `json:"contentVersion"`
 	FailureCode    string    `json:"failureCode,omitempty"`
+	AppealID       uuid.UUID `json:"appealId,omitzero"`
 }
 
 // HandleVideoStatus tells the author about every new status, and the subscribers
@@ -110,6 +111,9 @@ func (n *Notifier) HandleVideoStatus(ctx context.Context, raw json.RawMessage) e
 // tells this change from others of the same kind. A version of the texts gets one
 // result, but a new file after a failure has the same version.
 func authorKind(event outbox.VideoStatusEvent) (kind Kind, change string) {
+	if event.IsAppeal {
+		return "", ""
+	}
 	version := fmt.Sprint(event.ContentVersion)
 	switch video.Status(event.Status) {
 	case video.StatusPublished:
@@ -223,6 +227,47 @@ func (n *Notifier) notifyAboutName(
 		return fmt.Errorf("notify about a name: %w", err)
 	}
 	return n.signals.notifyUsers(ctx, owner)
+}
+
+// HandleAppeal tells the author what the moderator has answered.
+func (n *Notifier) HandleAppeal(ctx context.Context, raw json.RawMessage) error {
+	var event outbox.AppealEvent
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return fmt.Errorf("decode event: %w", err)
+	}
+	if event.AppealID == uuid.Nil {
+		return errors.New("event has no appeal")
+	}
+	appeal, err := n.q.GetAppeal(ctx, event.AppealID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // the content is deleted
+	}
+	if err != nil {
+		return fmt.Errorf("get appeal: %w", err)
+	}
+	about := payload{AppealID: event.AppealID, ContentVersion: appeal.ContentVersion}
+	for _, id := range []struct{ from, to *uuid.UUID }{
+		{appeal.VideoID, &about.VideoID}, {appeal.CommentID, &about.CommentID},
+		{appeal.ChannelID, &about.ChannelID}, {appeal.PlaylistID, &about.PlaylistID},
+	} {
+		if id.from != nil {
+			*id.to = *id.from
+		}
+	}
+	body, err := json.Marshal(about)
+	if err != nil {
+		return fmt.Errorf("encode payload: %w", err)
+	}
+	kind := KindAppealRejected
+	if event.IsApproved {
+		kind = KindAppealApproved
+	}
+	if err := n.q.AddNotification(ctx, notificationdb.AddNotificationParams{
+		UserID: appeal.AuthorID, Kind: string(kind), Payload: body, DedupKey: fmt.Sprintf("%s:%s", kind, event.AppealID),
+	}); err != nil {
+		return fmt.Errorf("notify about an appeal: %w", err)
+	}
+	return n.signals.notifyUsers(ctx, appeal.AuthorID)
 }
 
 // RunCleaner deletes old notifications until the context is cancelled.

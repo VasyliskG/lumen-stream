@@ -21,6 +21,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/catalog"
 	"github.com/VasyliskG/lumen-stream/backend/internal/channel"
 	"github.com/VasyliskG/lumen-stream/backend/internal/comment"
+	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
@@ -80,6 +81,7 @@ func newTestApp(t *testing.T) *testApp {
 		Moderation:     app.moderation.queue(t, app),
 		Rules:          app.moderation.settings(t, app),
 		Clients:        app.moderation.managed(t, app),
+		Complaints:     complaint.NewService(pool),
 		Audit:          audit.NewLog(pool),
 		Notifications:  notification.NewService(pool, signals, app.logger),
 		Hub:            hub,

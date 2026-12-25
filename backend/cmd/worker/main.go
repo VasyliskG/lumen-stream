@@ -88,6 +88,7 @@ func run() error {
 		consumer(outbox.CommentChecked, "notifications", notifier.HandleComment).Run,
 		consumer(outbox.ChannelRejected, "notifications", notifier.HandleChannelRejected).Run,
 		consumer(outbox.PlaylistRejected, "notifications", notifier.HandlePlaylistRejected).Run,
+		consumer(outbox.AppealDecided, "notifications", notifier.HandleAppeal).Run,
 		notifier.RunCleaner,
 		recommendation.NewUpdater(pool, logger).Run,
 	}

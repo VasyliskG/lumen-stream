@@ -108,14 +108,20 @@ type outcome struct {
 	checkID    *uuid.UUID
 	reason     *string
 	categories []string // sorted, each one once
-	escalated  bool     // the service left the decision to a moderator
+	escalated  bool     // a moderator has to decide
+	// isPlatformReview means that the platform wants a moderator, not the service.
+	isPlatformReview bool
 }
 
 // begin stores a pending check and returns what to send.
 func (c *Checker) begin(ctx context.Context, event outbox.VideoEvent) (content, error) {
 	var found content
 	err := c.current(ctx, event, func(_ pgx.Tx, q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
-		row, err := q.GetContext(ctx, event.VideoID)
+		reported, err := q.GetReportedVersion(ctx, moderationdb.GetReportedVersionParams{VideoID: &event.VideoID})
+		if err != nil {
+			return fmt.Errorf("get the reported version: %w", err)
+		}
+		row, err := q.GetContext(ctx, moderationdb.GetContextParams{VideoID: event.VideoID, ReportedVersion: reported})
 		if err != nil {
 			return fmt.Errorf("read video: %w", err)
 		}
@@ -123,7 +129,8 @@ func (c *Checker) begin(ctx context.Context, event outbox.VideoEvent) (content, 
 			title: v.Title, description: v.Description, tags: row.Tags,
 			// The frames never change after processing, so one approval is enough.
 			// Before it they go with every version. Otherwise a new title would
-			// publish a video whose frames were rejected or not checked yet.
+			// publish a video whose frames were rejected or not checked yet. A
+			// rejection because of reports cancels the earlier approvals.
 			withFrames: !row.WasAllowed,
 		}
 		if err := q.DropOutdatedChecks(ctx, moderationdb.DropOutdatedChecksParams{
@@ -226,22 +233,27 @@ func (c *Checker) frames(ctx context.Context, id uuid.UUID) ([]Item, error) {
 }
 
 func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result outcome) error {
-	videoStatus := video.StatusReview
-	switch result.verdict {
-	case VerdictAllow:
-		videoStatus = video.StatusPublished
-	case VerdictReject:
-		videoStatus = video.StatusRejected
-	}
 	return c.current(ctx, event, func(tx pgx.Tx, q *moderationdb.Queries, v moderationdb.LockVideoRow) error {
+		result, err := settle(ctx, q, target{videoID: &event.VideoID}, event.ContentVersion, result)
+		if err != nil {
+			return err
+		}
+		videoStatus := video.StatusReview
+		switch result.verdict {
+		case VerdictAllow:
+			videoStatus = video.StatusPublished
+		case VerdictReject:
+			videoStatus = video.StatusRejected
+		}
 		if err := q.FinishCheck(ctx, moderationdb.FinishCheckParams{
 			VideoID: event.VideoID, ContentVersion: event.ContentVersion,
 			Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
 			Categories: result.categories, IsEscalated: result.escalated,
+			IsPlatformReview: result.isPlatformReview,
 		}); err != nil {
 			return fmt.Errorf("save the check: %w", err)
 		}
-		return setVideoStatus(ctx, tx, q, event.VideoID, v, videoStatus)
+		return setVideoStatus(ctx, tx, q, event.VideoID, v, videoStatus, false)
 	})
 }
 
@@ -250,6 +262,7 @@ func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result ou
 // tell them apart.
 func setVideoStatus(
 	ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, id uuid.UUID, v moderationdb.LockVideoRow, status video.Status,
+	isAppeal bool,
 ) error {
 	if err := q.SetVideoStatus(ctx, moderationdb.SetVideoStatusParams{ID: id, Status: string(status)}); err != nil {
 		return fmt.Errorf("save the video status: %w", err)
@@ -257,6 +270,7 @@ func setVideoStatus(
 	return outbox.AddVideoStatus(ctx, tx, outbox.VideoStatusEvent{
 		VideoID: id, ContentVersion: v.ContentVersion, Status: string(status),
 		IsFirstPublication: status == video.StatusPublished && v.PublishedAt == nil,
+		IsAppeal:           isAppeal,
 	})
 }
 
