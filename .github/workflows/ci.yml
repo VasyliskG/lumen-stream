@@ -109,7 +109,7 @@ jobs:
         run: go test -race -count=1 ./...
       - name: Build
         run: go build ./...
-      # The real model is too big for CI, "make moderation-model-test" checks it.
+      # The real models are too big for CI, "make moderation-model-test" checks them.
       - name: Vet and test with ONNX Runtime
         env:
           CGO_LDFLAGS: -L${{ github.workspace }}/moderation/lib
@@ -117,7 +117,7 @@ jobs:
         run: |
           scripts/fetch-libs.sh lib
           go vet -tags onnx ./...
-          go test -tags onnx -race -count=1 ./internal/toxicity
+          go test -tags onnx -race -count=1 ./internal/onnx ./internal/toxicity ./internal/nsfw
 
   frontend:
     name: Frontend (TypeScript)

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 )
 
 // fakeModel has one token per rune and calls every input with "!" toxic.
@@ -162,23 +163,12 @@ func TestSplit(t *testing.T) {
 	}
 }
 
-func TestVerify(t *testing.T) {
+func TestLoadRefusesAnotherModel(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "model.onnx"), []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	const good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-	for list, ok := range map[string]bool{
-		good + "  model.onnx\n":                             true,
-		strings.Repeat("0", 64) + "  model.onnx\n":          false,
-		good + "  model.onnx\n" + good + "  tokenizer.json": false,
-		good + "\n": false,
-	} {
-		if err := verify(dir, list); (err == nil) != ok {
-			t.Errorf("verify(%q) = %v, want success: %v", list, err, ok)
-		}
-	}
-	if _, err := Load(Config{Dir: dir}); err == nil {
+	if _, err := Load(onnx.Config{Dir: dir}); err == nil {
 		t.Error("Load() accepted a wrong model")
 	}
 }

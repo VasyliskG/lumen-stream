@@ -19,6 +19,7 @@ export const moderation = {
     max_links: 'Забагато посилань',
     max_length: 'Задовгий текст',
     toxicity: 'Токсичність',
+    nsfw: 'Відверте зображення',
     unchecked: 'Не перевірено автоматично',
   },
   parts: {

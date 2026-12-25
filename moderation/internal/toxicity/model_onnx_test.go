@@ -13,10 +13,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 )
 
-func testConfig(dir string) Config {
-	return Config{
+func testConfig(dir string) onnx.Config {
+	return onnx.Config{
 		Dir: dir, Library: cmp.Or(os.Getenv("MODERATION_ONNX_RUNTIME"), "/lib/libonnxruntime.so.1.31.0"), Threads: 4, Parallel: 2,
 	}
 }

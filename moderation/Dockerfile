@@ -14,13 +14,13 @@ RUN go build -trimpath \
     -ldflags "-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
     -o /out/moderation ./cmd/moderation
 
-# "make moderation-model-test" runs this stage with the real model.
+# "make moderation-model-test" runs this stage with the real models.
 FROM build AS test
 ENV MODERATION_ONNX_RUNTIME=/libs/libonnxruntime.so.1.31.0
-CMD ["go", "test", "-count=1", "-v", "./internal/toxicity"]
+CMD ["go", "test", "-count=1", "-v", "./internal/onnx", "./internal/toxicity", "./internal/nsfw", "./cmd/moderation"]
 
 # ONNX Runtime and the tokenizer need glibc and libstdc++, so the static image
-# is not enough. The model is not inside, it is mounted read-only.
+# is not enough. The models are not inside, they are mounted read-only.
 FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /libs/libonnxruntime.so.1.31.0 /lib/
 COPY --from=build /out/moderation /moderation

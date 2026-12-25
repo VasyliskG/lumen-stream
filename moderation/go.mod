@@ -10,6 +10,7 @@ require (
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/yalue/onnxruntime_go v1.38.0
+	golang.org/x/image v0.49.0
 	golang.org/x/text v0.45.0
 )
 

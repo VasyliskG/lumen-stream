@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
-	"github.com/VasyliskG/lumen-stream/moderation/internal/toxicity"
 )
 
 // maxCount catches typing errors in the numbers of threads.
@@ -29,11 +29,14 @@ type Config struct {
 	RedisURL string
 	// Storage keeps the images that clients send.
 	Storage storage.Config
-	// SkipImages lets images pass while no analyzer understands them. It is not
-	// allowed in production.
+	// SkipImages lets images pass while no analyzer understands them. It is always
+	// false with an image model and is not allowed in production.
 	SkipImages bool
 	// TextModel finds toxic texts. Without a directory only the rules check texts.
-	TextModel toxicity.Config
+	TextModel onnx.Config
+	// ImageModel finds explicit images. Without a directory images wait for a
+	// moderator.
+	ImageModel onnx.Config
 }
 
 // Logger returns a logger with a format that fits the environment.
@@ -46,6 +49,7 @@ func (c Config) Logger() *slog.Logger {
 
 // Load reads the configuration from the environment and applies defaults.
 func Load() (Config, error) {
+	library := getEnv("MODERATION_ONNX_RUNTIME", "/lib/libonnxruntime.so.1.31.0")
 	cfg := Config{
 		Addr:            getEnv("MODERATION_ADDR", ":8090"),
 		Env:             getEnv("APP_ENV", "development"),
@@ -60,10 +64,8 @@ func Load() (Config, error) {
 			Bucket:    getEnv("S3_BUCKET", "moderation"),
 			Region:    getEnv("S3_REGION", "us-east-1"),
 		},
-		TextModel: toxicity.Config{
-			Dir:     os.Getenv("MODERATION_TEXT_MODEL"),
-			Library: getEnv("MODERATION_ONNX_RUNTIME", "/lib/libonnxruntime.so.1.31.0"),
-		},
+		TextModel:  onnx.Config{Dir: os.Getenv("MODERATION_TEXT_MODEL"), Library: library},
+		ImageModel: onnx.Config{Dir: os.Getenv("MODERATION_IMAGE_MODEL"), Library: library},
 	}
 
 	if raw := os.Getenv("MODERATION_SHUTDOWN_TIMEOUT_SECONDS"); raw != "" {
@@ -79,15 +81,24 @@ func Load() (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES must be true or false, got %q", raw)
 		}
-		cfg.SkipImages = skip
+		cfg.SkipImages = skip && cfg.ImageModel.Dir == ""
 	}
 
-	var err error
-	if cfg.TextModel.Threads, err = getCount("MODERATION_TEXT_MODEL_THREADS", 4); err != nil {
-		return Config{}, err
-	}
-	if cfg.TextModel.Parallel, err = getCount("MODERATION_TEXT_MODEL_PARALLEL", 1); err != nil {
-		return Config{}, err
+	for _, count := range []struct {
+		name     string
+		fallback int
+		target   *int
+	}{
+		{"MODERATION_TEXT_MODEL_THREADS", 4, &cfg.TextModel.Threads},
+		{"MODERATION_TEXT_MODEL_PARALLEL", 1, &cfg.TextModel.Parallel},
+		{"MODERATION_IMAGE_MODEL_THREADS", 4, &cfg.ImageModel.Threads},
+		{"MODERATION_IMAGE_MODEL_PARALLEL", 1, &cfg.ImageModel.Parallel},
+	} {
+		n, err := getCount(count.name, count.fallback)
+		if err != nil {
+			return Config{}, err
+		}
+		*count.target = n
 	}
 
 	for _, required := range []struct{ name, value string }{
