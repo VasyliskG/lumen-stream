@@ -15,6 +15,14 @@ export const notifications = {
   channelRejected: 'Нову назву або опис вашого каналу відхилено',
   playlistRejected: (title: string | null) =>
     `Назву вашого публічного плейлиста${quoted(title)} відхилено`,
+  appealAbout: {
+    video: (title: string | null) => `відео${quoted(title)}`,
+    comment: (title: string | null) => `коментар під відео${quoted(title)}`,
+    channel: () => 'назву або опис каналу',
+    playlist: (title: string | null) => `назву плейлиста${quoted(title)}`,
+  },
+  appealApproved: (about: string) => `Апеляцію на ${about} схвалено`,
+  appealRejected: (about: string) => `Апеляцію на ${about} відхилено`,
   newVideo: (title: string | null, channel: string | null) =>
     `Нове відео${quoted(title)} на каналі${channel ? quoted(channel) : ' з ваших підписок'}`,
   newComment: (title: string | null, author: string | null) =>

@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router';
 import { api, ApiError, unwrap, type Channel, type ChannelInput } from '../api/client.ts';
 import { channelQuery, meQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { AppealBox } from '../social/AppealBox.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
@@ -34,6 +35,9 @@ export function ChannelPage() {
           {channel.data && (
             <>
               <NameStatus check={channel.data.check} note={t.studio.oldNameShown} />
+              {channel.data.check?.status === 'rejected' && (
+                <AppealBox contentType="channel" contentId={channel.data.id} />
+              )}
               <ChannelForm channel={channel.data} />
             </>
           )}

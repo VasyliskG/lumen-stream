@@ -6,6 +6,7 @@ import { studioKey, studioVideoQuery } from '../api/queries.ts';
 import { useLive } from '../live/useLive.ts';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { AppealBox } from '../social/AppealBox.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
@@ -77,6 +78,7 @@ function Editor({ video }: { video: StudioVideo }) {
           <div role="status">
             <VideoStatus video={video} />
           </div>
+          {video.status === 'rejected' && <AppealBox contentType="video" contentId={video.id} />}
           <UploadProgress videoId={video.id} />
           {canWatch(video.status) && (
             <p>

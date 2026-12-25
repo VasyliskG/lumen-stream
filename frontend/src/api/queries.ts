@@ -9,7 +9,9 @@ import {
   api,
   ApiError,
   unwrap,
+  type ContentType,
   type NameCheck,
+  type QueueSource,
   type StudioVideo,
   type User,
   type VideoFilter,
@@ -246,19 +248,38 @@ export const studioVideoQuery = (videoId: string) =>
     refetchInterval: ({ state }) => (inProgress(state.data) ? pollInterval : false),
   });
 
+/** Why own content is rejected, and the appeal of the author. */
+export const rejectionQuery = (contentType: ContentType, contentId: string) =>
+  queryOptions({
+    queryKey: [...studioKey, 'rejection', contentType, contentId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/rejections/{contentType}/{contentId}', {
+          params: { path: { contentType, contentId } },
+        }),
+      ),
+    // The next version of the content has another rejection.
+    gcTime: 0,
+  });
+
 /** Everything on the page of moderators. */
 export const moderationKey = ['moderation'];
 export const moderationQueueKey = [...moderationKey, 'queue'];
 
-/** Content that waits for a moderator. An empty category means any. */
-export const moderationQueueQuery = (category: string) =>
+/** Content that waits for a moderator. An empty category or source means any. */
+export const moderationQueueQuery = (category: string, source: QueueSource | '') =>
   infiniteQueryOptions({
-    queryKey: [...moderationQueueKey, category],
+    queryKey: [...moderationQueueKey, category, source],
     queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/moderation/queue', {
           params: {
-            query: { category: category || undefined, cursor: pageParam ?? undefined, limit: 20 },
+            query: {
+              category: category || undefined,
+              source: source || undefined,
+              cursor: pageParam ?? undefined,
+              limit: 20,
+            },
           },
         }),
       ),

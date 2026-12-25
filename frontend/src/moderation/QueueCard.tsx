@@ -28,14 +28,14 @@ export function QueueCard({ item, onDone }: Props) {
   const decision = useMutation({
     mutationFn: (body: DecisionInput) =>
       unwrap(
-        api.POST('/moderation/queue/{checkId}/decision', {
-          params: { path: { checkId: item.id } },
+        api.POST('/moderation/queue/{itemId}/decision', {
+          params: { path: { itemId: item.id } },
           body,
         }),
       ),
   });
 
-  const { contentType } = item;
+  const { contentType, contentVersion, source, reports, appeal } = item;
   const isComment = contentType === 'comment';
   const ownTitle = item.texts.find(({ label }) => label === 'title')?.text;
   const title = ownTitle ?? t.moderation.untitled;
@@ -58,16 +58,26 @@ export function QueueCard({ item, onDone }: Props) {
     } catch (error) {
       if (recover401(error)) return undefined;
       if (error instanceof ApiError && (error.status === 409 || error.status === 404)) {
-        onDone((t) => t.moderation.alreadyDecided(nameIn(t)), card.current);
+        // A report stays in the queue if the author has changed the content.
+        onDone(
+          (t) =>
+            source === 'report' && error.status === 409
+              ? t.moderation.reportChanged(nameIn(t))
+              : t.moderation.alreadyDecided(nameIn(t)),
+          card.current,
+        );
         return undefined;
+      }
+      if (error instanceof ApiError && error.code === 'other_moderator') {
+        return (t) => t.moderation.otherModerator;
       }
       return errorMessage(error, (t) => t.moderation.notDecided);
     }
     onDone(
       (t) =>
         body.outcome === 'allow'
-          ? t.moderation.published(nameIn(t))
-          : t.moderation.rejected(nameIn(t)),
+          ? t.moderation.published[source](nameIn(t))
+          : t.moderation.rejected[source](nameIn(t)),
       card.current,
     );
     return undefined;
@@ -85,6 +95,7 @@ export function QueueCard({ item, onDone }: Props) {
         )}
       </h2>
       <p className="queue-facts">
+        <span className="queue-source">{t.moderation.sources[source]}</span>
         <span>
           {isComment ? (
             <Link to={`/videos/${item.videoId}`}>{t.moderation.toVideo}</Link>
@@ -97,6 +108,23 @@ export function QueueCard({ item, onDone }: Props) {
       </p>
 
       {item.note && <p className="notice">{item.note}</p>}
+      {appeal && (
+        <dl className="queue-texts">
+          <div>
+            <dt>{t.moderation.appealText}</dt>
+            <dd>{appeal.text}</dd>
+          </div>
+          <div>
+            <dt>
+              {appeal.isRejectedByPerson
+                ? t.moderation.rejectedByPerson
+                : t.moderation.rejectedAutomatically}
+            </dt>
+            <dd>{appeal.rejectionReason}</dd>
+          </div>
+        </dl>
+      )}
+      {reports && <Reports reports={reports} />}
       {findings.length > 0 && (
         <ul className="queue-findings" aria-label={t.moderation.whyInQueue}>
           {findings.map((text) => (
@@ -124,13 +152,15 @@ export function QueueCard({ item, onDone }: Props) {
         </ul>
       )}
 
-      {rejecting ? (
+      {!item.canDecide ? (
+        <p className="notice">{t.moderation.otherModerator}</p>
+      ) : rejecting ? (
         <Form<Rejection>
-          submitLabel={t.moderation.reject}
+          submitLabel={t.moderation.reject[source]}
           read={(data) => ({ reason: String(data.get('reason') ?? '').trim() })}
           validate={validateRejection}
           onSubmit={async ({ reason }) => {
-            const message = await decide({ outcome: 'reject', reason });
+            const message = await decide({ outcome: 'reject', reason, contentVersion });
             return message ? { message } : undefined;
           }}
           actions={
@@ -146,13 +176,13 @@ export function QueueCard({ item, onDone }: Props) {
         >
           {(errors) => (
             <TextAreaField
-              label={t.moderation.rejectReason}
+              label={source === 'appeal' ? t.moderation.appealAnswer : t.moderation.rejectReason}
               name="reason"
               rows={3}
               // The moderator has just asked for this form.
               // eslint-disable-next-line jsx-a11y-x/no-autofocus
               autoFocus
-              hint={isComment ? undefined : t.moderation.rejectReasonHint}
+              hint={t.moderation.rejectReasonHint}
               error={errors.reason}
             />
           )}
@@ -164,31 +194,55 @@ export function QueueCard({ item, onDone }: Props) {
             <button
               type="button"
               className="button"
-              aria-label={t.moderation.publishItem(name)}
+              aria-label={t.moderation.publishItem[source](name)}
               disabled={decision.isPending}
               onClick={() => {
                 setFailure();
-                void decide({ outcome: 'allow' }).then(setFailure);
+                void decide({ outcome: 'allow', contentVersion }).then(setFailure);
               }}
             >
-              {t.moderation.publish}
+              {t.moderation.publish[source]}
             </button>
             <button
               type="button"
               className="button button-danger"
-              aria-label={t.moderation.rejectItem(name)}
+              aria-label={t.moderation.rejectItem[source](name)}
               disabled={decision.isPending}
               onClick={() => {
                 setFailure();
                 setRejecting(true);
               }}
             >
-              {t.moderation.reject}
+              {t.moderation.reject[source]}
             </button>
           </div>
         </>
       )}
     </li>
+  );
+}
+
+/** What viewers say. Moderators do not see who they are. */
+function Reports({ reports }: { reports: NonNullable<QueueItem['reports']> }) {
+  const t = useMessages();
+  return (
+    <div className="queue-reports">
+      <p>{t.moderation.reportedBy(reports.people)}</p>
+      <ul className="queue-findings" aria-label={t.moderation.reportReasons}>
+        {reports.reasons.map(({ reason, people }) => (
+          <li key={reason}>{t.moderation.reasonCount(t.social.reportReasons[reason], people)}</li>
+        ))}
+      </ul>
+      {reports.details.length > 0 && (
+        <ul className="queue-details" aria-label={t.moderation.reportDetails}>
+          {reports.details.map((text, i) => (
+            // Two people can write the same.
+            <li key={i}>{text}</li>
+          ))}
+        </ul>
+      )}
+      {reports.isOutdated && <p className="notice">{t.moderation.changedAfterReports}</p>}
+    </div>
   );
 }
 

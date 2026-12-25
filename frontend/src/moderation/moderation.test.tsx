@@ -9,6 +9,8 @@ const moderator = { ...user, roles: ['viewer', 'moderator'] };
 
 const videoItem: QueueItem = {
   id: 'k1',
+  source: 'check',
+  contentVersion: 1,
   contentType: 'video',
   contentId: 'v1',
   videoId: 'v1',
@@ -28,6 +30,10 @@ const videoItem: QueueItem = {
     },
   ],
   note: null,
+  reports: null,
+  appeal: null,
+  hasDetails: true,
+  canDecide: true,
   createdAt: '2026-12-24T09:00:00Z',
 };
 const commentItem: QueueItem = {
@@ -48,6 +54,8 @@ const stats = {
   escalated: 5,
   confirmed: 1,
   dismissed: 4,
+  reports: { confirmed: 6, dismissed: 7 },
+  appeals: { approved: 8, rejected: 9 },
   categories: [{ category: 'nudity', checks: 2 }],
 };
 
@@ -137,7 +145,7 @@ it('explains why the content waits and publishes it', async () => {
   expect(calls).toContainEqual(
     expect.objectContaining({
       key: 'POST /moderation/queue/k1/decision',
-      body: { outcome: 'allow' },
+      body: { outcome: 'allow', contentVersion: 1 },
     }),
   );
   expect(queueRequests(calls)).toHaveLength(1);
@@ -199,7 +207,7 @@ it('rejects only with a reason', async () => {
   expect(await screen.findByText('Відхилено: відео «Говерла».')).toHaveFocus();
   expect(await screen.findByText('Черга порожня: усе перевірено.')).toBeVisible();
   expect(calls).toContainEqual(
-    expect.objectContaining({ body: { outcome: 'reject', reason: 'Реклама' } }),
+    expect.objectContaining({ body: { outcome: 'reject', reason: 'Реклама', contentVersion: 1 } }),
   );
 });
 
@@ -246,7 +254,7 @@ it('filters by the reason, also by one that only the statistics know', async () 
   const { actions, location } = openPage('/moderation');
   await screen.findByRole('option', { name: 'nudity' });
   await actions.selectOptions(screen.getByRole('combobox', { name: 'Причина' }), 'nudity');
-  expect(await screen.findByText('З такою причиною нічого не чекає.')).toBeVisible();
+  expect(await screen.findByText('За цим фільтром нічого не чекає.')).toBeVisible();
   expect(location()).toBe('/moderation?category=nudity');
   expect(queueRequests(calls).at(-1)?.query).toEqual({ category: 'nudity', limit: '20' });
 });
@@ -283,4 +291,91 @@ it('describes findings in the language of the interface', () => {
     'Кадри: nudity, впевненість 87%',
     'Коментар: токсичність, впевненість 91%',
   ]);
+});
+
+const reportItem: QueueItem = {
+  ...videoItem,
+  id: 'r1',
+  source: 'report',
+  contentVersion: 3,
+  findings: [],
+  reports: {
+    people: 2,
+    reasons: [
+      { reason: 'violence', people: 1 },
+      { reason: 'spam', people: 1 },
+    ],
+    details: ['Бійка на другій хвилині'],
+    isOutdated: true,
+  },
+};
+const appealItem: QueueItem = {
+  ...commentItem,
+  id: 'a1',
+  source: 'appeal',
+  note: null,
+  appeal: { text: 'Це цитата', rejectionReason: 'Токсичність', isRejectedByPerson: false },
+};
+
+it('shows reports and tells which version was decided on', async () => {
+  const calls = queueServer([[reportItem]]);
+  const { actions } = openPage('/moderation');
+  const card = await screen.findByRole('listitem', { name: 'Говерла' });
+  expect(within(card).getByText('Скарга')).toBeVisible();
+  expect(within(card).getByText('Скарги від 2 людей')).toBeVisible();
+  expect(within(card).getByText('Насильство: 1')).toBeVisible();
+  expect(within(card).getByText('Бійка на другій хвилині')).toBeVisible();
+  expect(within(card).getByText(/автор змінив матеріал/)).toBeVisible();
+  await actions.click(within(card).getByRole('button', { name: /^Порушень немає/ }));
+  expect(await screen.findByText(/Скарги закрито, порушень немає/)).toBeVisible();
+  expect(calls).toContainEqual(
+    expect.objectContaining({ body: { outcome: 'allow', contentVersion: 3 } }),
+  );
+});
+
+it('explains that reported content has changed', async () => {
+  queueServer([[reportItem]], { r1: 409 });
+  const { actions } = openPage('/moderation');
+  await actions.click(await screen.findByRole('button', { name: /^Порушень немає/ }));
+  expect(await screen.findByText(/Оновіть чергу, щоб побачити нову версію/)).toBeVisible();
+});
+
+it('answers an appeal', async () => {
+  const calls = queueServer([[appealItem]]);
+  const { actions } = openPage('/moderation');
+  const card = await screen.findByRole('listitem', { name: 'Коментар' });
+  expect(within(card).getByText('Це цитата')).toBeVisible();
+  expect(within(card).getByText('Токсичність')).toBeVisible();
+  expect(within(card).getByText('Відхилила автоматична перевірка, причина')).toBeVisible();
+  await actions.click(within(card).getByRole('button', { name: /^Залишити відхиленим/ }));
+  await actions.type(screen.getByRole('textbox', { name: 'Відповідь автору' }), 'Це образа');
+  await actions.click(screen.getByRole('button', { name: 'Залишити відхиленим' }));
+  expect(await screen.findByText(/Апеляцію відхилено: /)).toBeVisible();
+  expect(calls).toContainEqual(
+    expect.objectContaining({
+      body: { outcome: 'reject', reason: 'Це образа', contentVersion: 1 },
+    }),
+  );
+});
+
+it('leaves an appeal to another moderator', async () => {
+  queueServer([[{ ...appealItem, canDecide: false }]]);
+  openPage('/moderation');
+  expect(await screen.findByText(/Рішення має ухвалити інший модератор/)).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Опублікувати/ })).not.toBeInTheDocument();
+});
+
+it('filters by the source and keeps the other filter', async () => {
+  const calls = queueServer([[{ ...videoItem, hasDetails: false }]]);
+  const { actions, location } = openPage('/moderation?category=nudity');
+  expect(await screen.findByText(/Скарги та апеляції можна вирішувати/)).toBeVisible();
+  await actions.selectOptions(screen.getByRole('combobox', { name: 'Звідки' }), 'appeal');
+  expect(location()).toBe('/moderation?category=nudity&source=appeal');
+  await waitFor(() =>
+    expect(queueRequests(calls).at(-1)?.query).toEqual({
+      category: 'nudity',
+      source: 'appeal',
+      limit: '20',
+    }),
+  );
 });
