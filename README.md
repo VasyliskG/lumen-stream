@@ -12,7 +12,7 @@ A video streaming web platform with personalized recommendations and a universal
 - **Human review**: unclear content waits for a moderator; every decision has a reason and goes to the audit log. Viewers can report content, and authors can appeal against a rejection.
 - **Roles**: viewer, author, moderator, administrator.
 
-Live streaming with chat, complaints and appeals, and author statistics may follow after the core is complete.
+Live streaming with chat may follow after the core is complete.
 
 ## Architecture
 
@@ -330,6 +330,17 @@ Both come to the same page `/moderation`, which shows where each item is from an
 - Nobody decides on their own content, also after an ordinary check, or on appeals against their own rejections, while there is another active moderator or administrator. If there is nobody else, the audit log shows it.
 
 These decisions live in the table `review_cases` of the platform. The moderation service keeps its first decision for good, so it takes no part, and the decisions work while it is down. A repeated check of the same version does not bring the old verdict back. The statistics count reports and appeals apart from the checks.
+
+### Statistics of an author
+
+The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and one video were watched in the last 7, 28 or 90 days, next to the same number of days before. The numbers come from the events of the player at the moment of the request.
+
+- **View**: the same one that the counter under a video counts (`is_counted`), so both numbers agree. Only signed-in viewers are recorded. Clearing the history deletes the list of the viewer and the positions to continue from, but not the events, so the statistics stay the same. Deleting a video removes its views from the channel.
+- **One view** includes everything the viewer did with the video within a day after it was counted: whoever reloads the page or returns in the evening continues the same view.
+- **Watch time** is the sum of the steps between neighbouring events of one viewing. A step counts when the position moved forward and not faster than the double speed; the rest is a jump. The average share of a view is at most 100%.
+- **Retention** is the share of views whose furthest position is at a moment or after it. A part skipped by a jump forward counts as reached, because the viewer did not leave there; going back and repeating change nothing. An interrupted view ends at its last event. The player sends the position every 10 seconds, so the points of the curve are at least 10 seconds apart (except for the end), and at most 32.
+- **Day** starts at midnight in the time zone of the browser, which the page sends as `timezone`. Today is not over, so the previous period ends at the same time of the day.
+- **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author.
 
 ### Notifications and live updates
 

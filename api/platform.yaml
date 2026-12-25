@@ -678,6 +678,59 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /studio/stats:
+    get:
+      operationId: getChannelStats
+      tags:
+      - studio
+      summary: How the own channel is watched
+      description: Only signed-in viewers are counted. A user without a channel gets 404.
+      parameters:
+      - $ref: '#/components/parameters/StatsDays'
+      - $ref: '#/components/parameters/Timezone'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /studio/videos/{videoId}/stats:
+    get:
+      operationId: getVideoStats
+      tags:
+      - studio
+      summary: How an own video is watched
+      description: Only signed-in viewers are counted. For everyone but the author, moderators included, the answer is
+        404.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/StatsDays'
+      - $ref: '#/components/parameters/Timezone'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /videos/{videoId}/like:
     put:
       operationId: likeVideo
@@ -2103,6 +2156,25 @@ components:
       in: cookie
       name: session
   parameters:
+    StatsDays:
+      name: days
+      in: query
+      description: Length of the period that ends now, today included
+      schema:
+        type: integer
+        enum:
+        - 7
+        - 28
+        - 90
+        default: 28
+    Timezone:
+      name: timezone
+      in: query
+      required: true
+      description: Name from the IANA time zone database. Days start at midnight there.
+      schema:
+        type: string
+      example: Europe/Kyiv
     ContentType:
       name: contentType
       in: path
@@ -3372,6 +3444,149 @@ components:
       required:
       - items
       - nextCursor
+    ViewTotals:
+      type: object
+      properties:
+        views:
+          type: integer
+          description: Views by the same rule as the counter under a video
+        viewers:
+          type: integer
+          description: Different viewers
+        watchedMinutes:
+          type:
+          - integer
+          - 'null'
+          description: Watch time of the counted views without skipped parts; null for fewer than 5 viewers
+            besides the author
+      required:
+      - views
+      - viewers
+      - watchedMinutes
+    ChannelTotals:
+      allOf:
+      - $ref: '#/components/schemas/ViewTotals'
+      - type: object
+        properties:
+          newSubscribers:
+            type: integer
+            description: Subscribed in the period and still subscribed
+        required:
+        - newSubscribers
+    VideoTotals:
+      allOf:
+      - $ref: '#/components/schemas/ViewTotals'
+      - type: object
+        properties:
+          averageShare:
+            type:
+            - number
+            - 'null'
+            description: Average watched part of the video from 0 to 1; null for fewer than 5 viewers besides
+              the author
+          likes:
+            type: integer
+            description: Likes of the period that are still there
+          comments:
+            type: integer
+            description: Published comments of the period
+        required:
+        - averageShare
+        - likes
+        - comments
+    DayViews:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        views:
+          type: integer
+      required:
+      - date
+      - views
+    ChannelStats:
+      type: object
+      properties:
+        viewCount:
+          type: integer
+          description: Views of all videos of the channel for all time
+        current:
+          $ref: '#/components/schemas/ChannelTotals'
+        previous:
+          $ref: '#/components/schemas/ChannelTotals'
+          description: The same number of days before, until the same time of the day
+        daily:
+          type: array
+          description: Every day of the period, the oldest first
+          items:
+            $ref: '#/components/schemas/DayViews'
+        topVideos:
+          type: array
+          description: Up to 5 videos with the most views in the period
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              title:
+                type: string
+              views:
+                type: integer
+            required:
+            - id
+            - title
+            - views
+      required:
+      - viewCount
+      - current
+      - previous
+      - daily
+      - topVideos
+    VideoStats:
+      type: object
+      properties:
+        title:
+          type: string
+        viewCount:
+          type: integer
+          description: Views for all time, the same number as under the video
+        current:
+          $ref: '#/components/schemas/VideoTotals'
+        previous:
+          $ref: '#/components/schemas/VideoTotals'
+          description: The same number of days before, until the same time of the day
+        daily:
+          type: array
+          description: Every day of the period, the oldest first
+          items:
+            $ref: '#/components/schemas/DayViews'
+        retention:
+          type:
+          - array
+          - 'null'
+          description: Share of the views that reached each position or a later one; null for fewer than 5
+            viewers besides the author. The player reports its position every 10 seconds, so the points are
+            never closer, except for the end of the video.
+          items:
+            type: object
+            properties:
+              positionMs:
+                type: integer
+              share:
+                type: number
+                description: From 0 to 1
+            required:
+            - positionMs
+            - share
+      required:
+      - title
+      - viewCount
+      - current
+      - previous
+      - daily
+      - retention
     StudioVideoPage:
       type: object
       properties:

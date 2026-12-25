@@ -21,6 +21,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
+	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -105,6 +106,7 @@ var errorStatuses = []struct {
 	{playlist.ErrTooMany, http.StatusConflict},
 	{playlist.ErrFull, http.StatusConflict},
 	{playlist.ErrChanged, http.StatusConflict},
+	{stats.ErrNotFound, http.StatusNotFound},
 	{page.ErrCursor, http.StatusBadRequest},
 }
 

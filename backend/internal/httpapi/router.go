@@ -19,6 +19,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
+	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -40,6 +41,8 @@ type Deps struct {
 	Comments  *comment.Service
 	History   *history.Service
 	Playlists *playlist.Service
+	// Stats counts how the videos of an author are watched.
+	Stats *stats.Service
 	// Recommender makes the feed and finds similar videos.
 	Recommender *recommendation.Service
 	// Moderation is the queue of moderators.
@@ -142,6 +145,10 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/v1/studio/videos/{videoId}", s.withRole(s.deleteVideo, identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload", s.withRole(s.startUpload, identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload/complete", s.withRole(s.completeUpload, identity.RoleAuthor))
+
+	// Not withRole: for everyone but the author the statistics do not exist.
+	mux.HandleFunc("GET /api/v1/studio/stats", s.signedIn(s.getChannelStats))
+	mux.HandleFunc("GET /api/v1/studio/videos/{videoId}/stats", s.signedIn(s.getVideoStats))
 
 	mux.HandleFunc("GET /api/v1/moderation/queue", s.withRole(s.listModerationQueue, identity.RoleModerator, identity.RoleAdmin))
 	mux.HandleFunc("POST /api/v1/moderation/queue/{itemId}/decision", s.withRole(s.decideModeration, identity.RoleModerator, identity.RoleAdmin))
