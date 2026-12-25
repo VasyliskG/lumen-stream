@@ -1,0 +1,64 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
+import type { AuditEntry } from '../api/client.ts';
+import { auditQuery } from '../api/queries.ts';
+import { useMessages } from '../i18n/context.ts';
+import { pageTitle } from '../ui/title.ts';
+import { actionText, actorName, describeDetails } from './audit.ts';
+import { LoadError } from './LoadError.tsx';
+
+/** What administrators and moderators have done, the newest first. */
+export function AuditPage() {
+  const t = useMessages();
+  const audit = useInfiniteQuery(auditQuery);
+  const items = audit.data?.pages.flatMap((page) => page.items) ?? [];
+
+  return (
+    <>
+      <title>{pageTitle(t.admin.audit)}</title>
+      <h1>{t.admin.audit}</h1>
+      <p className="lead">{t.admin.auditLead}</p>
+      {audit.isPending && <p role="status">{t.admin.loadingAudit}</p>}
+      <LoadError error={audit.error} />
+      {audit.data && items.length === 0 && <p>{t.admin.noAudit}</p>}
+      <ul className="rules" aria-label={t.admin.audit}>
+        {items.map((entry) => (
+          <Entry key={entry.id} entry={entry} />
+        ))}
+      </ul>
+      {audit.hasNextPage && (
+        <button
+          type="button"
+          className="button admin-more"
+          disabled={audit.isFetchingNextPage}
+          onClick={() => void audit.fetchNextPage()}
+        >
+          {t.common.showMore}
+        </button>
+      )}
+    </>
+  );
+}
+
+function Entry({ entry }: { entry: AuditEntry }) {
+  const t = useMessages();
+  const facts = describeDetails(t, entry);
+  return (
+    <li className="rule">
+      <p className="rule-value">{actionText(t, entry)}</p>
+      {facts.length > 0 && (
+        <dl className="audit-facts">
+          {facts.map(({ label, text }) => (
+            <div key={label}>
+              <dt>{t.admin.fact(label)}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <p className="queue-facts">
+        <span>{actorName(t, entry)}</span>
+        <time dateTime={entry.createdAt}>{t.format.dateTime(entry.createdAt)}</time>
+      </p>
+    </li>
+  );
+}

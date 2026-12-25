@@ -1,6 +1,14 @@
 import createClient from 'openapi-fetch';
 import type { components, paths } from './platform.ts';
 
+export type AdminUser = components['schemas']['AdminUser'];
+export type ApiKey = components['schemas']['ApiKey'];
+export type AuditEntry = components['schemas']['AuditEntry'];
+export type Category = components['schemas']['Category'];
+export type Client = components['schemas']['Client'];
+export type ClientInput = components['schemas']['ClientInput'];
+export type Role = components['schemas']['Role'];
+export type Scope = components['schemas']['Scope'];
 export type User = components['schemas']['User'];
 export type Registration = components['schemas']['Registration'];
 export type Credentials = components['schemas']['Credentials'];
@@ -38,6 +46,8 @@ export const api = createClient<paths>({
 export class ApiError extends Error {
   readonly status: number;
   readonly fields: Record<string, string>;
+  /** Tells apart the reasons that share a status. */
+  readonly code: ErrorBody['code'];
   readonly retryAfterSeconds: number | null;
 
   constructor(response: Response, body: ErrorBody | undefined) {
@@ -45,6 +55,7 @@ export class ApiError extends Error {
     this.name = 'ApiError';
     this.status = response.status;
     this.fields = body?.fields ?? {};
+    this.code = body?.code;
     const retryAfter = Number(response.headers.get('Retry-After'));
     this.retryAfterSeconds = retryAfter > 0 ? retryAfter : null;
   }

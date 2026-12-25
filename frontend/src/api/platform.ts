@@ -804,13 +804,33 @@ export interface paths {
     put?: never;
     /**
      * Add a category
-     * @description Requires the `admin` role.
+     * @description The slug cannot be changed later. The change goes to the audit log. 409 means that the slug is taken. Requires the `admin` role.
      */
     post: operations['createCategory'];
     delete?: never;
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/admin/categories/{categoryId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Rename a category
+     * @description The slug stays. The change goes to the audit log. Requires the `admin` role.
+     */
+    patch: operations['renameCategory'];
     trace?: never;
   };
   '/admin/audit-log': {
@@ -920,7 +940,7 @@ export interface paths {
     put?: never;
     /**
      * Register a client
-     * @description Requires the `admin` role.
+     * @description The change goes to the audit log. 409 means that the name is taken. Requires the `admin` role.
      */
     post: operations['createModerationClient'];
     delete?: never;
@@ -939,7 +959,7 @@ export interface paths {
     get?: never;
     /**
      * Change limits or disable a client
-     * @description Requires the `admin` role.
+     * @description The change goes to the audit log. 409 means that the name is taken, or, with the code `own_key`, that it is the client of the platform and cannot be disabled. Requires the `admin` role.
      */
     put: operations['updateModerationClient'];
     post?: never;
@@ -964,7 +984,7 @@ export interface paths {
     put?: never;
     /**
      * Issue an API key
-     * @description Requires the `admin` role.
+     * @description The full key is only in this answer. The audit log gets its prefix and scopes. Requires the `admin` role.
      */
     post: operations['createModerationKey'];
     delete?: never;
@@ -985,7 +1005,7 @@ export interface paths {
     post?: never;
     /**
      * Revoke an API key
-     * @description Requires the `admin` role.
+     * @description The change goes to the audit log. 409 means that the platform itself uses this key. Requires the `admin` role.
      */
     delete: operations['revokeModerationKey'];
     options?: never;
@@ -1003,6 +1023,11 @@ export interface components {
       fields?: {
         [key: string]: string;
       };
+      /**
+       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client
+       * @enum {string}
+       */
+      code?: 'not_connected' | 'wrong_key' | 'no_admin_scope' | 'own_key';
     };
     /** @enum {string} */
     Role: 'viewer' | 'author' | 'moderator' | 'admin';
@@ -1294,11 +1319,17 @@ export interface components {
     };
     AuditEntry: {
       id: number;
-      /** Format: uuid */
+      /**
+       * Format: uuid
+       * @description Null for the command line and for deleted users
+       */
       actorId: string | null;
+      actorName: string | null;
       action: string;
       targetType: string;
       targetId: string;
+      /** @description Name and email of a user, title of a video or author of a comment. Null when the target is deleted or its name is in `details` */
+      targetName: string | null;
       details: {
         [key: string]: unknown;
       };
@@ -1347,6 +1378,8 @@ export interface components {
       createdAt: string;
       /** Format: date-time */
       revokedAt: string | null;
+      /** @description The platform itself uses this key, so it cannot be revoked */
+      isOwn: boolean;
     };
     NewApiKey: components['schemas']['ApiKey'] & {
       /** @description Full key, shown only once */
@@ -2895,6 +2928,38 @@ export interface operations {
       409: components['responses']['Conflict'];
     };
   };
+  renameCategory: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        categoryId: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Category'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+    };
+  };
   listAuditLog: {
     parameters: {
       query?: {
@@ -3246,6 +3311,7 @@ export interface operations {
       401: components['responses']['Unauthorized'];
       403: components['responses']['Forbidden'];
       404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
       502: components['responses']['BadGateway'];
     };
   };

@@ -269,3 +269,54 @@ export const thresholdsQuery = queryOptions({
   queryKey: [...moderationKey, 'thresholds'],
   queryFn: () => unwrap(api.GET('/moderation/thresholds')),
 });
+
+/** Everything in the administrator's panel. */
+export const adminKey = ['admin'];
+export const adminUsersKey = [...adminKey, 'users'];
+
+/** Users, the newest first. An empty search means all of them. */
+export const adminUsersQuery = (search: string) =>
+  infiniteQueryOptions({
+    queryKey: [...adminUsersKey, search],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/admin/users', {
+          params: {
+            query: { q: search || undefined, cursor: pageParam ?? undefined, limit: 20 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    placeholderData: keepPreviousData,
+  });
+
+export const auditQuery = infiniteQueryOptions({
+  queryKey: [...adminKey, 'audit'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/admin/audit-log', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+  // The administrator comes here to see what has just been done.
+  refetchOnMount: 'always',
+});
+
+/** Applications that use the moderation service, the oldest first. */
+export const clientsQuery = queryOptions({
+  queryKey: [...adminKey, 'clients'],
+  queryFn: () => unwrap(api.GET('/admin/moderation-clients')),
+});
+
+/** Keys without their secret part, the oldest first. */
+export const clientKeysQuery = (clientId: string) =>
+  queryOptions({
+    queryKey: [...adminKey, 'clients', clientId, 'keys'],
+    queryFn: () =>
+      unwrap(
+        api.GET('/admin/moderation-clients/{clientId}/keys', { params: { path: { clientId } } }),
+      ),
+  });

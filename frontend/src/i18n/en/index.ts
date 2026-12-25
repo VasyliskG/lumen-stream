@@ -1,4 +1,5 @@
 import type { Messages } from '../messages.ts';
+import { admin } from './admin.ts';
 import { auth } from './auth.tsx';
 import { catalog } from './catalog.tsx';
 import { common } from './common.tsx';
@@ -23,4 +24,5 @@ export const messages: Messages = {
   studio,
   moderation,
   notifications,
+  admin,
 };

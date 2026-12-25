@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { Link, Outlet, ScrollRestoration, useLocation, useNavigate } from 'react-router';
 import { api, unwrap } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
-import { isModerator } from '../auth/guards.ts';
+import { isAdmin, isModerator } from '../auth/guards.ts';
 import { SearchForm } from '../catalog/SearchForm.tsx';
 import { LanguageButton } from '../i18n/LanguageButton.tsx';
 import { useMessages } from '../i18n/context.ts';
@@ -86,6 +86,7 @@ function Account() {
         <Link to="/playlists">{t.common.playlists}</Link>
         <Link to="/studio">{t.common.studio}</Link>
         {isModerator(user) && <Link to="/moderation">{t.common.moderation}</Link>}
+        {isAdmin(user) && <Link to="/admin">{t.common.admin}</Link>}
         <LanguageButton />
         <button
           type="button"
