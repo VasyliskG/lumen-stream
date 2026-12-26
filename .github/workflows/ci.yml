@@ -61,7 +61,7 @@ jobs:
       - name: Test
         run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
       - name: Coverage of the core is at least 70 %
-        run: ../tests/scripts/coverage.sh backend coverage.out
+        run: ../tests/scripts/check-coverage.sh backend coverage.out
       - name: Build
         run: go build ./...
 
@@ -110,7 +110,7 @@ jobs:
       - name: Test
         run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
       - name: Coverage of the core is at least 70 %
-        run: ../tests/scripts/coverage.sh moderation coverage.out
+        run: ../tests/scripts/check-coverage.sh moderation coverage.out
       - name: Build
         run: go build ./...
       # The real models are too big for CI, "make moderation-model-test" checks them.

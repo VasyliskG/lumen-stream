@@ -83,9 +83,9 @@ test: ## Run all tests; with make services running, integration tests run too
 
 coverage: ## Count the coverage of the core as CI does (needs make services)
 	cd backend && $(TEST_ENV) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
-	tests/scripts/coverage.sh backend backend/coverage.out
+	tests/scripts/check-coverage.sh backend backend/coverage.out
 	cd moderation && $(TEST_ENV) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
-	tests/scripts/coverage.sh moderation moderation/coverage.out
+	tests/scripts/check-coverage.sh moderation moderation/coverage.out
 
 # After a failure the stack stays for a look; "tests/scripts/stack.sh down" removes it.
 e2e: ## Check the whole platform in a browser, on its own stack in Docker
