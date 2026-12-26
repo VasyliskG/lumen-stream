@@ -205,8 +205,8 @@ services:
     <<: *hardening
     networks: [site]
     environment:
-      API_UPSTREAM: http://api:8080
-      S3_UPSTREAM: http://s3:8333
+      API_UPSTREAM: api:8080
+      S3_UPSTREAM: s3:8333
     depends_on:
       api:
         condition: service_healthy

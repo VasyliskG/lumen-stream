@@ -4,14 +4,19 @@ How fast does the platform answer, and what makes people wait? The numbers come 
 
 ## Capacity
 
-**The first thing to end is ports of nginx, at about 470 API requests per second.** nginx opens a new connection to the API for every request, and a closed one keeps its port for a minute. There are 28 232 ports, so more than 470 requests per second for a minute use up all of them. Then viewers get 502 while the API has almost nothing to do. The catalog through nginx at a steady rate, 90 s each, [`results/proxy.csv`](results/proxy.csv):
+**nginx passes about 6600 API requests per second, then the processor of the machine ends.** Before DYP-102 it gave up at about 470: it opened a new connection to the API for every request, a closed one keeps its port for a minute, and there are 28 232 ports. Viewers got 502 while the API had almost nothing to do. Now nginx keeps connections open and uses them again. The catalog through nginx at a steady rate, 90 s for the first two rates and 30-57 s for the others, long enough to use up all ports twice in the old way. [`results/proxy.csv`](results/proxy.csv) has the numbers after the change:
 
-| Requests per second | p50, ms | p95, ms | Errors |
-| --- | --- | --- | --- |
-| 400 | 1.1 | 2.0 | 0 % |
-| 550 | 1.2 | 2.0 | 12 % |
+| Asked per second | Before: p50 / p95, ms | Before: errors | After: served | After: p50 / p95, ms | After: errors |
+| --- | --- | --- | --- | --- | --- |
+| 400 | 1.1 / 2.0 | 0 % | 400 | 0.8 / 1.5 | 0 % |
+| 550 | 1.2 / 2.0 | 12 % | 550 | 0.8 / 1.6 | 0 % |
+| 1000 | | | 1000 | 0.9 / 1.9 | 0 % |
+| 2000 | | | 2000 | 0.9 / 1.7 | 0 % |
+| 4000 | | | 3996 | 0.9 / 1.6 | 0 % |
+| 6000 | | | 5995 | 1.6 / 6.0 | 0 % |
+| 8000 | | | 6612 | 28.8 / 34.5 | 0 % |
 
-The servers behind nginx can do much more. To see how much, k6 sends requests to the API and the storage directly. Every client repeats one action without pauses for 10 s, so the number of clients is not the number of viewers: a viewer reads and watches between requests. [`results/capacity.csv`](results/capacity.csv) also has the processor use of every container.
+To see what the servers behind nginx can do, k6 sends requests to the API and the storage directly. Every client repeats one action without pauses for 10 s, so the number of clients is not the number of viewers: a viewer reads and watches between requests. [`results/capacity.csv`](results/capacity.csv) also has the processor use of every container.
 
 | Action | Clients | Per second | p50, ms | p95, ms | Errors | Machine busy |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -105,6 +110,7 @@ From sending to the automatic decision with both models, one at a time, millisec
 make moderation-model   # once
 make load               # about 30 minutes
 cd tests && node load/capacity.ts search   # one action, on a running stack
+cd tests && node load/capacity.ts proxy    # only nginx, about 6 minutes
 ```
 
 The first start downloads the demo videos and may wait ten minutes for Wikimedia.

@@ -9,7 +9,8 @@ COPY . .
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
-ENV API_UPSTREAM=http://api:8080 S3_UPSTREAM=http://s3:8333
+# The last one makes the image find the DNS server for the template.
+ENV API_UPSTREAM=api:8080 S3_UPSTREAM=s3:8333 NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
 COPY default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 8080
