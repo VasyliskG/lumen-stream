@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -142,16 +143,19 @@ func TestResultDoesNotDependOnThreads(t *testing.T) {
 	for user := range 300 {
 		for movie := range 200 {
 			if random.IntN(movie/10+2) == 0 {
-				fmt.Fprintf(&ratings, "%d,%d,%.1f,%d\n", user, movie, float64(random.IntN(10)+1)/2, random.IntN(300)*secondsInDay)
+				fmt.Fprintf(&ratings, "%d,%d,%.1f,%d\n", user, movie, float64(random.IntN(10)+1)/2, random.IntN(300)*secondsPerDay)
 			}
 		}
 	}
 	data := writeArchive(t, movies.String(), ratings.String())
 	for name := range methods {
+		baselines := []string{"popular", "popular-recent", methodALS}
+		baselines = slices.DeleteFunc(baselines, func(other string) bool { return other == name })
 		var first []byte
 		for _, threads := range []string{"1", "1", "7"} {
 			output := filepath.Join(t.TempDir(), "result.json")
-			if err := run([]string{"-data", data, "-method", name, "-threads", threads, "-json", output}, io.Discard, io.Discard); err != nil {
+			if err := run([]string{"-data", data, "-method", name, "-baseline", strings.Join(baselines, ","), "-split", splitDate, "-factors", "8",
+				"-threads", threads, "-json", output}, io.Discard, io.Discard); err != nil {
 				t.Fatal(err)
 			}
 			result, err := os.ReadFile(output)
@@ -164,10 +168,16 @@ func TestResultDoesNotDependOnThreads(t *testing.T) {
 				t.Errorf("%s with %s threads gives another result:\n%s\n%s", name, threads, first, result)
 			}
 		}
+		var got report
+		if err := json.Unmarshal(first, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Parameters.Date == "" || (got.Parameters.ALS != nil) != (name == methodALS) ||
+			len(got.Differences) != len(baselines) || got.Differences[1].Baseline != baselines[1] || got.Metrics.Diversity <= 0 {
+			t.Errorf("%s: result = %s", name, first)
+		}
 	}
 }
-
-const secondsInDay = 24 * 60 * 60
 
 func TestRunRefusesWrongInput(t *testing.T) {
 	movies := moviesHeader + "1,A,Drama\n2,B,Drama\n"
@@ -187,7 +197,11 @@ func TestRunRefusesWrongInput(t *testing.T) {
 	}
 	for _, args := range [][]string{{}, {"-method", "magic"}, {"-data", "x", "-threads", "0"}, {"-data", "x", "extra"},
 		{"-data", "x", "-neighbours", "0"}, {"-data", "x", "-user-limit", "0"}, {"-data", "x", "-shrinkage", "-1"},
-		{"-data", "x", "-content", "1.1"}, {"-data", "x", "-content", "NaN"}, {"-data", "missing.zip"}} {
+		{"-data", "x", "-content", "1.1"}, {"-data", "x", "-content", "NaN"},
+		{"-data", "x", "-factors", "0"}, {"-data", "x", "-steps", "0"}, {"-data", "x", "-regularization", "0"},
+		{"-data", "x", "-weight", "NaN"}, {"-data", "x", "-baseline", "magic"}, {"-data", "x", "-baseline", "popular"},
+		{"-data", "x", "-baseline", "als,"},
+		{"-data", "x", "-split", "magic"}, {"-data", "x", "-split", "date", "-validation"}, {"-data", "missing.zip"}} {
 		if err := run(args, io.Discard, io.Discard); err == nil {
 			t.Errorf("run(%q) must fail", args)
 		}
@@ -207,7 +221,7 @@ func TestEvaluateRefusesWrongLists(t *testing.T) {
 		"not in the catalog": {20},
 		"negative item":      {-1},
 	} {
-		if _, err := evaluate(list, cases, 20, 2); err == nil {
+		if _, _, err := evaluate(list, cases, make([][]int32, 20), 2); err == nil {
 			t.Errorf("%s: the list was accepted", name)
 		}
 	}

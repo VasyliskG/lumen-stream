@@ -40,6 +40,7 @@
     },
     "catalogCoverage": 0.0029913798024775932,
     "recommendedItems": 262,
+    "genreDiversity": 0.7946701238990017,
     "smallHistory": {
       "maxKnownPositives": 10,
       "users": 15946,

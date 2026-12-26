@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
@@ -12,6 +13,8 @@ const (
 	testShare = 5
 	// minPositives is the smallest number that gives at least one test item.
 	minPositives = testShare
+
+	secondsPerDay = 24 * 60 * 60
 )
 
 // split divides the ratings. Methods get only train and one query at a time;
@@ -20,6 +23,9 @@ type split struct {
 	// validation hides the test completely and splits what is left once more by
 	// the same rule. Parameters are chosen on this second split.
 	validation bool
+	// date is a common boundary for all users in Unix seconds. Without it every
+	// user has an own one.
+	date int64
 
 	train []recommendation.Event
 	cases []testCase
@@ -37,8 +43,8 @@ type splitStats struct {
 	Ratings        int `json:"ratings"`
 	Users          int `json:"users"`
 	EvaluatedUsers int `json:"evaluatedUsers"`
-	// DroppedUsers have too few positive interactions to be evaluated. These
-	// interactions stay in the training part.
+	// DroppedUsers have too few positive interactions to be evaluated. The ones
+	// before the boundary stay in the training part.
 	DroppedUsers  int `json:"droppedUsers"`
 	TrainPositive int `json:"trainPositives"`
 	TestPositive  int `json:"testPositives"`
@@ -56,7 +62,7 @@ func (s *split) add(user int64, ratings []rating) {
 	number := int32(s.stats.Users) //nolint:gosec // the set has far fewer users than 2^31
 	s.stats.Users++
 	s.stats.Ratings += len(ratings)
-	boundary := boundaryOf(ratings)
+	boundary, evaluated := s.boundary(ratings)
 	before, after := ratings[:boundary], ratings[boundary:]
 
 	for _, r := range before {
@@ -65,7 +71,7 @@ func (s *split) add(user int64, ratings []rating) {
 			s.stats.TrainPositive++
 		}
 	}
-	if len(after) == 0 {
+	if !evaluated {
 		s.stats.DroppedUsers++
 		return
 	}
@@ -73,10 +79,15 @@ func (s *split) add(user int64, ratings []rating) {
 	if before[len(before)-1].time == after[0].time {
 		s.stats.TiedUsers++
 	}
+	// The method must not learn when the test of the user begins, so the moment
+	// of the request is the last thing known about the user before it. A common
+	// date tells nothing about one user.
+	now := before[len(before)-1].time
+	if s.date != 0 {
+		now = s.date
+	}
 	test := testCase{query: recommendation.Query{
-		// The method must not learn when the test begins, so the moment of the
-		// request is the last thing known about the user before it.
-		Now:  before[len(before)-1].time,
+		Now:  now,
 		Seen: make([]int32, 0, len(before)),
 	}}
 	for _, r := range before {
@@ -95,6 +106,57 @@ func (s *split) add(user int64, ratings []rating) {
 	slices.Sort(test.query.Liked)
 	slices.Sort(test.relevant)
 	s.cases = append(s.cases, test)
+}
+
+// boundary returns the index of the first rating of the test and whether the
+// user can be evaluated.
+func (s *split) boundary(ratings []rating) (index int, evaluated bool) {
+	if s.date == 0 {
+		index = boundaryOf(ratings)
+		return index, index < len(ratings)
+	}
+	known, later := 0, 0
+	for _, r := range ratings {
+		switch {
+		case r.time < s.date:
+			index++
+			if r.positive {
+				known++
+			}
+		case r.positive:
+			later++
+		}
+	}
+	// The same smallest history as with own boundaries.
+	return index, known >= minPositives-minPositives/testShare && later > 0
+}
+
+// dayCounter finds the common date.
+type dayCounter map[int64]int
+
+func (c dayCounter) add(_ int64, ratings []rating) {
+	for _, r := range ratings {
+		if r.positive {
+			c[r.time/secondsPerDay]++
+		}
+	}
+}
+
+// date returns the first midnight (UTC) that leaves at most a fifth of all
+// positive ratings for the test.
+func (c dayCounter) date() int64 {
+	total, after := 0, 0
+	for _, count := range c {
+		total += count
+	}
+	days := slices.Sorted(maps.Keys(c))
+	for i := len(days) - 1; i >= 0; i-- {
+		after += c[days[i]]
+		if after > total/testShare {
+			return (days[i] + 1) * secondsPerDay
+		}
+	}
+	return 0
 }
 
 // boundaryOf returns where the last fifth of the positive ratings begins, or the

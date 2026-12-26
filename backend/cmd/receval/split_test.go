@@ -143,3 +143,54 @@ func TestMix(t *testing.T) {
 		t.Errorf("mix(0, 0) = %#x", got)
 	}
 }
+
+func TestSplitByDate(t *testing.T) {
+	s := &split{date: 100}
+	s.add(1, []rating{
+		{item: 6, time: 100, positive: true}, // the date itself is already the test
+		{item: 1, time: 10, positive: true}, {item: 2, time: 20, positive: true},
+		{item: 3, time: 30, positive: false}, {item: 4, time: 99, positive: true}, {item: 5, time: 40, positive: true},
+		{item: 7, time: 200, positive: false}, {item: 8, time: 300, positive: true},
+	})
+	// Too few before the date, nothing after it, only low ratings after it.
+	s.add(2, []rating{{item: 1, time: 97, positive: true}, {item: 2, time: 150, positive: true}})
+	s.add(3, []rating{{item: 1, time: 1, positive: true}, {item: 2, time: 2, positive: true}, {item: 3, time: 3, positive: true}, {item: 4, time: 4, positive: true}})
+	s.add(4, []rating{{item: 1, time: 1, positive: true}, {item: 2, time: 2, positive: true}, {item: 3, time: 3, positive: true}, {item: 4, time: 4, positive: true}, {item: 5, time: 101, positive: false}})
+	// Nothing at all before it.
+	s.add(5, []rating{{item: 1, time: 150, positive: true}})
+
+	want := splitStats{Ratings: 20, Users: 5, EvaluatedUsers: 1, DroppedUsers: 4, TrainPositive: 13, TestPositive: 2}
+	if s.stats != want {
+		t.Errorf("stats = %+v, want %+v", s.stats, want)
+	}
+	for _, event := range s.train {
+		if event.Time >= s.date {
+			t.Errorf("the training has %+v, which is not before the date", event)
+		}
+	}
+	if len(s.cases) != 1 {
+		t.Fatalf("%d test cases, want 1", len(s.cases))
+	}
+	got := s.cases[0]
+	if !slices.Equal(got.query.Seen, []int32{1, 2, 3, 4, 5}) || !slices.Equal(got.query.Liked, []int32{1, 2, 4, 5}) ||
+		!slices.Equal(got.relevant, []int32{6, 8}) || got.query.Now != 100 {
+		t.Errorf("test case = %+v", got)
+	}
+}
+
+func TestCommonDate(t *testing.T) {
+	days := dayCounter{}
+	for day := range int64(10) {
+		// The low rating must not count.
+		days.add(1, []rating{{time: day*secondsPerDay + 5, positive: true}, {time: 50 * secondsPerDay}})
+	}
+	// Days 8 and 9 have the last fifth.
+	if got := days.date(); got != 8*secondsPerDay {
+		t.Errorf("date = day %v, want 8", float64(got)/secondsPerDay)
+	}
+	// Day 8 is too large to fit into the fifth together with day 9.
+	days.add(2, []rating{{time: 8 * secondsPerDay, positive: true}, {time: 8 * secondsPerDay, positive: true}})
+	if got := days.date(); got != 9*secondsPerDay {
+		t.Errorf("date = day %v, want 9", float64(got)/secondsPerDay)
+	}
+}

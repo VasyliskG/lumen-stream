@@ -1,0 +1,110 @@
+{
+  "method": "item-based",
+  "dataset": {
+    "file": "ml-32m.zip",
+    "sha256": "e4a68655d7386b8f95f2f2424b2ff975dfdd15ffd59e0d864a14dca43e99d6ee",
+    "catalogItems": 87585
+  },
+  "parameters": {
+    "k": 10,
+    "positiveFrom": 4,
+    "testShare": 0.2,
+    "minPositives": 5,
+    "bootstrapResamples": 1000,
+    "bootstrapSeed": 30,
+    "date": "2018-09-29",
+    "similarity": {
+      "neighbours": 800,
+      "shrinkage": 0,
+      "contentWeight": 0,
+      "userLimit": 500
+    }
+  },
+  "split": {
+    "ratings": 32000204,
+    "users": 200948,
+    "evaluatedUsers": 7543,
+    "droppedUsers": 193405,
+    "trainPositives": 12751443,
+    "testPositives": 387365,
+    "usersWithTieAtBoundary": 0
+  },
+  "metrics": {
+    "precision": {
+      "mean": 0.14089884661275665,
+      "low": 0.1363515842503018,
+      "high": 0.14555216757258604
+    },
+    "recall": {
+      "mean": 0.0430101195172497,
+      "low": 0.04085660332083213,
+      "high": 0.04519485119563182
+    },
+    "ndcg": {
+      "mean": 0.16140114945424916,
+      "low": 0.15630231601993214,
+      "high": 0.16667886685501704
+    },
+    "catalogCoverage": 0.008894217046297882,
+    "recommendedItems": 779,
+    "genreDiversity": 0.7849630433884636,
+    "smallHistory": {
+      "maxKnownPositives": 10,
+      "users": 203,
+      "precision": {
+        "mean": 0.2566502463054189,
+        "low": 0.2192118226600986,
+        "high": 0.2945812807881777
+      },
+      "recall": {
+        "mean": 0.0772556278033543,
+        "low": 0.06101790529624352,
+        "high": 0.0929586242558339
+      },
+      "ndcg": {
+        "mean": 0.2943571968562136,
+        "low": 0.2533766653403084,
+        "high": 0.33325386910002386
+      }
+    }
+  },
+  "differences": [
+    {
+      "baseline": "popular-recent",
+      "precision": {
+        "mean": 0.002015113350125946,
+        "low": -0.001219673869813069,
+        "high": 0.005528304388174445
+      },
+      "recall": {
+        "mean": -0.007206556708033446,
+        "low": -0.00985516108588065,
+        "high": -0.0045715863350712736
+      },
+      "ndcg": {
+        "mean": 0.00470382803647525,
+        "low": 0.0010286220993466167,
+        "high": 0.00907470112208329
+      },
+      "smallHistory": {
+        "maxKnownPositives": 10,
+        "users": 203,
+        "precision": {
+          "mean": -0.03448275862068967,
+          "low": -0.06256157635467981,
+          "high": -0.009359605911330053
+        },
+        "recall": {
+          "mean": -0.01072680631303572,
+          "low": -0.02761969264368228,
+          "high": 0.006071562868730803
+        },
+        "ndcg": {
+          "mean": -0.017760634793466103,
+          "low": -0.04947358340483484,
+          "high": 0.011097116814854492
+        }
+      }
+    }
+  ]
+}
