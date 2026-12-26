@@ -90,7 +90,7 @@ From sending to the automatic decision with both models, one at a time, millisec
 | | |
 | --- | --- |
 | Date | 2026-12-26 |
-| Version | `76bd2d3` with the scripts of this folder |
+| Version | `7cef6de`, the servers without changes |
 | Machine | Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, no GPU |
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
