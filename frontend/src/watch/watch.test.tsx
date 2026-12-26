@@ -104,7 +104,7 @@ it('shows a published video to everyone and starts where the viewer stopped', as
   expect(screen.queryByText(/ще не опубліковане/)).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Редагувати' })).not.toBeInTheDocument();
   expect(FakeHls.last.config.startPosition).toBe(5);
-  expect(FakeHls.last.config.startLevel).toBe(0);
+  expect(FakeHls.last.config.startLevel).toBe(-1);
 });
 
 it('tells the author that others do not see the video yet', async () => {

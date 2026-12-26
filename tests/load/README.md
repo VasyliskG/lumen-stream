@@ -80,6 +80,8 @@ Before DYP-104 the API had as many connections as the machine has cores, 8, and 
 
 From opening the page of a video to the first frame on the screen, milliseconds. The page waits for the button of the player; here it is "pressed" at once, so the time has no human in it. Every visit has an empty cache. Raw data: [`results/start.csv`](results/start.csv).
 
+This table is about a player that always starts with the lowest quality. The final one measures the speed first, see below.
+
 | Network | Version | Visits | p50 | p95 | Longest |
 | --- | --- | --- | --- | --- | --- |
 | no limit | before DYP-103 | 30 | 137 | 217 | 270 |
@@ -90,10 +92,20 @@ From opening the page of a video to the first frame on the screen, milliseconds.
 The slow network is the profile "Slow 4G" of the developer tools in Chrome. What changed:
 
 - **JavaScript, styles and pages are compressed** when the image is built. A viewer of a video downloads 267 KB of scripts instead of 906 KB.
-- **The player starts with the lowest quality** and measures the speed with it. Before, the first segment had the best quality: 1.2 MB for 720p, almost 8 seconds.
+- **The player does not start with the best quality on a slow network.** Before, the first segment always had it: 1.2 MB for 720p, almost 8 seconds.
 - **The studio and the panels of moderators and administrators are separate files.** This gives little, 9 KB of 147 compressed: most of the main file is React, the router and the pages that viewers need.
 
-The price is a short time in low quality. Without a limit of the network the best quality comes 4.1 s after the first frame (10 visits, 4067-4117 ms), with the second segment. Before it was there at once.
+### The first quality
+
+The lowest quality at the start has a price: also on a fast network the best one came only with the second segment, 4.1 s after the first frame (10 visits, 4067-4117 ms). So the player now loads the smallest segment to measure the speed and then starts with the quality that fits. The three ways on one heavy 720p video, the median of 5-6 visits, first frame in milliseconds and its quality:
+
+| Network | Best first, before DYP-103 | Lowest first | Speed first, now |
+| --- | --- | --- | --- |
+| no limit | 342, 720p | 266, 360p | 450, 720p |
+| 20 Mbit/s, delay 40 ms | 1344, 720p | 856, 360p | 1783, 720p |
+| slow 4G | 16255, 720p | 9405, 360p | 9549, 360p |
+
+A viewer with a fast network waits a little longer but never sees 4 seconds of a poor picture, and the gain on the slow network stays. All three ways had compressed scripts. These numbers are from another, slower machine: Intel Xeon with 2 virtual cores, Chromium 158. Compare them only with each other.
 
 ## Delay of moderation
 
