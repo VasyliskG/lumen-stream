@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The whole platform for tests: its own containers, volumes and ports, so the data
+# of a developer stays untouched.
+#
+#   tests/scripts/stack.sh up            rules only, images pass without a check
+#   tests/scripts/stack.sh up models     with both moderation models
+#   tests/scripts/stack.sh demo          fills the running stack with the demo data
+#   tests/scripts/stack.sh compose ...   any docker compose command for this stack
+#   tests/scripts/stack.sh down          removes the stack with its data
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+export WEB_PORT=3100 API_PORT=8180 MODERATION_PORT=8190 POSTGRES_PORT=5532 REDIS_PORT=6479 S3_PORT=8433
+# The tests stand in place of a gateway in front of nginx: they name the address of
+# every person, and the limits of requests work as for different people.
+export API_TRUSTED_PROXIES=2
+compose() { docker compose -p lumen-tests -f infra/compose.yaml "$@"; }
+
+case ${1:-} in
+  up)
+    export MODERATION_SKIP_IMAGES=true
+    if [[ ${2:-} == models ]]; then
+      for model in text image; do
+        [[ -d moderation/models/$model ]] || { echo "no moderation/models/$model, run make moderation-model" >&2; exit 1; }
+      done
+      export MODERATION_SKIP_IMAGES=false MODERATION_TEXT_MODEL=/models/text MODERATION_IMAGE_MODEL=/models/image
+    fi
+    # A key is shown only once, so every start is from the beginning.
+    compose down -v --remove-orphans
+    compose up -d --build --wait --wait-timeout 300 moderation
+    MODERATION_API_KEY=$(compose exec -T moderation /moderation create-client platform \
+      --scopes check,review,configure,admin --requests-per-minute 10000)
+    [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::add-mask::$MODERATION_API_KEY"
+    export MODERATION_API_KEY MODERATION_URL=http://moderation:8090
+    compose up -d --build --wait --wait-timeout 300
+    ;;
+  demo)
+    # The rules of the demo belong to the client whose key the worker has.
+    MODERATION_API_KEY=$(docker inspect "$(compose ps -q worker)" --format '{{range .Config.Env}}{{println .}}{{end}}' |
+      sed -n 's/^MODERATION_API_KEY=//p')
+    export MODERATION_API_KEY MODERATION_URL=http://localhost:$MODERATION_PORT DEMO_API_URL=http://localhost:$API_PORT
+    export DATABASE_URL="postgres://lumen:lumen-dev-password@localhost:$POSTGRES_PORT/lumen?sslmode=disable"
+    export REDIS_URL=redis://localhost:$REDIS_PORT/0
+    export S3_ENDPOINT=http://localhost:$S3_PORT S3_PUBLIC_URL=http://localhost:$WEB_PORT
+    export S3_ACCESS_KEY=lumen S3_SECRET_KEY=lumen-dev-secret
+    export DEMO_PASSWORD='only for the test stack'
+    cd backend && go run ./cmd/demo
+    ;;
+  compose) compose "${@:2}" ;;
+  down) compose down -v --remove-orphans ;;
+  *)
+    grep '^#  ' "$0" >&2
+    exit 1
+    ;;
+esac

@@ -49,19 +49,19 @@ Rules and both models, milliseconds from the start of the request to the end of 
 
 | Request | At the same time | Requests | p50 | p95 | p99 | Longest | Requests per second |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| comment | 1 | 400 | 13 | 27 | 36 | 44 | 64.9 |
-| comment | 4 | 400 | 29 | 88 | 91 | 92 | 97.0 |
-| comment | 8 | 400 | 59 | 174 | 183 | 203 | 94.8 |
-| description, 4600 characters | 1 | 100 | 751 | 847 | 891 | 899 | 1.3 |
-| description, 4600 characters | 4 | 100 | 2945 | 5336 | 6224 | 6229 | 1.2 |
-| video, 20 frames | 1 | 100 | 1090 | 1765 | 2043 | 2055 | 0.8 |
-| video, 20 frames | 4 | 100 | 4050 | 5435 | 6914 | 6990 | 0.9 |
-| video of the platform, 12 frames and 3 texts | 1 | 100 | 690 | 891 | 1153 | 1158 | 1.4 |
+| comment | 1 | 400 | 12 | 26 | 37 | 41 | 67.3 |
+| comment | 4 | 400 | 30 | 88 | 115 | 134 | 94.2 |
+| comment | 8 | 400 | 58 | 171 | 177 | 180 | 97.4 |
+| description, 4600 characters | 1 | 100 | 727 | 761 | 781 | 791 | 1.4 |
+| description, 4600 characters | 4 | 100 | 2882 | 3029 | 3128 | 3132 | 1.4 |
+| video, 20 frames | 1 | 100 | 987 | 1046 | 1070 | 1094 | 1.0 |
+| video, 20 frames | 4 | 100 | 3779 | 3928 | 3942 | 3965 | 1.1 |
+| video of the platform, 12 frames and 3 texts | 1 | 100 | 626 | 657 | 665 | 672 | 1.6 |
 
-Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, CPU only. The service has its default settings: 4 threads for each model, one run of a model at a time. It took 809 MiB of memory after the measurement. The client and the database were on the same machine.
+Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, CPU only. The service has its default settings: 4 threads for each model, one run of a model at a time. It took 798 MiB of memory after the measurement. The client and the database were on the same machine.
 
-- **More requests at once do not mean more work done.** A model runs one check at a time, so from 4 comments at once the others wait in a queue, and four long descriptions take 3 s each instead of 0.8 s.
-- **Other tests ran on the machine for a part of the time**: at the end of the descriptions 4 at a time and during most of the videos. The numbers for comments and for one description at a time are free of that. The 95th and 99th percentiles of the videos are rather too high. In a run before this one, with more other work, the medians of single requests were within 10 %, but p95 of a description was 1.5 s and p50 of 8 comments at once 107 ms.
+- **More requests at once do not mean more work done.** A model runs one check at a time, so from 4 comments at once the others wait in a queue, and four long descriptions take 3 s each instead of 0.7 s.
+- **Nothing else ran on the machine.** An earlier measurement shared it with other tests: the medians were at most 10 % higher, but p99 of a video was almost two times higher.
 - With 100 requests the 99th percentile rests on the two slowest ones.
 
 ## Images
