@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('scripts/stack.sh', import.meta.url));
@@ -44,9 +44,6 @@ export function newAddress(): string {
 
 /** A Ukrainian word that no other test and no other run uses. */
 export function newWord(): string {
-  const letters = 'бгджзклмнптфцчш';
-  const vowels = 'аиоу';
-  return [...randomBytes(6)]
-    .map((n) => letters.charAt(n % letters.length) + vowels.charAt((n >> 4) % vowels.length))
-    .join('');
+  const any = (letters: string) => letters.charAt(randomInt(letters.length));
+  return Array.from({ length: 6 }, () => any('бгджзклмнптфцчш') + any('аиоу')).join('');
 }
