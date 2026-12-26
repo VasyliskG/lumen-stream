@@ -305,7 +305,7 @@ A new route of an API needs a row in `access_test.go` of its service, otherwise 
 make e2e          # the main scenarios in a browser, about 3 minutes
 make e2e-models   # the same for the moderation models, needs make moderation-model
 make coverage     # coverage of the core, needs make services
-make load         # start of a video and delays of moderation, needs the models and an idle machine
+make load         # capacity and delays, needs the models and an idle machine
 ```
 
 They need only Docker, Go and Node.js with pnpm. The tests start their own stack `lumen-tests` with other ports and volumes, so the data of a developer stays untouched, and the browser comes from the image of Playwright.

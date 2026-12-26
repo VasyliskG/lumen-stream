@@ -100,11 +100,11 @@ e2e-models: ## The same for the moderation models (needs make moderation-model)
 	cd tests && pnpm models
 	tests/scripts/stack.sh down
 
-load: ## Measure delays on an idle machine, see tests/load/README.md
+load: ## Measure capacity and delays on an idle machine, see tests/load/README.md
 	cd tests && pnpm install --frozen-lockfile
 	tests/scripts/stack.sh up models
 	tests/scripts/stack.sh demo
-	cd tests && pnpm start-time && node load/moderation.ts
+	cd tests && pnpm start-time && node load/capacity.ts && node load/moderation.ts
 	tests/scripts/stack.sh down
 
 lint: ## Run linters and type checks
