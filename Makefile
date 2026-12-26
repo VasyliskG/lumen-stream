@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load lint audit fmt build up down logs ps
 
 -include .env
 
@@ -80,6 +80,32 @@ test: ## Run all tests; with make services running, integration tests run too
 	cd backend && $(TEST_ENV) go test -race ./...
 	cd moderation && $(TEST_ENV) go test -race ./...
 	cd frontend && pnpm test
+
+coverage: ## Count the coverage of the core as CI does (needs make services)
+	cd backend && $(TEST_ENV) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
+	tests/scripts/coverage.sh backend backend/coverage.out
+	cd moderation && $(TEST_ENV) go test -coverpkg=./internal/... -coverprofile=coverage.out ./...
+	tests/scripts/coverage.sh moderation moderation/coverage.out
+
+# After a failure the stack stays for a look; "tests/scripts/stack.sh down" removes it.
+e2e: ## Check the whole platform in a browser, on its own stack in Docker
+	cd tests && pnpm install --frozen-lockfile
+	tests/scripts/stack.sh up
+	cd tests && pnpm e2e
+	tests/scripts/stack.sh down
+
+e2e-models: ## The same for the moderation models (needs make moderation-model)
+	cd tests && pnpm install --frozen-lockfile
+	tests/scripts/stack.sh up models
+	cd tests && pnpm models
+	tests/scripts/stack.sh down
+
+load: ## Measure capacity and delays on an idle machine, see tests/load/README.md
+	cd tests && pnpm install --frozen-lockfile
+	tests/scripts/stack.sh up models
+	tests/scripts/stack.sh demo
+	cd tests && node load/moderation.ts && pnpm start-time && node load/capacity.ts
+	tests/scripts/stack.sh down
 
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
