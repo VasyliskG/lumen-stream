@@ -277,6 +277,13 @@ jobs:
         run: |
           body=$(curl -fsS http://127.0.0.1:3000/api/v1/version)
           grep -q '"name":"lumen-stream"' <<<"$body"
+      - name: Only files of the build are compressed
+        run: |
+          site=http://127.0.0.1:3000
+          compressed() { curl -fsS -o /dev/null -D - -H 'Accept-Encoding: gzip' "$site$1" | grep -qi '^Content-Encoding: gzip'; }
+          compressed /
+          compressed "$(curl -fsS "$site/" | grep -o '/assets/index-[^"]*\.js')"
+          if compressed /api/v1/videos; then exit 1; fi
       - name: Sign up and sign in through the web proxy
         run: |
           auth=http://127.0.0.1:3000/api/v1

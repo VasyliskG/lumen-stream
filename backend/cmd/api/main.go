@@ -140,7 +140,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 			TrustedProxies: cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		// Longer than nginx keeps an idle connection (30 s in default.conf.template).
+		// Otherwise a request may come at the moment when the server closes it.
+		IdleTimeout: 120 * time.Second,
 	}
 
 	errCh := make(chan error, 1)

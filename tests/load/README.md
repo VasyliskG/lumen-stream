@@ -4,72 +4,108 @@ How fast does the platform answer, and what makes people wait? The numbers come 
 
 ## Capacity
 
-**The first thing to end is ports of nginx, at about 470 API requests per second.** nginx opens a new connection to the API for every request, and a closed one keeps its port for a minute. There are 28 232 ports, so more than 470 requests per second for a minute use up all of them. Then viewers get 502 while the API has almost nothing to do. The catalog through nginx at a steady rate, 90 s each, [`results/proxy.csv`](results/proxy.csv):
+**nginx passes about 6600 API requests per second, then the processor of the machine ends.** Before DYP-102 it gave up at about 470: it opened a new connection to the API for every request, a closed one keeps its port for a minute, and there are 28 232 ports. Viewers got 502 while the API had almost nothing to do. Now nginx keeps connections open and uses them again. The catalog through nginx at a steady rate, 90 s for the first two rates and 30-57 s for the others, long enough to use up all ports twice in the old way. [`results/proxy.csv`](results/proxy.csv) has the numbers after the change:
 
-| Requests per second | p50, ms | p95, ms | Errors |
-| --- | --- | --- | --- |
-| 400 | 1.1 | 2.0 | 0 % |
-| 550 | 1.2 | 2.0 | 12 % |
+| Asked per second | Before: p50 / p95, ms | Before: errors | After: served | After: p50 / p95, ms | After: errors |
+| --- | --- | --- | --- | --- | --- |
+| 400 | 1.1 / 2.0 | 0 % | 400 | 0.8 / 1.5 | 0 % |
+| 550 | 1.2 / 2.0 | 12 % | 550 | 0.8 / 1.6 | 0 % |
+| 1000 | | | 1000 | 0.9 / 1.9 | 0 % |
+| 2000 | | | 2000 | 0.9 / 1.7 | 0 % |
+| 4000 | | | 3996 | 0.9 / 1.6 | 0 % |
+| 6000 | | | 5995 | 1.6 / 6.0 | 0 % |
+| 8000 | | | 6612 | 28.8 / 34.5 | 0 % |
 
-The servers behind nginx can do much more. To see how much, k6 sends requests to the API and the storage directly. Every client repeats one action without pauses for 10 s, so the number of clients is not the number of viewers: a viewer reads and watches between requests. [`results/capacity.csv`](results/capacity.csv) also has the processor use of every container.
+To see what the servers behind nginx can do, k6 sends requests to the API and the storage directly. Every client repeats one action without pauses for 10 s, so the number of clients is not the number of viewers: a viewer reads and watches between requests. [`results/capacity.csv`](results/capacity.csv) also has the processor use of every container.
 
 | Action | Clients | Per second | p50, ms | p95, ms | Errors | Machine busy |
 | --- | --- | --- | --- | --- | --- | --- |
-| catalog | 1 | 1340 | 0.6 | 1.2 | 0 % | 17 % |
-| catalog | 4 | 4713 | 0.7 | 1.2 | 0 % | 53 % |
-| catalog | 16 | 7313 | 1.9 | 3.8 | 0 % | 81 % |
-| catalog | 64 | 7694 | 8.1 | 10.7 | 0 % | 82 % |
-| catalog | 256 | 7633 | 32.6 | 38.6 | 0 % | 82 % |
-| search | 1 | 2041 | 0.4 | 0.7 | 0 % | 18 % |
+| catalog | 1 | 1306 | 0.6 | 1.2 | 0 % | 18 % |
+| catalog | 4 | 4158 | 0.8 | 1.4 | 0 % | 54 % |
+| catalog | 16 | 7176 | 2.0 | 3.9 | 0 % | 79 % |
+| catalog | 64 | 7980 | 6.8 | 17.5 | 0 % | 85 % |
+| catalog | 256 | 7904 | 31.3 | 41.8 | 0 % | 86 % |
+| search | 1 | 1943 | 0.4 | 0.8 | 0 % | 17 % |
 | search | 4 | 7056 | 0.5 | 0.8 | 0 % | 52 % |
-| search | 16 | 11685 | 1.2 | 2.2 | 0 % | 77 % |
-| search | 64 | 11347 | 5.4 | 7.2 | 0 % | 78 % |
-| search | 256 | 11060 | 22.5 | 26.9 | 0 % | 78 % |
-| feed of a guest | 1 | 1460 | 0.5 | 1.1 | 0 % | 20 % |
-| feed of a guest | 4 | 5340 | 0.6 | 1.2 | 0 % | 51 % |
-| feed of a guest | 16 | 8514 | 1.6 | 3.6 | 0 % | 77 % |
-| feed of a guest | 64 | 8844 | 6.9 | 10.6 | 0 % | 78 % |
-| feed of a guest | 256 | 8973 | 27.5 | 36.1 | 0 % | 82 % |
-| feed of a viewer | 1 | 650 | 1.3 | 2.2 | 0 % | 15 % |
-| feed of a viewer | 4 | 2282 | 1.6 | 2.4 | 0 % | 50 % |
-| feed of a viewer | 16 | 3331 | 4.6 | 6.6 | 0 % | 76 % |
-| feed of a viewer | 64 | 3347 | 18.6 | 23.1 | 0 % | 75 % |
-| feed of a viewer | 256 | 3430 | 73.4 | 82.3 | 0 % | 77 % |
-| page of a video, 4 requests at once | 1 | 916 | 0.9 | 1.4 | 0 % | 36 % |
-| page of a video, 4 requests at once | 4 | 2038 | 1.7 | 2.6 | 0 % | 73 % |
-| page of a video, 4 requests at once | 16 | 2140 | 7.1 | 9.0 | 0 % | 76 % |
-| page of a video, 4 requests at once | 64 | 2125 | 29.5 | 34.8 | 0 % | 76 % |
-| page of a video, 4 requests at once | 256 | 2107 | 119.7 | 135.1 | 0 % | 75 % |
-| HLS segment | 1 | 1101 | 0.7 | 1.6 | 0 % | 18 % |
-| HLS segment | 4 | 4053 | 0.8 | 1.7 | 0 % | 60 % |
-| HLS segment | 16 | 6864 | 2.0 | 4.4 | 0 % | 82 % |
-| HLS segment | 64 | 6352 | 9.3 | 18.0 | 0 % | 85 % |
-| HLS segment | 256 | 6244 | 38.8 | 72.4 | 0 % | 91 % |
-| watch event | 1 | 450 | 1.8 | 4.0 | 0 % | 10 % |
-| watch event | 4 | 1829 | 1.9 | 3.4 | 0 % | 38 % |
-| watch event | 16 | 2961 | 4.9 | 8.1 | 0 % | 59 % |
-| watch event | 64 | 2623 | 22.0 | 38.0 | 0 % | 54 % |
-| watch event | 256 | 2429 | 99.8 | 158.9 | 0 % | 56 % |
+| search | 16 | 11957 | 1.2 | 2.3 | 0 % | 81 % |
+| search | 64 | 13575 | 4.3 | 7.8 | 0 % | 92 % |
+| search | 256 | 13382 | 18.4 | 24.3 | 0 % | 91 % |
+| feed of a guest | 1 | 1468 | 0.5 | 1.2 | 0 % | 20 % |
+| feed of a guest | 4 | 5460 | 0.6 | 1.1 | 0 % | 52 % |
+| feed of a guest | 16 | 8790 | 1.5 | 3.5 | 0 % | 77 % |
+| feed of a guest | 64 | 9166 | 5.6 | 16.9 | 0 % | 82 % |
+| feed of a guest | 256 | 8937 | 27.3 | 40.0 | 0 % | 84 % |
+| feed of a viewer | 1 | 642 | 1.4 | 2.0 | 0 % | 16 % |
+| feed of a viewer | 4 | 2179 | 1.7 | 2.5 | 0 % | 50 % |
+| feed of a viewer | 16 | 3334 | 4.5 | 7.2 | 0 % | 81 % |
+| feed of a viewer | 64 | 3509 | 17.7 | 24.3 | 0 % | 87 % |
+| feed of a viewer | 256 | 3517 | 71.8 | 81.5 | 0 % | 87 % |
+| page of a video, 4 requests at once | 1 | 1056 | 0.8 | 1.3 | 0 % | 39 % |
+| page of a video, 4 requests at once | 4 | 2169 | 1.6 | 2.7 | 0 % | 73 % |
+| page of a video, 4 requests at once | 16 | 2573 | 5.7 | 8.8 | 0 % | 83 % |
+| page of a video, 4 requests at once | 64 | 2547 | 24.1 | 30.7 | 0 % | 83 % |
+| page of a video, 4 requests at once | 256 | 2578 | 94.8 | 120.3 | 0 % | 84 % |
+| HLS segment | 1 | 1062 | 0.7 | 1.8 | 0 % | 18 % |
+| HLS segment | 4 | 4868 | 0.7 | 1.4 | 0 % | 60 % |
+| HLS segment | 16 | 6853 | 1.9 | 4.6 | 0 % | 81 % |
+| HLS segment | 64 | 6472 | 9.1 | 17.9 | 0 % | 85 % |
+| HLS segment | 256 | 6472 | 37.2 | 72.9 | 0 % | 92 % |
+| watch event | 1 | 507 | 1.8 | 2.8 | 0 % | 10 % |
+| watch event | 4 | 1828 | 1.9 | 3.3 | 0 % | 40 % |
+| watch event | 16 | 4043 | 3.7 | 5.6 | 0 % | 78 % |
+| watch event | 64 | 4433 | 13.9 | 18.6 | 0 % | 84 % |
+| watch event | 256 | 4396 | 56.4 | 70.8 | 0.01 % | 84 % |
 
-All actions stop growing at 16 clients. After that more clients only wait longer.
+After 16 clients the numbers hardly grow, and more clients mostly wait longer.
 
-- **Reading ends with the processor.** At the limit the machine is 75-91 % busy, k6 included. The API takes the most for the catalog and the feed of a guest, PostgreSQL for search, the feed of a viewer and the page of a video, SeaweedFS for segments. With 24 connections to the database instead of 8, reading became only 1-8 % faster.
-- **Watch events end with connections to the database.** The machine is half free, but all 8 connections of the API wait until PostgreSQL has written to the disk. With 24 connections the same step gave 3827 events per second instead of 2623.
-- **The limits of requests were on.** k6 names another address in every request, as a trusted proxy would, and events come from 4000 viewers, because one may send 60 a minute.
+- **Everything ends with the processor.** At the limit the machine is 77-92 % busy, k6 included. The API takes the most for the catalog and the feed of a guest, PostgreSQL for search, the feed of a viewer, the page of a video and watch events, SeaweedFS for segments.
+- **Watch events used to end with connections to the database,** 2623 per second at 64 clients with a half-free machine. See the next section.
+- **The limits of requests were on.** k6 names another address in every request, as a trusted proxy would, and events come from 4000 viewers, because one may send 60 a minute. At 256 clients a few of them got over it by chance, and these are the 0.01 % of errors.
+
+## Connections to the database
+
+Before DYP-104 the API had as many connections as the machine has cores, 8, and all of them waited while PostgreSQL wrote watch events to the disk. The table shows answers per second / p95 in milliseconds for 64 clients, the median of three runs of 10 s with the sizes in a changing order. Raw data: [`results/pool.csv`](results/pool.csv).
+
+| Action | 8 connections | 16 | 24 | 32 |
+| --- | --- | --- | --- | --- |
+| watch event | 2227 / 42.9 | 3510 / 25.6 | 4109 / 21.1 | 4408 / 19.7 |
+| catalog | 7400 / 11.5 | 7782 / 14.3 | 7980 / 17.9 | 7901 / 18.6 |
+| search | 11483 / 7.4 | 13132 / 7.4 | 13805 / 7.9 | 13934 / 8.8 |
+| feed of a viewer | 3232 / 23.1 | 3347 / 23.4 | 3542 / 24.1 | 3641 / 25.7 |
+| page of a video | 2191 / 33.7 | 2220 / 33.1 | 2319 / 32.3 | 2415 / 32.0 |
+
+**The choice is 24.** Watch events are 84 % faster than with 8, and no reading serves less. The price is the p95 of the catalog when the machine is full: 11.5 ms became 17.9 ms. 32 connections add only 7 % to watch events, and with a second worker they would take 104 of the 100 connections of PostgreSQL. `synchronous_commit` stays on: without it a crash loses events.
 
 ## Time to the first frame
 
 From opening the page of a video to the first frame on the screen, milliseconds. The page waits for the button of the player; here it is "pressed" at once, so the time has no human in it. Every visit has an empty cache. Raw data: [`results/start.csv`](results/start.csv).
 
-| Network | Visits | p50 | p95 | Longest |
-| --- | --- | --- | --- | --- |
-| no limit | 30 | 142 | 178 | 223 |
-| slow 4G: 1.44 Mbit/s, delay 562.5 ms | 30 | 14786 | 21057 | 21075 |
+This table is about a player that always starts with the lowest quality. The final one measures the speed first, see below.
 
-The slow network is the profile "Slow 4G" of the developer tools in Chrome. One visit to a drawn 720p video in detail shows where the 15-20 seconds go:
+| Network | Version | Visits | p50 | p95 | Longest |
+| --- | --- | --- | --- | --- | --- |
+| no limit | before DYP-103 | 30 | 137 | 217 | 270 |
+| no limit | after | 30 | 122 | 165 | 216 |
+| slow 4G: 1.44 Mbit/s, delay 562.5 ms | before DYP-103 | 30 | 14723 | 21084 | 21121 |
+| slow 4G: 1.44 Mbit/s, delay 562.5 ms | after | 30 | 8715 | 10257 | 10285 |
 
-- **JavaScript is not compressed.** nginx sends the main file, 484 KB, and the player, 354 KB, as they are: about 7 seconds together.
-- **The player starts with the best quality.** The first segment of 720p was 1.2 MB, almost 8 seconds, although a segment of 240p would be several times smaller.
+The slow network is the profile "Slow 4G" of the developer tools in Chrome. What changed:
+
+- **JavaScript, styles and pages are compressed** when the image is built. A viewer of a video downloads 267 KB of scripts instead of 906 KB.
+- **The player does not start with the best quality on a slow network.** Before, the first segment always had it: 1.2 MB for 720p, almost 8 seconds.
+- **The studio and the panels of moderators and administrators are separate files.** This gives little, 9 KB of 147 compressed: most of the main file is React, the router and the pages that viewers need.
+
+### The first quality
+
+The lowest quality at the start has a price: also on a fast network the best one came only with the second segment, 4.1 s after the first frame (10 visits, 4067-4117 ms). So the player now loads the smallest segment to measure the speed and then starts with the quality that fits. The three ways on one heavy 720p video, the median of 5-6 visits, first frame in milliseconds and its quality:
+
+| Network | Best first, before DYP-103 | Lowest first | Speed first, now |
+| --- | --- | --- | --- |
+| no limit | 342, 720p | 266, 360p | 450, 720p |
+| 20 Mbit/s, delay 40 ms | 1344, 720p | 856, 360p | 1783, 720p |
+| slow 4G | 16255, 720p | 9405, 360p | 9549, 360p |
+
+A viewer with a fast network waits a little longer but never sees 4 seconds of a poor picture, and the gain on the slow network stays. All three ways had compressed scripts. These numbers are from another, slower machine: Intel Xeon with 2 virtual cores, Chromium 158. Compare them only with each other.
 
 ## Delay of moderation
 
@@ -90,7 +126,7 @@ From sending to the automatic decision with both models, one at a time, millisec
 | | |
 | --- | --- |
 | Date | 2026-12-26 |
-| Version | `7cef6de`, the servers without changes |
+| Version | the branch of DYP-102, DYP-103 and DYP-104. "Before" is `7cef6de`; the delay of moderation was measured only there |
 | Machine | Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, no GPU |
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
@@ -105,6 +141,7 @@ From sending to the automatic decision with both models, one at a time, millisec
 make moderation-model   # once
 make load               # about 30 minutes
 cd tests && node load/capacity.ts search   # one action, on a running stack
+cd tests && node load/capacity.ts proxy    # only nginx, about 6 minutes
 ```
 
 The first start downloads the demo videos and may wait ten minutes for Wikimedia.

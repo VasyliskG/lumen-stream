@@ -31,6 +31,10 @@ The state of the platform before it is opened to the internet, by the [OWASP Top
 - Until its link expires, an author can upload the source again after the conversion. Nobody sees that file, but it stays in the storage until the video is deleted.
 - Files open with `Content-Security-Policy: sandbox` and `nosniff`, so an uploaded file does not run as a page of the site.
 
+## Compression
+
+Only the files of the build are compressed, ahead of time; answers of the API, playlists with signed links and event streams are not, because the size of a compressed answer with a secret next to a text of a user can give the secret away (BREACH).
+
 ## Keys of the moderation service
 
 - A key has only the scopes it needs, is shown once and stops working at once after it is revoked. Every client has its own limit and sees only its own checks.

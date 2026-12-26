@@ -93,7 +93,7 @@ The API server reads its settings from environment variables:
 | `API_ADDR` | `:8080` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
-| `DATABASE_URL` | required | PostgreSQL connection string |
+| `DATABASE_URL` | required | PostgreSQL connection string. `pool_max_conns` in it limits the connections of one process; without it the limit is the number of processor cores, at least 4. In Docker it is 24 for `api` and `worker` and 8 for the moderation service. All processes together must leave some of the 100 connections of PostgreSQL for a backup and for a manual connection |
 | `REDIS_URL` | required | Redis connection string |
 | `S3_ENDPOINT` | required | object storage address for the servers |
 | `S3_PUBLIC_URL` | required | address of the site in the browser; upload links are signed for it |

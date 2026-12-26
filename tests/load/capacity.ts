@@ -1,7 +1,7 @@
 // Finds how many requests the platform serves: more and more clients repeat one
 // action until the number of answers stops growing. Also shows whose processor
 // time is spent. The servers are measured without nginx, and nginx separately,
-// because it gives up first. node load/capacity.ts [action ...]
+// at a steady rate. node load/capacity.ts [action | proxy ...]
 import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, tmpdir } from 'node:os';
@@ -14,9 +14,11 @@ import { inParallel, Person, publishedVideos, site } from './site.ts';
 const image = 'grafana/k6:2.4.0';
 const steps = [1, 4, 16, 64, 256];
 const seconds = 10;
-// A port is free again after a minute, so a shorter test would show nothing.
-const proxySeconds = 90;
-const proxyRates = [400, 550];
+const proxyRates = [400, 550, 1000, 2000, 4000, 6000, 8000];
+// A closed connection keeps its port for a minute. The test is long enough to use up
+// all ports if every request takes a new one.
+const ports = 28_232;
+const proxySeconds = (rate: number) => Math.min(90, Math.max(30, Math.ceil((2 * ports) / rate)));
 // An own limit of events for every viewer is 60 a minute, and the load needs more.
 const viewers = 4000;
 // These have votes, so their feed is personal.
@@ -161,7 +163,7 @@ async function measureProxy(folder: string) {
   writeFileSync(file, 'rate,per_second,p50_ms,p95_ms,failed\n');
   for (const rate of proxyRates) {
     await freePorts();
-    const env = { ACTION: 'catalog', RATE: rate, DURATION: `${proxySeconds}s`, THROUGH_WEB: 1 };
+    const env = { ACTION: 'catalog', RATE: rate, DURATION: `${proxySeconds(rate)}s`, THROUGH_WEB: 1 };
     log(file, `${rate},${numbers(await k6(folder, { ...env, TARGET: address('web', 8080) }))}`);
   }
 }
@@ -178,8 +180,9 @@ const folder = mkdtempSync(join(tmpdir(), 'lumen-load-'));
 chmodSync(folder, 0o755); // k6 works as another user
 try {
   await prepare(folder);
-  await measureServers(folder, wanted.length ? wanted : all);
-  if (!wanted.length) await measureProxy(folder);
+  const actions = wanted.length ? wanted.filter((name) => name !== 'proxy') : all;
+  if (actions.length) await measureServers(folder, actions);
+  if (!wanted.length || wanted.includes('proxy')) await measureProxy(folder);
 } finally {
   rmSync(folder, { recursive: true });
 }

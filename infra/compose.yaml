@@ -7,7 +7,9 @@ name: lumen-stream
 # Settings that api and worker share.
 x-backend-environment: &backend-environment
   APP_ENV: ${APP_ENV:-development}
-  DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/${POSTGRES_DB:-lumen}?sslmode=disable
+  # Each process opens at most this many connections, on any number of processor cores.
+  # PostgreSQL accepts 100: api, two workers and moderation take up to 80.
+  DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/${POSTGRES_DB:-lumen}?sslmode=disable&pool_max_conns=24
   REDIS_URL: redis://redis:6379/0
   S3_ENDPOINT: http://s3:8333
   # Browsers reach the bucket through the web server, on the same address as the site.
@@ -165,7 +167,7 @@ services:
     environment:
       MODERATION_ADDR: ":8090"
       APP_ENV: ${APP_ENV:-development}
-      DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/moderation?sslmode=disable
+      DATABASE_URL: postgres://${POSTGRES_USER:-lumen}:${POSTGRES_PASSWORD:-lumen-dev-password}@postgres:5432/moderation?sslmode=disable&pool_max_conns=8
       REDIS_URL: redis://redis:6379/0
       S3_ENDPOINT: http://s3:8333
       # Moderators open images by signed links to this address, through the web server.
@@ -205,8 +207,8 @@ services:
     <<: *hardening
     networks: [site]
     environment:
-      API_UPSTREAM: http://api:8080
-      S3_UPSTREAM: http://s3:8333
+      API_UPSTREAM: api:8080
+      S3_UPSTREAM: s3:8333
     depends_on:
       api:
         condition: service_healthy

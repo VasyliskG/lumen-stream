@@ -5,11 +5,40 @@ map $http_x_forwarded_proto $strict_transport {
     https "max-age=31536000";
 }
 
+# Addresses of other containers change when they are created again, so nginx asks for
+# them every few seconds and does not need a restart.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+
+# A new connection for every request keeps its port for a minute after it is closed,
+# and under load the ports end. So connections stay open for the next requests. Only
+# idle ones are counted here: an open stream takes no place. nginx has to close them
+# first, otherwise a request meets a closed connection and the viewer gets 502. The
+# servers wait 120 seconds.
+upstream api {
+    zone api 128k;
+    server ${API_UPSTREAM} resolve;
+    keepalive 64;
+    keepalive_timeout 30s;
+}
+
+upstream storage {
+    zone storage 128k;
+    server ${S3_UPSTREAM} resolve;
+    keepalive 64;
+    keepalive_timeout 30s;
+}
+
 server {
     listen 8080;
     root /usr/share/nginx/html;
     index index.html;
     server_tokens off;
+
+    # The image has a compressed copy of every page, script, style and drawing. nginx
+    # sends it as it is and compresses nothing itself, so answers of the API stay
+    # uncompressed: see BREACH in docs/security.md.
+    gzip_static on;
+    gzip_vary on;
 
     # Scripts, styles and requests only from this address. The player feeds the video
     # element from memory and works in a worker, so both need blob:.
@@ -26,9 +55,11 @@ server {
         try_files $uri =404;
     }
 
-    # API requests go to the Go server; API_UPSTREAM is substituted at container start.
+    # API requests go to the Go server.
     location /api/ {
-        proxy_pass ${API_UPSTREAM};
+        proxy_pass http://api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $http_host;
         # The API takes the client address from the end of this list, so entries that
         # the client has written itself do not matter.
@@ -43,8 +74,9 @@ server {
             deny all;
         }
         client_max_body_size 500m;
-        proxy_pass ${S3_UPSTREAM};
+        proxy_pass http://storage;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_request_buffering off;
         proxy_set_header Host $http_host;
         proxy_set_header Cookie "";
@@ -62,8 +94,9 @@ server {
         limit_except GET {
             deny all;
         }
-        proxy_pass ${S3_UPSTREAM};
+        proxy_pass http://storage;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $http_host;
         proxy_set_header Cookie "";
         add_header Content-Security-Policy "sandbox; default-src 'none'; frame-ancestors 'none'" always;

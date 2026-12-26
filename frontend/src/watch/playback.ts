@@ -60,6 +60,10 @@ export function play(
 
     const hls = new Hls({
       startPosition: startSeconds || -1,
+      // By default the first segment has the first quality of the playlist, the best one,
+      // and a slow network loads it for many seconds. With -1 the player loads the lowest
+      // one only to measure the speed and then starts with the quality that fits it.
+      startLevel: -1,
       // By default the player waits up to a minute before it reports a problem.
       fragLoadPolicy: {
         default: {
