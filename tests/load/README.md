@@ -66,15 +66,20 @@ All actions stop growing at 16 clients. After that more clients only wait longer
 
 From opening the page of a video to the first frame on the screen, milliseconds. The page waits for the button of the player; here it is "pressed" at once, so the time has no human in it. Every visit has an empty cache. Raw data: [`results/start.csv`](results/start.csv).
 
-| Network | Visits | p50 | p95 | Longest |
-| --- | --- | --- | --- | --- |
-| no limit | 30 | 142 | 178 | 223 |
-| slow 4G: 1.44 Mbit/s, delay 562.5 ms | 30 | 14786 | 21057 | 21075 |
+| Network | Version | Visits | p50 | p95 | Longest |
+| --- | --- | --- | --- | --- | --- |
+| no limit | before DYP-103 | 30 | 137 | 217 | 270 |
+| no limit | after | 30 | 122 | 165 | 216 |
+| slow 4G: 1.44 Mbit/s, delay 562.5 ms | before DYP-103 | 30 | 14723 | 21084 | 21121 |
+| slow 4G: 1.44 Mbit/s, delay 562.5 ms | after | 30 | 8715 | 10257 | 10285 |
 
-The slow network is the profile "Slow 4G" of the developer tools in Chrome. One visit to a drawn 720p video in detail shows where the 15-20 seconds go:
+The slow network is the profile "Slow 4G" of the developer tools in Chrome. What changed:
 
-- **JavaScript is not compressed.** nginx sends the main file, 484 KB, and the player, 354 KB, as they are: about 7 seconds together.
-- **The player starts with the best quality.** The first segment of 720p was 1.2 MB, almost 8 seconds, although a segment of 240p would be several times smaller.
+- **JavaScript, styles and pages are compressed** when the image is built. A viewer of a video downloads 267 KB of scripts instead of 906 KB.
+- **The player starts with the lowest quality** and measures the speed with it. Before, the first segment had the best quality: 1.2 MB for 720p, almost 8 seconds.
+- **The studio and the panels of moderators and administrators are separate files.** This gives little, 9 KB of 147 compressed: most of the main file is React, the router and the pages that viewers need.
+
+The price is a short time in low quality. Without a limit of the network the best quality comes 4.1 s after the first frame (10 visits, 4067-4117 ms), with the second segment. Before it was there at once.
 
 ## Delay of moderation
 

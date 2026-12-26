@@ -28,7 +28,7 @@ const { FakeHls } = vi.hoisted(() => {
     stopLoad = vi.fn();
     once = vi.fn();
     attachMedia = vi.fn();
-    constructor(readonly config: { startPosition: number }) {
+    constructor(readonly config: { startPosition: number; startLevel: number }) {
       FakeHls.last = this;
     }
     on(event: string, listener: Listener) {
@@ -104,6 +104,7 @@ it('shows a published video to everyone and starts where the viewer stopped', as
   expect(screen.queryByText(/ще не опубліковане/)).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Редагувати' })).not.toBeInTheDocument();
   expect(FakeHls.last.config.startPosition).toBe(5);
+  expect(FakeHls.last.config.startLevel).toBe(0);
 });
 
 it('tells the author that others do not see the video yet', async () => {

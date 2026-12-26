@@ -4,6 +4,8 @@ import { newAddress } from '../stack.ts';
 import { inParallel, percentile, publishedVideos } from './site.ts';
 
 const runs = 30;
+// Waiting for the best quality takes seconds of playback, so only some visits do it.
+const runsToBest = 10;
 // "Slow 4G" of the developer tools in Chrome.
 const slow4G = {
   latency: 562.5,
@@ -22,7 +24,8 @@ declare global {
 test('time from opening a page to the first frame', async ({ browser }) => {
   test.setTimeout(15 * 60_000);
   const videos = await publishedVideos();
-  const lines = ['network,run,video,ms'];
+  const lines = ['network,run,video,ms,best_quality_ms'];
+  const toBest: number[] = [];
   for (const [network, conditions] of Object.entries(networks)) {
     // A slow network leaves the processor idle, so three visits do not disturb each other.
     const times = await inParallel(runs, conditions ? 3 : 1, async (run) => {
@@ -55,7 +58,25 @@ test('time from opening a page to the first frame', async ({ browser }) => {
       });
       const ms = Number(await frame.jsonValue());
       expect(ms).toBeGreaterThan(0);
-      lines.push(`${network},${run + 1},${video?.id},${ms.toFixed(0)}`);
+      let best = '';
+      if (!conditions && run < runsToBest) {
+        // The list starts with "automatic", then the best quality. A vertical video has
+        // its quality in the width.
+        const seen = await page.waitForFunction(
+          () => {
+            const element = document.querySelector('video');
+            const label = document.querySelector('#quality option:nth-child(2)')?.textContent;
+            if (!element || !label) return 0;
+            const size = Math.min(element.videoWidth, element.videoHeight);
+            return size >= Number.parseInt(label) && performance.now();
+          },
+          undefined,
+          { timeout: 60_000 },
+        );
+        toBest.push(Number(await seen.jsonValue()) - ms);
+        best = toBest.at(-1)?.toFixed(0) ?? '';
+      }
+      lines.push(`${network},${run + 1},${video?.id},${ms.toFixed(0)},${best}`);
       await context.close();
       return ms;
     });
@@ -63,5 +84,6 @@ test('time from opening a page to the first frame', async ({ browser }) => {
       `| ${network} | ${runs} | ${[0.5, 0.95, 1].map((p) => percentile(times, p).toFixed(0)).join(' | ')} |`,
     );
   }
+  console.log(`best quality after the first frame, ms: ${toBest.map((ms) => ms.toFixed(0)).join()}`);
   writeFileSync(new URL('results/start.csv', import.meta.url), `${lines.join('\n')}\n`);
 });

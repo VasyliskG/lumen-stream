@@ -1,11 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { redirect, type RouteObject } from 'react-router';
-import { AdminLayout } from './admin/AdminLayout.tsx';
-import { AuditPage } from './admin/AuditPage.tsx';
-import { CategoriesPage } from './admin/CategoriesPage.tsx';
-import { ClientPage } from './admin/ClientPage.tsx';
-import { ClientsPage } from './admin/ClientsPage.tsx';
-import { UsersPage } from './admin/UsersPage.tsx';
 import {
   requireAdmin,
   requireChannel,
@@ -21,22 +15,16 @@ import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { movedCatalogUrl } from './catalog/filter.ts';
 import { FeedPage } from './feed/FeedPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
-import { ModerationPage } from './moderation/ModerationPage.tsx';
-import { RulesPage } from './moderation/RulesPage.tsx';
 import { NotificationsPage } from './notifications/NotificationsPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
 import { PlaylistPage } from './playlists/PlaylistPage.tsx';
 import { PlaylistsPage } from './playlists/PlaylistsPage.tsx';
 import { SubscriptionsPage } from './social/SubscriptionsPage.tsx';
-import { ChannelPage } from './studio/ChannelPage.tsx';
-import { EditVideoPage } from './studio/EditVideoPage.tsx';
-import { NewVideoPage } from './studio/NewVideoPage.tsx';
-import { StatsPage } from './studio/StatsPage.tsx';
-import { StudioPage } from './studio/StudioPage.tsx';
-import { VideoStatsPage } from './studio/VideoStatsPage.tsx';
 import { Layout } from './ui/Layout.tsx';
 import { WatchPage } from './watch/WatchPage.tsx';
 
+// Most viewers never open the studio and the panels of moderators and administrators,
+// so these pages load on demand.
 export function createRoutes(queryClient: QueryClient): RouteObject[] {
   return [
     {
@@ -73,41 +61,98 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'playlists', loader: requireUser(queryClient), element: <PlaylistsPage /> },
             { path: 'playlists/:playlistId', element: <PlaylistPage /> },
             { path: 'videos/:videoId', element: <WatchPage /> },
-            { path: 'studio', loader: requireChannel(queryClient), element: <StudioPage /> },
-            { path: 'studio/new', loader: requireChannel(queryClient), element: <NewVideoPage /> },
+            {
+              path: 'studio',
+              loader: requireChannel(queryClient),
+              lazy: { Component: async () => (await import('./studio/StudioPage.tsx')).StudioPage },
+            },
+            {
+              path: 'studio/new',
+              loader: requireChannel(queryClient),
+              lazy: {
+                Component: async () => (await import('./studio/NewVideoPage.tsx')).NewVideoPage,
+              },
+            },
             {
               path: 'studio/videos/:videoId',
               loader: requireChannel(queryClient),
-              element: <EditVideoPage />,
+              lazy: {
+                Component: async () => (await import('./studio/EditVideoPage.tsx')).EditVideoPage,
+              },
             },
             {
               path: 'studio/videos/:videoId/stats',
               loader: requireChannel(queryClient),
-              element: <VideoStatsPage />,
+              lazy: {
+                Component: async () => (await import('./studio/VideoStatsPage.tsx')).VideoStatsPage,
+              },
             },
-            { path: 'studio/stats', loader: requireChannel(queryClient), element: <StatsPage /> },
-            { path: 'studio/channel', loader: requireUser(queryClient), element: <ChannelPage /> },
+            {
+              path: 'studio/stats',
+              loader: requireChannel(queryClient),
+              lazy: { Component: async () => (await import('./studio/StatsPage.tsx')).StatsPage },
+            },
+            {
+              path: 'studio/channel',
+              loader: requireUser(queryClient),
+              lazy: {
+                Component: async () => (await import('./studio/ChannelPage.tsx')).ChannelPage,
+              },
+            },
             {
               path: 'moderation',
               loader: requireModerator(queryClient),
-              element: <ModerationPage />,
+              lazy: {
+                Component: async () =>
+                  (await import('./moderation/ModerationPage.tsx')).ModerationPage,
+              },
             },
             {
               path: 'moderation/rules',
               loader: requireModerator(queryClient),
-              element: <RulesPage />,
+              lazy: {
+                Component: async () => (await import('./moderation/RulesPage.tsx')).RulesPage,
+              },
             },
             {
               path: 'admin',
               loader: requireAdmin(queryClient),
-              element: <AdminLayout />,
+              lazy: {
+                Component: async () => (await import('./admin/AdminLayout.tsx')).AdminLayout,
+              },
               children: [
                 { index: true, loader: () => redirect('/admin/users') },
-                { path: 'users', element: <UsersPage /> },
-                { path: 'categories', element: <CategoriesPage /> },
-                { path: 'clients', element: <ClientsPage /> },
-                { path: 'clients/:clientId', element: <ClientPage /> },
-                { path: 'audit', element: <AuditPage /> },
+                {
+                  path: 'users',
+                  lazy: {
+                    Component: async () => (await import('./admin/UsersPage.tsx')).UsersPage,
+                  },
+                },
+                {
+                  path: 'categories',
+                  lazy: {
+                    Component: async () =>
+                      (await import('./admin/CategoriesPage.tsx')).CategoriesPage,
+                  },
+                },
+                {
+                  path: 'clients',
+                  lazy: {
+                    Component: async () => (await import('./admin/ClientsPage.tsx')).ClientsPage,
+                  },
+                },
+                {
+                  path: 'clients/:clientId',
+                  lazy: {
+                    Component: async () => (await import('./admin/ClientPage.tsx')).ClientPage,
+                  },
+                },
+                {
+                  path: 'audit',
+                  lazy: {
+                    Component: async () => (await import('./admin/AuditPage.tsx')).AuditPage,
+                  },
+                },
               ],
             },
             { path: '*', element: <NotFoundPage /> },

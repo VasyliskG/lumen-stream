@@ -7,6 +7,15 @@ import { defineConfig } from 'vite';
 // form of a proxy rule would replace the header.
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Without this the code that pages share is cut into about twenty small files,
+        // and on a slow network every request costs more than the file.
+        codeSplitting: { groups: [{ name: 'shared', minShareCount: 2 }] },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': 'http://localhost:8080',

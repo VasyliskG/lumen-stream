@@ -34,6 +34,12 @@ server {
     index index.html;
     server_tokens off;
 
+    # The image has a compressed copy of every page, script, style and drawing. nginx
+    # sends it as it is and compresses nothing itself, so answers of the API stay
+    # uncompressed: see BREACH in docs/security.md.
+    gzip_static on;
+    gzip_vary on;
+
     # Scripts, styles and requests only from this address. The player feeds the video
     # element from memory and works in a worker, so both need blob:.
     add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; media-src 'self' blob:; worker-src blob:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;

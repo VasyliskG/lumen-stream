@@ -6,7 +6,9 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY . .
-RUN pnpm build
+# nginx sends the compressed copies, see gzip_static in default.conf.template.
+RUN pnpm build && \
+    find dist -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' \) -exec gzip -9 -k {} +
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine
 # The last one makes the image find the DNS server for the template.
