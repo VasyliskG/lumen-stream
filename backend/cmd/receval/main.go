@@ -29,6 +29,8 @@ type report struct {
 	Parameters parameters `json:"parameters"`
 	Split      splitStats `json:"split"`
 	Metrics    metrics    `json:"metrics"`
+	// Differences are this method minus every baseline.
+	Differences []difference `json:"differences,omitempty"`
 }
 
 type dataset struct {
@@ -45,8 +47,11 @@ type parameters struct {
 	Resamples     int     `json:"bootstrapResamples"`
 	BootstrapSeed int     `json:"bootstrapSeed"`
 	// Validation tells that the numbers are not about the test.
-	Validation bool                       `json:"validation,omitempty"`
+	Validation bool `json:"validation,omitempty"`
+	// Date is the common boundary of all users, if there is one.
+	Date       string                     `json:"date,omitempty"`
 	Similarity *recommendation.Parameters `json:"similarity,omitempty"`
+	ALS        *alsParameters             `json:"als,omitempty"`
 }
 
 func main() {
@@ -68,20 +73,38 @@ func run(args []string, stdout, stderr io.Writer) error {
 	output := flags.String("json", "", "file for the result in JSON (optional)")
 	threads := flags.Int("threads", runtime.GOMAXPROCS(0), "number of threads; it does not change the result")
 	validation := flags.Bool("validation", false, "hide the test and measure on the last fifth of the rest; for choosing parameters")
+	baseline := flags.String("baseline", "", "methods to compare with on the same users, separated by commas (optional)")
+	boundary := flags.String("split", splitUser, splitUser+": every user has an own boundary; "+splitDate+": one date for all")
 	similarity := recommendation.DefaultParameters
 	flags.IntVar(&similarity.Neighbours, "neighbours", similarity.Neighbours, "similar items per item, for item-based methods")
 	flags.Float64Var(&similarity.Shrinkage, "shrinkage", similarity.Shrinkage, "correction for few common users, for item-based methods")
 	flags.Float64Var(&similarity.ContentWeight, "content", similarity.ContentWeight, "weight of genres from 0 to 1, for "+methodContent)
 	flags.IntVar(&similarity.UserLimit, "user-limit", similarity.UserLimit, "latest positives of one user that count, for item-based methods")
+	factors := defaultALS
+	flags.IntVar(&factors.Factors, "factors", factors.Factors, "length of a vector, for "+methodALS)
+	flags.Float64Var(&factors.Regularization, "regularization", factors.Regularization, "penalty for long vectors, for "+methodALS)
+	flags.Float64Var(&factors.Weight, "weight", factors.Weight, "additional weight of a positive interaction, for "+methodALS)
+	flags.IntVar(&factors.Steps, "steps", factors.Steps, "steps of the training, for "+methodALS)
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	build, known := methods[*name]
+	var baselines []string
+	if *baseline != "" {
+		baselines = strings.Split(*baseline, ",")
+	}
+	wrongBaseline := func(other string) bool { return methods[other] == nil || other == *name }
 	switch {
 	case flags.NArg() > 0:
 		return fmt.Errorf("unexpected argument %q", flags.Arg(0))
 	case !known:
 		return fmt.Errorf("unknown method %q, want one of: %s", *name, names)
+	case slices.ContainsFunc(baselines, wrongBaseline):
+		return fmt.Errorf("-baseline %q must have only other methods of: %s", *baseline, names)
+	case *boundary != splitUser && *boundary != splitDate:
+		return fmt.Errorf("unknown split %q", *boundary)
+	case *boundary == splitDate && *validation:
+		return errors.New("nothing is chosen on the split by date, so it has no -validation")
 	case *data == "":
 		return errors.New("-data is not set")
 	case *threads < 1:
@@ -90,20 +113,25 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return errors.New("-neighbours and -user-limit must be at least 1")
 	case !(similarity.Shrinkage >= 0) || !(similarity.ContentWeight >= 0 && similarity.ContentWeight <= 1):
 		return errors.New("-shrinkage must not be negative, -content must be from 0 to 1")
-	}
-	if *name == methodItemBased {
-		similarity.ContentWeight = 0
+	case factors.Factors < 1 || factors.Steps < 1:
+		return errors.New("-factors and -steps must be at least 1")
+	case !(factors.Regularization > 0) || !(factors.Weight >= 0):
+		return errors.New("-regularization must be positive, -weight must not be negative")
 	}
 
 	start := time.Now()
-	source, genres, parts, err := load(*data, *validation)
+	source, genres, parts, err := load(*data, *validation, *boundary == splitDate)
 	if err != nil {
 		return fmt.Errorf("%s: %w", *data, err)
 	}
 	loaded := time.Now()
-	m := build(training{events: parts.train, genres: genres}, similarity, *threads)
+	learned := training{events: parts.train, genres: genres}
+	options := settings{similarity: similarity, als: factors, threads: *threads, progress: func(step int, loss float64) {
+		_, _ = fmt.Fprintf(stderr, "step %d: loss %.0f, %.1fs\n", step, loss, time.Since(loaded).Seconds())
+	}}
+	m := build(learned, options)
 	built := time.Now()
-	measured, err := evaluate(m, parts.cases, source.Items, *threads)
+	measured, users, err := evaluate(m, parts.cases, genres, *threads)
 	if err != nil {
 		return fmt.Errorf("%s: %w", *name, err)
 	}
@@ -111,8 +139,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 		K: cutoff, PositiveFrom: positiveFrom, TestShare: 1.0 / testShare, MinPositives: minPositives,
 		Resamples: resamples, BootstrapSeed: bootstrapSeed, Validation: *validation,
 	}
-	if *name == methodItemBased || *name == methodContent {
+	if parts.date != 0 {
+		chosen.Date = time.Unix(parts.date, 0).UTC().Format(time.DateOnly)
+	}
+	switch *name {
+	case methodItemBased:
+		similarity.ContentWeight = 0
 		chosen.Similarity = &similarity
+	case methodContent:
+		chosen.Similarity = &similarity
+	case methodALS:
+		chosen.ALS = &factors
 	}
 	result := report{
 		Method:     *name,
@@ -124,6 +161,18 @@ func run(args []string, stdout, stderr io.Writer) error {
 	_, _ = fmt.Fprintf(stderr, "read and split %.1fs, build %.1fs, evaluate %.1fs, total %.1fs, peak memory %d MiB\n",
 		loaded.Sub(start).Seconds(), built.Sub(loaded).Seconds(), time.Since(built).Seconds(),
 		time.Since(start).Seconds(), peakMemory())
+	median, slow := answerTimes(m, parts.cases)
+	_, _ = fmt.Fprintf(stderr, "one answer: median %.3f ms, 99 %% within %.3f ms\n",
+		float64(median.Microseconds())/1000, float64(slow.Microseconds())/1000)
+
+	// The baselines come after the measurement of memory and time.
+	for _, other := range baselines {
+		_, others, err := evaluate(methods[other](learned, options), parts.cases, genres, *threads)
+		if err != nil {
+			return fmt.Errorf("%s: %w", other, err)
+		}
+		result.Differences = append(result.Differences, compare(users, others, other, parts.cases, *threads))
+	}
 
 	if *output != "" {
 		if err := writeJSON(*output, result); err != nil {
@@ -133,7 +182,13 @@ func run(args []string, stdout, stderr io.Writer) error {
 	return printTable(stdout, result)
 }
 
-func load(name string, validation bool) (dataset, [][]int32, *split, error) {
+// Values of -split.
+const (
+	splitUser = "user"
+	splitDate = "date"
+)
+
+func load(name string, validation, byDate bool) (dataset, [][]int32, *split, error) {
 	sum, err := checksum(name)
 	if err != nil {
 		return dataset{}, nil, nil, err
@@ -148,6 +203,13 @@ func load(name string, validation bool) (dataset, [][]int32, *split, error) {
 		return dataset{}, nil, nil, err
 	}
 	parts := &split{validation: validation}
+	if byDate {
+		days := dayCounter{}
+		if err := files.readRatings(catalog, days.add); err != nil {
+			return dataset{}, nil, nil, err
+		}
+		parts.date = days.date()
+	}
 	if err := files.readRatings(catalog, parts.add); err != nil {
 		return dataset{}, nil, nil, err
 	}
@@ -183,10 +245,15 @@ func printTable(w io.Writer, r report) error {
 			row.name, cutoff, row.value.Mean, row.value.Low, row.value.High)
 	}
 	_, _ = fmt.Fprintf(table, "Coverage\t%.5f\t%d items\n", r.Metrics.Coverage, r.Metrics.RecommendedItems)
+	_, _ = fmt.Fprintf(table, "Diversity\t%.5f\n", r.Metrics.Diversity)
 	if few := r.Metrics.SmallHistory; few != nil {
 		_, _ = fmt.Fprintf(table, "\nAt most %d known positives\t%d users\n", few.MaxPositives, few.Users)
 		_, _ = fmt.Fprintf(table, "Precision@%d\t%.5f\nRecall@%d\t%.5f\nNDCG@%d\t%.5f\n",
 			cutoff, few.Precision.Mean, cutoff, few.Recall.Mean, cutoff, few.NDCG.Mean)
+	}
+	for _, d := range r.Differences {
+		_, _ = fmt.Fprintf(table, "\nMinus %s\tMean\t95%% interval\n", d.Baseline)
+		_, _ = fmt.Fprintf(table, "NDCG@%d\t%+.5f\t%+.5f to %+.5f\n", cutoff, d.NDCG.Mean, d.NDCG.Low, d.NDCG.High)
 	}
 	return table.Flush()
 }

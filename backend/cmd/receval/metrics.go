@@ -50,6 +50,29 @@ func discount(place int) float64 {
 	return 1 / math.Log2(float64(place+2))
 }
 
+// diversity is the mean of 1 - the Jaccard index of genres over the pairs of the
+// list. A film without genres says nothing, so its pairs do not count. Without
+// any pairs the result is not a number.
+func diversity(list []int32, genres [][]int32) float64 {
+	sum, pairs := 0.0, 0
+	for i, a := range list {
+		for _, b := range list[:i] {
+			if len(genres[a]) == 0 || len(genres[b]) == 0 {
+				continue
+			}
+			common := 0
+			for _, genre := range genres[a] {
+				if slices.Contains(genres[b], genre) {
+					common++
+				}
+			}
+			sum += 1 - float64(common)/float64(len(genres[a])+len(genres[b])-common)
+			pairs++
+		}
+	}
+	return sum / float64(pairs)
+}
+
 // bootstrap draws users with replacement and takes the 2.5th and the 97.5th
 // percentile of the means. Every resample has its own generator, so the result
 // does not depend on the number of threads.

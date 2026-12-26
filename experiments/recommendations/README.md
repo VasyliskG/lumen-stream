@@ -1,19 +1,31 @@
 # Offline evaluation of recommendations
 
-One command measures any recommendation method on open data. The methods are in `backend/internal/recommendation`, the same code that the platform will use; the evaluation is `backend/cmd/receval`. Popularity is the lower limit that every other method must beat.
+One command measures any recommendation method on open data. The methods of the platform are in `backend/internal/recommendation`, the same code that the site runs; the evaluation is `backend/cmd/receval`. ALS is only for comparison, so its code is there too. Popularity is the lower limit that every other method must beat.
 
 ## Result
 
 MovieLens 32M, 198,979 users, K = 10. Mean over users and its 95 % confidence interval:
 
-| Method | Precision@10 | Recall@10 | NDCG@10 | Coverage of the catalog |
-| --- | --- | --- | --- | --- |
-| `popular` | 0.0551 (0.0547-0.0556) | 0.0529 (0.0523-0.0535) | 0.0713 (0.0706-0.0719) | 0.30 % (262 films) |
-| `popular-recent` | 0.0703 (0.0698-0.0707) | 0.0772 (0.0764-0.0779) | 0.0942 (0.0935-0.0948) | 1.21 % (1060 films) |
-| `item-based` | 0.0923 (0.0917-0.0929) | 0.0994 (0.0987-0.1003) | 0.1261 (0.1253-0.1269) | 3.00 % (2631 films) |
-| `item-based-content` | **0.0946** (0.0940-0.0952) | **0.1022** (0.1014-0.1030) | **0.1293** (0.1285-0.1301) | 3.25 % (2846 films) |
+| Method | Precision@10 | Recall@10 | NDCG@10 | Coverage of the catalog | Diversity |
+| --- | --- | --- | --- | --- | --- |
+| `popular` | 0.0551 (0.0547-0.0556) | 0.0529 (0.0523-0.0535) | 0.0713 (0.0706-0.0719) | 0.30 % (262 films) | 0.795 |
+| `popular-recent` | 0.0703 (0.0698-0.0707) | 0.0772 (0.0764-0.0779) | 0.0942 (0.0935-0.0948) | 1.21 % (1060 films) | 0.793 |
+| `item-based` | 0.0923 (0.0917-0.0929) | 0.0994 (0.0986-0.1003) | 0.1261 (0.1253-0.1269) | 3.00 % (2631 films) | 0.783 |
+| `item-based-content` | 0.0946 (0.0940-0.0952) | 0.1022 (0.1014-0.1030) | 0.1293 (0.1285-0.1300) | **3.25 %** (2846 films) | 0.749 |
+| `als` | **0.1162** (0.1155-0.1168) | **0.1253** (0.1244-0.1261) | **0.1561** (0.1553-0.1569) | 2.00 % (1754 films) | 0.759 |
 
-The full numbers are in [`results/`](results). `popular-recent` is the stricter lower limit, and both item-based methods beat it in every column: with genres NDCG is 37 % higher. Most of this comes from common users; genres add 2.5 %.
+The full numbers are in [`results/`](results). **ALS is the most accurate method**: its NDCG is 21 % higher than that of `item-based-content`. It recommends fewer different films.
+
+The difference between two methods is measured on the same users, so its interval is much narrower than the two separate ones:
+
+| Difference of NDCG@10 | All users | At most 10 known positives |
+| --- | --- | --- |
+| `popular-recent` - `popular` | +0.0229 (0.0224 to 0.0235) | +0.0410 (0.0383 to 0.0438) |
+| `item-based` - `popular-recent` | +0.0320 (0.0313 to 0.0326) | +0.0175 (0.0143 to 0.0209) |
+| `item-based-content` - `item-based` | +0.0031 (0.0029 to 0.0033) | +0.0020 (0.0010 to 0.0031) |
+| `als` - `item-based-content` | +0.0269 (0.0263 to 0.0275) | +0.0212 (0.0186 to 0.0237) |
+
+No interval has zero, so none of the differences is a chance in the choice of users. The one from genres is real but small, 2.5 %.
 
 Users with a small history, at most 10 known positives (15,946 users):
 
@@ -21,10 +33,58 @@ Users with a small history, at most 10 known positives (15,946 users):
 | --- | --- | --- | --- |
 | `popular` | 0.0135 | 0.0882 | 0.0501 |
 | `popular-recent` | 0.0238 | 0.1545 | 0.0911 |
-| `item-based` | 0.0266 | 0.1715 | 0.1086 |
+| `item-based` | 0.0265 | 0.1715 | 0.1086 |
 | `item-based-content` | 0.0270 | 0.1749 | 0.1106 |
+| `als` | **0.0337** | **0.2187** | **0.1318** |
 
-Here the gain is smaller, 21 % of NDCG, because there is less to compare with. Recall is higher than for all users only because these users have one or two test items.
+Recall is higher than for all users only because these users have one or two test items.
+
+### One date for all users
+
+Above, every user has an own boundary, so the methods also learn from later events of other people. This is the main weakness of the protocol. The second split has one boundary for everyone, 2018-09-29: training is before it, the test is after it, and the request comes at this moment. Nothing was chosen on this split.
+
+| Method | Precision@10 | Recall@10 | NDCG@10 | Coverage | Diversity |
+| --- | --- | --- | --- | --- | --- |
+| `popular` | 0.0959 | 0.0278 | 0.1087 (0.1048-0.1129) | 0.36 % | 0.797 |
+| `popular-recent` | 0.1389 | 0.0502 | 0.1567 (0.1522-0.1614) | 0.25 % | 0.765 |
+| `item-based` | 0.1409 | 0.0430 | 0.1614 (0.1563-0.1667) | 0.89 % | 0.785 |
+| `item-based-content` | 0.1441 | 0.0439 | 0.1646 (0.1595-0.1699) | 1.00 % | 0.752 |
+| `als` | **0.1728** | **0.0555** | **0.1963** (0.1907-0.2020) | **1.62 %** | 0.759 |
+
+| Difference | NDCG@10 | Recall@10 |
+| --- | --- | --- |
+| `item-based` - `popular-recent` | +0.0047 (0.0010 to 0.0091) | -0.0072 (-0.0099 to -0.0046) |
+| `item-based-content` - `popular-recent` | +0.0079 (0.0039 to 0.0123) | -0.0063 (-0.0090 to -0.0035) |
+| `als` - `popular-recent` | +0.0396 (0.0348 to 0.0447) | +0.0053 (0.0023 to 0.0084) |
+| `als` - `item-based-content` | +0.0317 (0.0286 to 0.0348) | +0.0116 (0.0097 to 0.0136) |
+
+- **By NDCG and precision the order of the methods is the same**, and the advantage of ALS over the item-based method stays, 19 %.
+- **The advantage of the item-based methods over `popular-recent` almost disappears**: 5 % instead of 37 % for `item-based-content`, and by recall they are worse. So the first table is too kind to them. Later events of other people are a likely reason, but not the only possible one: here the users are different too.
+- Only 7543 users have at least 4 positives before the date and one after it. Most people use MovieLens for a short time, so these are mostly loyal users with long histories, and the numbers of the two splits must not be compared directly, only the order.
+- Only 203 of them have a small history. There `popular-recent` is the best (NDCG 0.312), and ALS (0.267) is worse than it by 0.045 (0.008 to 0.085). This group is too small and too special for a general rule, but it does not confirm the advantage of ALS for new users.
+
+### Cost
+
+The whole run on an Intel Core Ultra 7 255H (virtual machine, 8 virtual cores):
+
+| | `popular-recent` | `item-based` | `item-based-content` | `als` |
+| --- | --- | --- | --- | --- |
+| Training | 0.1 s | 2.9 s | 12 s | **28 min** |
+| One answer, median / 99 % within | under 0.01 ms | 0.05 / 0.5 ms | 0.06 / 0.5 ms | 1.1 / 3.5 ms |
+| Peak memory with the data | 1313 MiB | 1546 MiB | 2330 MiB | 2042 MiB |
+| New like of a viewer | does not matter | counts at once | counts at once | counts at once, one system of equations |
+| New video without likes | no | no | yes, by genres after the next training | no |
+| Why is it recommended | popular | similar to a liked one | similar to a liked one | no simple answer |
+
+### Why the platform uses the item-based method
+
+ALS is better in this experiment, and the difference is clear on both splits. The platform still uses `item-based-content`, for reasons that these metrics do not show:
+
+- A young site has few likes, and most videos have none. ALS knows nothing about a video without likes, while tags and the category work from the first hour. The experiment does not measure this: MovieLens has many ratings.
+- The same table of neighbours gives both the feed and the block "similar videos", and every recommendation has a reason that can be shown and checked.
+- The similarities are counted every hour in one thread next to the conversion of videos. The training of ALS with the chosen parameters takes 140 times longer.
+
+The price of this choice is accuracy. When the site has enough views, ALS is the first candidate to replace the method, and it should then be compared on the views of the site. Fewer factors and steps make it cheaper: on the validation part 64 factors and 10 steps give 0.1422 instead of 0.1474, still more than 0.1290 of `item-based-content`.
 
 ## Data
 
@@ -53,7 +113,9 @@ The data is not in this repository. Its README allows research use under these c
    - Recall: hits / all test items of the user.
    - NDCG: a hit on place *i* gives 1 / log2(*i* + 1); the sum is divided by the best possible one for min(10, test items).
    - Coverage: the share of the catalog that at least one user got.
-8. **Confidence interval**: bootstrap over users, 1000 resamples, seed 30, percentiles 2.5 and 97.5. All methods get the same resamples.
+   - Diversity: 1 - the Jaccard index of the genres, the mean over all pairs in the list and then over users. Films without genres do not count.
+8. **Confidence interval**: bootstrap over users, 1000 resamples, seed 30, percentiles 2.5 and 97.5. All methods get the same resamples. For a **difference** the scores of the two methods are subtracted for every user first, and the resamples are made of these differences.
+9. **The split by date** changes only the boundary. It is the first midnight (UTC) that leaves at most 20 % of all positives after it, so nobody picked the date by hand. A user needs at least 4 positives before it and 1 after it, the same smallest history as in point 3. The 30 days of `popular-recent` end at this date.
 
 The command stops with an error if a method returns more than 10 items, a repeated, seen or unknown one.
 
@@ -63,6 +125,8 @@ The command stops with an error if a method returns more than 10 items, a repeat
 - `popular-recent`: the same number, but only for the 30 full days before the day of the request; empty places are filled from `popular`. Every user has an own boundary, so there is no common "last month". In the evaluation the request comes at the time of the last known rating of the user, on the platform it will be the current time. The length of 30 days was chosen before the first run and not tuned, because tuning on the test would make the result too good.
 - `item-based`: "who liked this also liked that". The films similar to those that the user liked get the sum of the similarities; empty places are filled from `popular-recent`.
 - `item-based-content`: the same, but common genres also make films similar.
+
+- `als`: a matrix factorization, see [below](#als). Empty places are filled from `popular-recent`.
 
 Equal counts are ordered by film number.
 
@@ -86,6 +150,24 @@ Every film keeps its best neighbours; equal ones are ordered by popularity and t
 
 **A user with thousands of ratings.** The work grows with the square of the history, so only the latest 500 positives of a user make films similar. In the training part the longest history has 4420. The limit touches 1327 users (0.7 %) and drops 2.3 % of the interactions and 19 % of the pairs. It does not make the result worse: on the validation part NDCG is 0.1264 with the limit and 0.1260 without it. The recommendations for such a user still use the whole history.
 
+### ALS
+
+Alternating least squares for implicit feedback: Hu, Koren, Volinsky. 2008. Collaborative Filtering for Implicit Feedback Datasets. ICDM '08, 263-272. <https://doi.org/10.1109/ICDM.2008.22>
+
+Every user *u* and film *i* get a vector, *x(u)* and *y(i)*, and the score is their product. The vectors minimize
+
+```text
+sum over all u, i of c(u, i) * (p(u, i) - x(u) * y(i))^2 + regularization * (sum |x|^2 + sum |y|^2)
+p = 1, c = 1 + weight   for a positive interaction in the training part
+p = 0, c = 1            for everything else
+```
+
+- While the films are fixed, the best vector of every user is the solution of a system of linear equations, and the other way round. One step solves the users and then the films, so the loss can only go down; the command prints it after every step.
+- The vector of the viewer is solved at the moment of the request from the liked films. So a new like and a new viewer need no new training, a new film does.
+- The first vectors are random with the fixed seed 35. Sums have a fixed order, so the number of threads changes nothing.
+- The search for the best ten films goes from the longest vectors to the shortest and stops when no film that is left can get into the list. It finds the same films as a full search.
+- The tests compare the solution with the full formula of the paper solved by elimination, the result of the training with a minimum known from a formula, and the loss with the sum over all pairs.
+
 ### Choice of parameters
 
 The parameters were chosen without the test. `-validation` removes the test part of every user and splits the rest once more by the same rule, the last 20 % of positives. `scripts/tune.sh` tries the grid there and writes [`results/tuning.tsv`](results/tuning.tsv); the test was run after the choice was made.
@@ -103,37 +185,43 @@ First neighbours and shrinkage were chosen without genres, then the weight for t
 - Shrinkage does not help here: a pair needs two common users anyway, and the films of MovieLens have many.
 - A large weight is harmful: from 0.4 the method is not much better than `popular-recent` or worse, because thousands of films have exactly the same genres.
 
+ALS got the same number of tries, 28, on the same validation part. `scripts/tune-als.sh` writes [`results/tuning-als.tsv`](results/tuning-als.tsv).
+
+| Parameter of ALS | Tried | Chosen |
+| --- | --- | --- |
+| Regularization | 10, 30, 100, 300, 1000 | 300 |
+| Weight | 5, 10, 20, 40 | 5 |
+| Factors | 16, 32, 64, 128, 256 | 256 |
+| Steps | 5, 10, 15, 20, 30 | 30 |
+
+First regularization and weight were chosen together with 64 factors and 10 steps, then the factors, then the steps. Weight, factors and steps are at the edge of the grid, so ALS could be a little better still; the grid was not extended, to keep the effort equal. The last doublings give little: 256 factors 0.0009 more than 128, and 30 steps 0.0004 more than 10.
+
 The platform uses other values, 30 neighbours, shrinkage 20 and weight 0.3, see `backend/internal/recommendation/updater.go`. They are **not** measured by this experiment: a young site has a few viewers per video, so common viewers are mostly chance, and tags tell more than twenty genres. They were chosen by looking at the lists of the demo videos and should be measured again when there are real views.
 
 ## How to repeat
 
-Linux with Go, 250 MB of disk and 2.5 GB of free memory. From the root of the repository:
+Linux with Go, 250 MB of disk and 4 GB of free memory. From the root of the repository:
 
 ```bash
 experiments/recommendations/scripts/fetch.sh      # downloads and checks ml-32m.zip
-cd backend
-for method in popular popular-recent item-based item-based-content; do
-  go run ./cmd/receval -data ../experiments/recommendations/data/ml-32m.zip \
-    -method "$method" -json "../experiments/recommendations/results/$method.json"
-done
-git diff --exit-code ../experiments/recommendations/results    # nothing changed
-../experiments/recommendations/scripts/tune.sh                 # the choice of parameters, about 7 minutes and 5 GB of memory
+experiments/recommendations/scripts/test.sh       # all methods, both splits: about an hour, almost all of it is ALS
+git diff --exit-code experiments/recommendations/results       # nothing changed
+experiments/recommendations/scripts/tune.sh       # the choice of parameters, about 7 minutes and 5 GB of memory
+experiments/recommendations/scripts/tune-als.sh   # the same for ALS, about 2 hours and 4 GB of memory
 ```
 
-The archive is read without unpacking. The result does not depend on `-threads`: runs of `item-based` with 1, 4 and 8 threads and of `item-based-content` with 4 and 8 gave the same files. For development use `fetch.sh ml-latest-small`.
+`test.sh popular item-based` measures only the named methods. For one run:
 
-On an Intel Core Ultra 7 255H (virtual machine, 8 virtual cores):
+```bash
+cd backend
+go run ./cmd/receval -data ../experiments/recommendations/data/ml-32m.zip -method item-based -baseline popular-recent -split date
+```
 
-| Method | Total | Reading and splitting | Peak memory |
-| --- | --- | --- | --- |
-| `popular` | 12 s | 11 s | 849 MiB |
-| `popular-recent` | 13 s | 11 s | 1150 MiB |
-| `item-based` | 16 s | 9 s | 1481 MiB |
-| `item-based-content` | 26 s | 9 s | 2494 MiB |
+The archive is read without unpacking. The result does not depend on `-threads`: runs of `item-based` with 1, 4 and 8 threads and of `item-based-content` with 4 and 8 gave the same files. ALS was compared on the full data with 3 and 5 threads after one step with 256 factors, because all steps do the same. Another processor architecture can round differently and change the last digits. For development use `fetch.sh ml-latest-small`.
 
 ## Limits
 
-- **The boundary is different for every user**, so the training part has events of other people that are later than the test of this user. `popular` counts them, although a real site could not know them at that time. `popular-recent` looks only at the days before the request, but fills empty places from `popular`. The item-based methods also learn from later events of other people, so a part of their advantage over `popular-recent` can come from there.
+- **The boundary is different for every user** in the main split, so the training part has events of other people that are later than the test of this user, which a real site could not know. `popular-recent` is affected least, because it looks only at the days before the request. The [split by date](#one-date-for-all-users) has no such events, but only 7543 users, and their test can be years after the training.
 - **MovieLens has ratings of films, not views of videos.** The result compares methods with each other and does not predict the quality on the platform.
 - A film without a rating is not proof of dislike, so a good recommendation can count as a miss. Users with fewer than 10 test items cannot get a precision of 1 even from a perfect method.
 - All users of the set rated at least 20 films. The result says nothing about guests and new users.

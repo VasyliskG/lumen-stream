@@ -409,6 +409,8 @@ experiments/recommendations/scripts/fetch.sh   # MovieLens 32M, 239 MB
 cd backend && go run ./cmd/receval -data ../experiments/recommendations/data/ml-32m.zip -method popular
 ```
 
+The most accurate method there is a matrix factorization (ALS): its NDCG@10 is 21 % higher than that of the item-based method, and 19 % higher when all users have one common boundary in time. The platform still uses the item-based one: it can recommend a video without likes by its tags, explains every recommendation, and is counted in seconds instead of half an hour.
+
 The data is [MovieLens 32M](https://grouplens.org/datasets/movielens/32m/) by GroupLens, University of Minnesota, which does not endorse this project. It is free for research; commercial use needs permission. Source: F. Maxwell Harper and Joseph A. Konstan. 2015. The MovieLens Datasets: History and Context. ACM Transactions on Interactive Intelligent Systems 5, 4: 19:1-19:19. <https://doi.org/10.1145/2827872>
 
 ### Example client of the moderation service

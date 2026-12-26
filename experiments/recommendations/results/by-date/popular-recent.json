@@ -1,0 +1,104 @@
+{
+  "method": "popular-recent",
+  "dataset": {
+    "file": "ml-32m.zip",
+    "sha256": "e4a68655d7386b8f95f2f2424b2ff975dfdd15ffd59e0d864a14dca43e99d6ee",
+    "catalogItems": 87585
+  },
+  "parameters": {
+    "k": 10,
+    "positiveFrom": 4,
+    "testShare": 0.2,
+    "minPositives": 5,
+    "bootstrapResamples": 1000,
+    "bootstrapSeed": 30,
+    "date": "2018-09-29"
+  },
+  "split": {
+    "ratings": 32000204,
+    "users": 200948,
+    "evaluatedUsers": 7543,
+    "droppedUsers": 193405,
+    "trainPositives": 12751443,
+    "testPositives": 387365,
+    "usersWithTieAtBoundary": 0
+  },
+  "metrics": {
+    "precision": {
+      "mean": 0.13888373326263115,
+      "low": 0.13466790401697354,
+      "high": 0.1430465332096015
+    },
+    "recall": {
+      "mean": 0.05021667622528299,
+      "low": 0.047858478980754904,
+      "high": 0.052798802768222595
+    },
+    "ndcg": {
+      "mean": 0.15669732141777365,
+      "low": 0.15217414759874734,
+      "high": 0.16139294184331568
+    },
+    "catalogCoverage": 0.0025460980761545927,
+    "recommendedItems": 223,
+    "genreDiversity": 0.7648954919165678,
+    "smallHistory": {
+      "maxKnownPositives": 10,
+      "users": 203,
+      "precision": {
+        "mean": 0.29113300492610866,
+        "low": 0.2517241379310346,
+        "high": 0.3305418719211824
+      },
+      "recall": {
+        "mean": 0.08798243411638998,
+        "low": 0.07219003503705798,
+        "high": 0.10561534171155865
+      },
+      "ndcg": {
+        "mean": 0.31211783164967966,
+        "low": 0.2715774555793033,
+        "high": 0.352239163211768
+      }
+    }
+  },
+  "differences": [
+    {
+      "baseline": "popular",
+      "precision": {
+        "mean": 0.04303327588492629,
+        "low": 0.04015643643112815,
+        "high": 0.04565822616995891
+      },
+      "recall": {
+        "mean": 0.022433896814961777,
+        "low": 0.020044209045518374,
+        "high": 0.024908818156671883
+      },
+      "ndcg": {
+        "mean": 0.04800890786536907,
+        "low": 0.0445176719280143,
+        "high": 0.05130168926404523
+      },
+      "smallHistory": {
+        "maxKnownPositives": 10,
+        "users": 203,
+        "precision": {
+          "mean": 0.05960591133004927,
+          "low": 0.039901477832512314,
+          "high": 0.08078817733990143
+        },
+        "recall": {
+          "mean": 0.019304623518363633,
+          "low": 0.0007655344640155431,
+          "high": 0.037253317994520994
+        },
+        "ndcg": {
+          "mean": 0.05556290230087882,
+          "low": 0.03208775754269611,
+          "high": 0.08022299814136152
+        }
+      }
+    }
+  ]
+}

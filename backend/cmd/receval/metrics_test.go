@@ -50,3 +50,43 @@ func TestBootstrap(t *testing.T) {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-7 }
+
+func TestDiversity(t *testing.T) {
+	genres := [][]int32{{0, 1}, {1, 0}, {1, 2}, {3}, nil}
+	for _, test := range []struct {
+		list []int32
+		want float64
+	}{
+		{[]int32{0, 1}, 0},
+		{[]int32{0, 3}, 1},
+		// Pairs: 0-1 has 0, 0-2 and 1-2 have one common genre of three, 2/3 each.
+		{[]int32{0, 1, 2}, 4.0 / 9},
+		{[]int32{0, 4, 1}, 0}, // the film without genres does not count
+	} {
+		if got := diversity(test.list, genres); !near(got, test.want) {
+			t.Errorf("diversity(%v) = %v, want %v", test.list, got, test.want)
+		}
+	}
+	if got := diversity([]int32{0, 4}, genres); !math.IsNaN(got) {
+		t.Errorf("no pairs give %v", got)
+	}
+}
+
+// The users differ much from each other, the methods differ by the same amount
+// for everyone. Two separate intervals overlap, the paired one is exact.
+func TestCompareIsPaired(t *testing.T) {
+	cases := make([]testCase, 200)
+	users, baseline := make([]scores, 200), make([]scores, 200)
+	for i := range users {
+		value := float64(i%2) / 2
+		baseline[i] = scores{value, value, value}
+		users[i] = scores{value + 0.25, value, value - 0.125}
+	}
+	d := compare(users, baseline, "other", cases, 3)
+	if (d.Precision != interval{0.25, 0.25, 0.25}) || (d.Recall != interval{}) || (d.NDCG != interval{-0.125, -0.125, -0.125}) {
+		t.Errorf("difference = %+v", d)
+	}
+	if d.Baseline != "other" || d.SmallHistory == nil || d.SmallHistory.Users != 200 || d.SmallHistory.NDCG != d.NDCG {
+		t.Errorf("difference = %+v, small history = %+v", d, d.SmallHistory)
+	}
+}
