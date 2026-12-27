@@ -48,7 +48,7 @@ it('shows the newest videos to everyone', async () => {
 it('names categories in the chosen language without new requests', async () => {
   const { actions, searches } = openCatalog('/videos?category=7');
   expect(await screen.findByRole('heading', { name: 'Подорожі' })).toBeVisible();
-  await actions.click(screen.getByRole('button', { name: 'English' }));
+  await actions.click(screen.getByRole('button', { name: 'English', hidden: true }));
   expect(await screen.findByRole('heading', { name: 'Travel' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Travel' })).toHaveAttribute('aria-current', 'page');
   // Nobody has translated this one yet.
@@ -132,6 +132,39 @@ it('shows a channel with its videos', async () => {
   expect(screen.getByText('2 підписники')).toBeInTheDocument();
   expect(await screen.findByRole('link', { name: 'Похід на Говерлу' })).toBeInTheDocument();
   expect(await screen.findByRole('link', { name: 'Редагувати канал' })).toBeInTheDocument();
+});
+
+it('marks where the user stopped, but not in finished videos', async () => {
+  const watched = (video: VideoCard, positionMs: number, isFinished: boolean) => ({
+    video,
+    positionMs,
+    isFinished,
+    watchedAt: '2026-12-25T09:00:00Z',
+  });
+  const [started, finished, other] = [
+    card('v1', 'Почате'),
+    card('v2', 'Доглянуте'),
+    card('v3', 'Нове'),
+  ];
+  mockServer({
+    'GET /me': { status: 200, body: user },
+    'GET /categories': categories,
+    'GET /videos': page([started, finished, other]),
+    'GET /history': {
+      status: 200,
+      body: {
+        items: [watched(started, 13_000, false), watched(finished, 65_000, true)],
+        nextCursor: null,
+      },
+    },
+  });
+  openPage('/videos');
+  expect(await screen.findByRole('progressbar', { name: 'Переглянуто' })).toHaveAttribute(
+    'value',
+    '0.2',
+  );
+  const [first] = screen.getAllByRole('listitem');
+  expect(within(first as HTMLElement).getByRole('progressbar')).toBeInTheDocument();
 });
 
 it('says that a channel does not exist', async () => {

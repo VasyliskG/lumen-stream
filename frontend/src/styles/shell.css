@@ -1,0 +1,338 @@
+/* The frame of the site: the header, the sections and the content */
+
+.app {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: var(--nav-height);
+}
+
+.content:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  z-index: 5;
+  top: var(--space-2);
+  left: var(--space-2);
+}
+
+.skip-link:not(:focus) {
+  clip-path: inset(50%);
+}
+
+/* Header */
+
+.header {
+  display: flex;
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--header-height);
+  padding-inline: var(--gutter);
+  color: var(--ink);
+  background: var(--wall);
+}
+
+.logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.75rem;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  text-decoration: none;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  color: inherit;
+}
+
+.logo-lamp {
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: 50%;
+  background: var(--light);
+}
+
+.search {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  max-width: 36rem;
+  margin-inline: auto;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: var(--radius-full) 0 0 var(--radius-full);
+  background: var(--field);
+}
+
+.search button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3.25rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.search button:hover {
+  background: var(--chosen);
+}
+
+/* The next element must not cover the outline. */
+.search :focus-visible {
+  z-index: 1;
+}
+
+.account {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.account > a:not(.button, .icon-button) {
+  padding: var(--space-2);
+  white-space: nowrap;
+}
+
+.account .badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+/* Sections: a panel at the bottom of a phone, a column on a wider screen. The lamp
+   shines where the user is. */
+
+.nav {
+  display: flex;
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 0;
+  height: var(--nav-height);
+  border-top: 1px solid var(--hairline);
+  background: var(--wall);
+}
+
+.nav-link {
+  display: flex;
+  position: relative;
+  /* A long label takes more place than a short one. */
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  border: 0;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  text-decoration: none;
+  color: var(--muted);
+  background: none;
+  cursor: pointer;
+}
+
+.nav-icon {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  border-radius: 50%;
+}
+
+.nav-link:hover {
+  color: var(--ink);
+}
+
+.nav-link[aria-current] {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.nav-link[aria-current] .nav-icon {
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.nav-link:focus-visible {
+  outline-offset: -3px;
+}
+
+/* On a phone these sections are in the menu of the user. */
+.nav-more,
+.nav-fold {
+  display: none;
+}
+
+@media (width < 48rem) {
+  :root {
+    --nav-height: 3.75rem;
+  }
+
+  :root:has(.stage) {
+    --nav-height: 0rem;
+  }
+
+  .header {
+    gap: var(--space-2);
+  }
+
+  .header .button,
+  .header .logo-name {
+    display: none;
+  }
+
+  .logo {
+    justify-content: center;
+    min-width: 2rem;
+  }
+
+  .search button {
+    width: 2.75rem;
+  }
+}
+
+@media (width >= 48rem) {
+  .app {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  /* The lamp of the logo hangs exactly over the lamp of the sections. */
+  .header {
+    padding-left: 1.8125rem;
+  }
+
+  .nav {
+    position: sticky;
+    top: var(--header-height);
+    flex-direction: column;
+    gap: var(--space-1);
+    width: 4.5rem;
+    height: calc(100dvh - var(--header-height));
+    padding: var(--space-2) var(--space-3) var(--space-4);
+    border: 0;
+  }
+
+  .nav-more {
+    display: grid;
+    gap: var(--space-1);
+    margin-top: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--hairline);
+  }
+
+  .nav-link {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: 3rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-full);
+    font-size: var(--text-md);
+  }
+
+  .nav-link:hover {
+    background: var(--raised);
+  }
+
+  .nav-icon {
+    flex: none;
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+
+  /* Only icons: the label stays for screen readers and appears beside the icon. */
+  .nav-label {
+    position: absolute;
+    left: calc(100% + var(--space-2));
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-s);
+    font-size: var(--text-sm);
+    font-weight: 550;
+    white-space: nowrap;
+    color: light-dark(#eef1fa, #1b2142);
+    background: light-dark(#1b2142, #eef1fa);
+    clip-path: inset(50%);
+    pointer-events: none;
+  }
+
+  .nav-link:is(:hover, :focus-visible) .nav-label {
+    clip-path: none;
+  }
+
+  .menu-sections {
+    display: none;
+  }
+}
+
+@media (width >= 75rem) {
+  .nav:not(.nav-folded) {
+    width: 15rem;
+    overflow-y: auto;
+  }
+
+  .nav:not(.nav-folded) .nav-label {
+    position: static;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    background: none;
+    clip-path: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nav-fold {
+    display: flex;
+    margin-top: auto;
+  }
+
+  .nav-folded .nav-fold .icon {
+    transform: scaleX(-1);
+  }
+}
+
+/* The light of the lamp needs the whole sign-in page. */
+.app:has(.stage) {
+  grid-template-columns: minmax(0, 1fr);
+
+  .nav,
+  .search {
+    display: none;
+  }
+
+  .header {
+    position: relative;
+    justify-content: space-between;
+    padding-left: var(--gutter);
+    color-scheme: dark;
+    background: none;
+  }
+
+  .logo-name {
+    display: inline;
+  }
+}

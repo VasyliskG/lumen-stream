@@ -1,3 +1,12 @@
+/** Units for "ago" with their length in minutes, the longest first. */
+const agoUnits: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 365 * 24 * 60],
+  ['month', 30 * 24 * 60],
+  ['week', 7 * 24 * 60],
+  ['day', 24 * 60],
+  ['hour', 60],
+];
+
 /** Dates and numbers in the way that is usual for the language. */
 export function createFormat(language: string) {
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 4 });
@@ -11,12 +20,19 @@ export function createFormat(language: string) {
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
+  const ago = new Intl.RelativeTimeFormat(language);
   return {
     number: (n: number) => number.format(n),
     /** 0.35 is 35%. */
     percent: (share: number) => percent.format(share),
     date: (iso: string) => date.format(new Date(iso)),
     dateTime: (iso: string) => dateTime.format(new Date(iso)),
+    /** "3 days ago". Only whole units count, and the last minute is a minute too. */
+    ago(iso: string) {
+      const minutes = Math.max(1, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
+      const [unit, length] = agoUnits.find(([, length]) => minutes >= length) ?? ['minute', 1];
+      return ago.format(-Math.floor(minutes / length), unit);
+    },
     megabytes: (bytes: number) => megabytes.format(bytes / (1 << 20)),
     /**
      * 65 seconds is 1:05, an hour and one second is 1:00:01. Intl.DurationFormat

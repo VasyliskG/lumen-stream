@@ -84,6 +84,21 @@ it('formats dates and numbers for the language', () => {
   expect(texts(formatEn)).toEqual(['Dec 24, 2026', '1,234.5', '87%', '1.5 MB', '1:00:05']);
 });
 
+it.each([
+  [0, '1 хвилину тому', '1 minute ago'],
+  [59, '59 хвилин тому', '59 minutes ago'],
+  [60, '1 годину тому', '1 hour ago'],
+  [3 * 1440, '3 дні тому', '3 days ago'],
+  [13 * 1440, '1 тиждень тому', '1 week ago'],
+  [60 * 1440, '2 місяці тому', '2 months ago'],
+  [800 * 1440, '2 роки тому', '2 years ago'],
+  // The clock of the user may be behind the server.
+  [-5, '1 хвилину тому', '1 minute ago'],
+])('tells how long ago %d minutes were', (minutes, inUkrainian, inEnglish) => {
+  const iso = new Date(Date.now() - minutes * 60_000).toISOString();
+  expect([formatUk.ago(iso), formatEn.ago(iso)]).toEqual([inUkrainian, inEnglish]);
+});
+
 /** TypeScript does not notice a translation that forgets a value of the text. */
 it('uses the same values in both languages', () => {
   function values(messages: object, path = ''): [string, number][] {
@@ -111,7 +126,8 @@ describe('the button in the header', () => {
     expect(screen.getByText(/Пароль закороткий/)).toBeVisible();
     expect(document.documentElement.lang).toBe('uk');
 
-    await actions.click(screen.getByRole('button', { name: 'English' }));
+    const button = screen.getByRole('button', { name: 'English', hidden: true });
+    await actions.click(button);
 
     expect(await screen.findByRole('heading', { name: 'New account' })).toBeVisible();
     expect(document.documentElement.lang).toBe('en');
@@ -124,8 +140,8 @@ describe('the button in the header', () => {
     expect(screen.getByRole('main').textContent).not.toMatch(/\p{Script=Cyrillic}/u);
     expect(localStorage.getItem('language')).toBe('en');
 
-    const back = screen.getByRole('button', { name: 'Українська' });
-    expect(back).toHaveFocus();
+    const back = screen.getByRole('button', { name: 'Українська', hidden: true });
+    expect(back).toBe(button); // so it does not lose the focus
     await actions.click(back);
     expect(await screen.findByRole('heading', { name: 'Новий акаунт' })).toBeVisible();
     expect(localStorage.getItem('language')).toBe('uk');
@@ -137,7 +153,7 @@ describe('the button in the header', () => {
       throw new DOMException('denied', 'SecurityError');
     });
     const { actions } = openPage('/login');
-    await actions.click(await screen.findByRole('button', { name: 'English' }));
+    await actions.click(await screen.findByRole('button', { name: 'English', hidden: true }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 });

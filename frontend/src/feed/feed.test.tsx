@@ -49,14 +49,11 @@ it('leads to the catalog and back', async () => {
   });
   const { actions, location } = openPage('/', 'en');
   expect(await screen.findByText(/There are no new recommendations/)).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Recommendations' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   await actions.click(screen.getByRole('link', { name: 'Catalog' }));
   expect(await screen.findByRole('heading', { name: 'Videos' })).toBeVisible();
   expect(location()).toBe('/videos');
-  await actions.click(screen.getByRole('link', { name: 'Recommendations' }));
+  await actions.click(screen.getByRole('link', { name: 'Home' }));
   expect(await screen.findByRole('heading', { name: 'Recommendations' })).toBeVisible();
 });
 
@@ -71,7 +68,7 @@ it('asks for the feed again at every visit', async () => {
   expect(await screen.findByRole('link', { name: 'До' })).toBeVisible();
   await actions.click(screen.getByRole('link', { name: 'Каталог' }));
   liked = true;
-  await actions.click(await screen.findByRole('link', { name: 'Рекомендації' }));
+  await actions.click(await screen.findByRole('link', { name: 'Головна' }));
   expect(await screen.findByRole('link', { name: 'Після' })).toBeVisible();
   expect(screen.queryByRole('link', { name: 'До' })).not.toBeInTheDocument();
 });

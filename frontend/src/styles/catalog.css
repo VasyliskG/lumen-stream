@@ -1,0 +1,204 @@
+/* Home, catalog, search and the page of a channel */
+
+.page-catalog {
+  max-width: 120rem;
+  padding-top: var(--space-5);
+}
+
+.page-catalog h1 {
+  overflow-wrap: anywhere;
+}
+
+.page-catalog .filter {
+  margin-top: 0;
+}
+
+/* One row that scrolls to the sides. */
+.categories {
+  display: flex;
+  position: relative;
+  gap: var(--space-2);
+  margin: var(--space-3) calc(-1 * var(--gutter)) 0;
+  padding: var(--space-1) var(--gutter) var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}
+
+.categories a {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  text-decoration: none;
+  color: inherit;
+  background: var(--raised);
+}
+
+.categories a:hover {
+  background: var(--chosen);
+}
+
+.categories a[aria-current] {
+  font-weight: 600;
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.catalog-tag {
+  margin-top: var(--space-4);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr));
+  gap: var(--space-6) var(--space-5);
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards:empty {
+  display: none;
+}
+
+.cards[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.cards + .button {
+  display: flex;
+  margin: var(--space-6) auto 0;
+}
+
+.card {
+  display: grid;
+  position: relative;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+  border-radius: var(--radius-s);
+}
+
+.card h2 {
+  display: -webkit-box;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The whole card opens the video. */
+.card h2 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.card:hover h2 a {
+  text-decoration: underline;
+}
+
+/* The title is cut after two lines, and it would cut the outline too. */
+.card h2 a:focus-visible {
+  outline: none;
+}
+
+.card:has(h2 a:focus-visible) {
+  outline: 3px solid var(--action);
+  outline-offset: 4px;
+}
+
+.card-about {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.card-about > div {
+  min-width: 0;
+}
+
+.card-channel {
+  overflow-wrap: anywhere;
+}
+
+.card-channel a {
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-channel a:hover {
+  text-decoration: underline;
+}
+
+.card-facts,
+.channel-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--muted);
+}
+
+.card-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.card-note .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.card .skeleton:not(.thumbnail) {
+  height: 1rem;
+}
+
+.card .skeleton:last-child {
+  width: 60%;
+}
+
+.feed-end {
+  margin-top: var(--space-6);
+}
+
+.channel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-5);
+}
+
+.channel-name {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.channel-facts {
+  margin-top: var(--space-1);
+}
+
+.channel-description {
+  max-width: 48rem;
+  margin-top: var(--space-4);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

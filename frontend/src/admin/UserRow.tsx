@@ -4,7 +4,7 @@ import { useMessages } from '../i18n/context.ts';
 import type { Messages, Text } from '../i18n/messages.ts';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import { useAccessErrors } from './access.ts';
-import { ConfirmButton } from './ConfirmButton.tsx';
+import { ConfirmButton } from '../ui/ConfirmButton.tsx';
 import { RolesChanged, userError, useUsers } from './useUsers.ts';
 
 /** Every user is a viewer, the other roles can be given and taken away. */

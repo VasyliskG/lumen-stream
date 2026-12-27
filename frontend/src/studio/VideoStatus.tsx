@@ -1,5 +1,6 @@
 import type { StudioVideo } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
+import { Status } from '../ui/Status.tsx';
 import { explainReason } from './status.ts';
 import { useUpload } from './uploads.ts';
 
@@ -11,9 +12,9 @@ export function VideoStatus({ video }: { video: StudioVideo }) {
   const reason = explainReason(t, video);
   return (
     <>
-      <p className={`status status-${sending ? 'processing' : video.status}`}>
+      <Status status={sending ? 'processing' : video.status}>
         {sending ? t.studio.uploading : t.studio.statuses[video.status]}
-      </p>
+      </Status>
       {reason && !upload && <p className="status-reason">{reason}</p>}
     </>
   );

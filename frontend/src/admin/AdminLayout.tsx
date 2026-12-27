@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { NavLink, Outlet } from 'react-router';
+import { Outlet } from 'react-router';
 import { meQuery } from '../api/queries.ts';
 import { isAdmin } from '../auth/guards.ts';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { Tabs } from '../ui/Tabs.tsx';
 
 /** The frame of the panel. It closes as soon as the user is not an administrator. */
 export function AdminLayout() {
@@ -13,13 +14,16 @@ export function AdminLayout() {
   if (!isAdmin(user)) return <NotFoundPage />;
   return (
     <main className="page page-wide">
-      <p className="admin-title">{t.common.admin}</p>
-      <nav className="categories" aria-label={t.admin.sections}>
-        <NavLink to="/admin/users">{t.admin.users}</NavLink>
-        <NavLink to="/admin/categories">{t.admin.categories}</NavLink>
-        <NavLink to="/admin/clients">{t.admin.clients}</NavLink>
-        <NavLink to="/admin/audit">{t.admin.audit}</NavLink>
-      </nav>
+      <p className="admin-title">{t.common.workSections.admin}</p>
+      <Tabs
+        label={t.admin.sections}
+        tabs={[
+          { to: '/admin/users', text: t.admin.users },
+          { to: '/admin/categories', text: t.admin.categories },
+          { to: '/admin/clients', text: t.admin.clients },
+          { to: '/admin/audit', text: t.admin.audit },
+        ]}
+      />
       <Outlet />
     </main>
   );

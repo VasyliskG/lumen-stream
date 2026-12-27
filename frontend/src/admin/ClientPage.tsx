@@ -18,7 +18,7 @@ import {
   validateClient,
   type ClientFields,
 } from './clients.ts';
-import { ConfirmButton } from './ConfirmButton.tsx';
+import { ConfirmButton } from '../ui/ConfirmButton.tsx';
 import { Keys } from './Keys.tsx';
 import { LoadError } from './LoadError.tsx';
 

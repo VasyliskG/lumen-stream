@@ -1,6 +1,7 @@
 import type { SubmitEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMessages } from '../i18n/context.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { catalogUrl } from './filter.ts';
 
 const maxLength = 200;
@@ -29,10 +30,7 @@ export function SearchForm() {
         maxLength={maxLength}
       />
       <button type="submit" aria-label={t.catalog.searchButton}>
-        <span className="header-label">{t.catalog.searchButton}</span>
-        <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M16 16l4.5 4.5M17.5 11a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0" />
-        </svg>
+        <Icon name="search" />
       </button>
     </form>
   );
