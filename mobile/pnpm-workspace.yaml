@@ -1,0 +1,6 @@
+# The build tools of React Native look for packages next to each other.
+nodeLinker: hoisted
+overrides:
+  # react-native-svg needs it only for styles in SVG files, which the application does not
+  # have. Version 3 has CVE-2026-145164 and CVE-2026-145165.
+  domutils@3: ^4.1.0

@@ -1,0 +1,10 @@
+# The session was closed on the server while the application was not open.
+appId: ua.lumenstream.dev
+---
+- launchApp
+- extendedWaitUntil:
+    visible: Сеанс завершився. Увійдіть ще раз.
+    timeout: 30000
+- takeScreenshot: 7-session-closed
+- tapOn: Закрити
+- assertVisible: Aurora.*

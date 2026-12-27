@@ -1,0 +1,15 @@
+# The other theme and language and a large text, all from the settings of the phone.
+appId: ua.lumenstream.dev
+---
+- launchApp
+- extendedWaitUntil:
+    visible: .*Небо зблизька.*
+    timeout: 30000
+- assertVisible: Catalog
+- takeScreenshot: 5-home-dark-english
+- tapOn: Aurora.*
+- extendedWaitUntil:
+    visible: Comments
+    timeout: 30000
+- takeScreenshot: 6-video-dark-english
+- pressKey: Back

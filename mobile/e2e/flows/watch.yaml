@@ -1,0 +1,50 @@
+# The address, signing in, search, watching and a like. Ends outside of the application.
+appId: ua.lumenstream.dev
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: server
+- eraseText
+- inputText: http://localhost:3100
+- tapOn: Під.єднатися
+- extendedWaitUntil:
+    visible: .*Небо зблизька.*
+    timeout: 30000
+- takeScreenshot: 1-home-guest
+- tapOn: Акаунт
+- tapOn: Увійти
+- tapOn:
+    id: email
+- inputText: mobile-viewer@example.com
+- tapOn:
+    id: password
+- inputText: only for the test stack
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Іван
+    timeout: 30000
+- tapOn: Каталог
+- tapOn:
+    id: search
+- inputText: Aurora
+- pressKey: Enter
+- extendedWaitUntil:
+    notVisible: .*Глибина фрактала.*
+    timeout: 30000
+- takeScreenshot: 2-search
+- tapOn: Aurora.*
+- extendedWaitUntil:
+    visible: .*Подобається · 0.*
+    timeout: 30000
+- tapOn: .*Подобається · 0.*
+- extendedWaitUntil:
+    visible: .*Подобається · 1.*
+    timeout: 10000
+# A view counts after ten seconds.
+- extendedWaitUntil:
+    visible: This text never appears
+    timeout: 14000
+    optional: true
+- takeScreenshot: 3-video
+- pressKey: Home

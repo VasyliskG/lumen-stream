@@ -1,0 +1,12 @@
+{
+  // The texts of the site are checked together with this code, but with the packages of
+  // this folder. It is a separate file, because Metro would follow these paths too.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "openapi-fetch": ["./node_modules/openapi-fetch"]
+    }
+  }
+}
