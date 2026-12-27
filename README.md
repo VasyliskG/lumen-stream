@@ -47,7 +47,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 | Moderation | Go, ONNX Runtime |
 | Media | FFmpeg, HLS |
 | Data | PostgreSQL, Redis (streams, rate limits, live signals), SeaweedFS (S3-compatible storage) |
-| Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
+| Infrastructure | Docker Compose, Kubernetes (k3s, Kustomize), GitHub Actions, GitHub Container Registry |
 | Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
 
 ## Repository layout
@@ -57,7 +57,7 @@ api/               OpenAPI contracts
 backend/           platform: Go API server and database migrations
 moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
-infra/             Docker Compose, gateway and deployment configs
+infra/             Docker Compose, Kubernetes manifests, gateway and deployment configs
 docs/              diagrams and technical notes
 tests/             end-to-end, load and coverage checks of the whole platform
 examples/          applications that use the moderation service from outside
@@ -288,6 +288,19 @@ make down              # stop (data volumes are kept)
 Docker from snap stops the containers with `operation not permitted`. Install [Docker from docker.com](https://docs.docker.com/engine/install/) or, only for development, set `NO_NEW_PRIVILEGES=false` in `.env`.
 
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
+
+### Kubernetes
+
+The home server runs the same images in k3s: updates without a stop, two workers, recovery after a failure. Docker Compose stays for development and tests.
+
+```bash
+make tools        # once: k3d, kubectl, kubeconform, kube-linter
+make k8s-lint     # check the manifests
+make k8s-test     # an own cluster in Docker: rights, upload, update under load, failures
+make k8s-deploy   # install or update the home server
+```
+
+Installation, updates, return to the previous version, copies of the database and measurements: [docs/kubernetes.md](docs/kubernetes.md).
 
 ### Security
 
