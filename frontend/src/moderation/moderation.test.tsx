@@ -158,7 +158,7 @@ it('explains why the content waits and publishes it', async () => {
   await actions.click(within(video).getByRole('button', { name: 'Опублікувати відео «Говерла»' }));
   expect(await screen.findByText('Опубліковано: відео «Говерла».')).toBeVisible();
   const comment = await details('Коментар');
-  expect(comment).toHaveFocus();
+  await waitFor(() => expect(comment).toHaveFocus());
   expect(video).not.toBeInTheDocument();
   expect(within(comment).getByText('Купуйте тут')).toBeVisible();
   expect(within(comment).getByText(/не змогла обробити/)).toBeVisible();
@@ -241,7 +241,7 @@ it('tells that another moderator was faster', async () => {
   const { actions } = openPage('/moderation');
   await actions.click(await screen.findByRole('button', { name: 'Опублікувати відео «Говерла»' }));
   expect(await screen.findByText(/Рішення вже ухвалив інший модератор/)).toBeVisible();
-  expect(await details('Коментар')).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Коментар' })).toHaveFocus());
   await waitFor(() =>
     expect(screen.queryByRole('link', { name: /Говерла/ })).not.toBeInTheDocument(),
   );
@@ -472,9 +472,9 @@ it('understands the keys with the Ukrainian layout', async () => {
   fireEvent.keyDown(document.body, { key: 'о', code: 'KeyJ' });
   await waitFor(() => expect(screen.getByRole('region', { name: 'Говерла' })).toHaveFocus());
   fireEvent.keyDown(document.activeElement!, { key: 'о', code: 'KeyJ' });
-  expect(await details('Коментар')).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Коментар' })).toHaveFocus());
   fireEvent.keyDown(document.activeElement!, { key: 'л', code: 'KeyK' });
-  expect(await details('Говерла')).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Говерла' })).toHaveFocus());
 });
 
 it('blurs suspicious frames until the moderator opens them', async () => {
