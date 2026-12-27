@@ -13,19 +13,26 @@ type ErrorBody = components['schemas']['Error'];
 
 const authorization = (token: string) => `Bearer ${token}`;
 
-const withSession: Middleware = {
+/** The key of the session, if it belongs to this server. A new address is asked before it
+ * is saved, and it must not get the key of the present one. */
+function keyFor(server: string | null): string | null {
+  const session = getSession();
+  return server !== null && session.server === server ? session.token : null;
+}
+
+const withSession = (server: string | null): Middleware => ({
   onRequest({ request }) {
-    const { token } = getSession();
+    const token = keyFor(server);
     if (token) request.headers.set('Authorization', authorization(token));
     return request;
   },
   onResponse({ request, response }) {
-    const { token } = getSession();
+    const token = keyFor(server);
     // An answer to an older key says nothing about the present one.
     const isCurrent = token && request.headers.get('Authorization') === authorization(token);
     if (response.status === 401 && isCurrent) closeSession({ hasEnded: true });
   },
-};
+});
 
 export const apiUrl = (server: string) => `${server}/api/v1`;
 
@@ -38,7 +45,7 @@ export function newApi(server: string | null) {
     // Looked up on every call, so tests can replace it.
     fetch: (request) => globalThis.fetch(request, { credentials: 'omit' }),
   });
-  client.use(withSession);
+  client.use(withSession(server));
   return client;
 }
 

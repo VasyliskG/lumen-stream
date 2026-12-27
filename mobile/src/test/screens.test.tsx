@@ -164,3 +164,19 @@ test('signing out leaves nothing of the user on the screen', async () => {
   expect(await screen.findByText(uk.mobile.guest)).toBeOnTheScreen();
   expect(screen.queryByText('Іван')).toBeNull();
 });
+
+test('a new address is checked without the key of the present server', async () => {
+  openSession('key-1');
+  const { calls } = fakeServer({
+    ...videoRoutes,
+    'GET /version': { status: 401, body: { error: '' } },
+  });
+  await open('/server');
+  await fireEvent.changeText(await screen.findByLabelText(uk.mobile.server), 'other.test');
+  await fireEvent.press(await button(uk.mobile.connect));
+  expect(await screen.findByText(uk.mobile.serverUnknown)).toBeOnTheScreen();
+  const check = calls.find(({ route }) => route === 'GET /version');
+  expect(check).toMatchObject({ authorization: null });
+  // The refusal of another server does not end the session either.
+  expect(getSession()).toMatchObject({ server, token: 'key-1', hasEnded: false });
+});
