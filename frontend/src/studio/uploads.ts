@@ -33,10 +33,17 @@ export type Upload = {
   file: File;
   /** From 0 to 1. */
   progress: number;
+  /** The storage has the whole file. */
+  isSent?: boolean;
   error?: Text;
 };
 
-type Entry = { upload: Upload; abort: AbortController; onChange: () => void };
+type Entry = {
+  upload: Upload;
+  abort: AbortController;
+  onChange: () => void;
+  saved?: Promise<void>;
+};
 
 /**
  * Uploads that are running now. They live outside the pages, so the author can
@@ -55,10 +62,23 @@ class Uploads {
     return this.#entries.get(videoId)?.upload;
   }
 
-  /** Sends the file and queues its processing. onChange is called at the end. */
-  async start(videoId: string, file: File, onChange: () => void): Promise<void> {
+  /**
+   * Sends the file and queues its processing. onChange is called at the end. The
+   * processing waits for `saved`, when the author is still writing about the video.
+   */
+  async start(
+    videoId: string,
+    file: File,
+    onChange: () => void,
+    saved?: Promise<void>,
+  ): Promise<void> {
     this.cancel(videoId);
-    const entry: Entry = { upload: { file, progress: 0 }, abort: new AbortController(), onChange };
+    const entry: Entry = {
+      upload: { file, progress: 0 },
+      abort: new AbortController(),
+      onChange,
+      saved,
+    };
     this.#entries.set(videoId, entry);
     this.#notify();
     const { signal } = entry.abort;
@@ -76,6 +96,8 @@ class Uploads {
       await put(target.url, file, contentType, signal, (progress) =>
         this.#update(videoId, entry, { progress }),
       );
+      this.#update(videoId, entry, { progress: 1, isSent: true });
+      await saved;
       await unwrap(api.POST('/studio/videos/{videoId}/upload/complete', { params, signal }));
       if (this.#entries.get(videoId) === entry) this.#entries.delete(videoId);
     } catch (error) {
@@ -88,7 +110,7 @@ class Uploads {
 
   retry(videoId: string) {
     const entry = this.#entries.get(videoId);
-    if (entry) void this.start(videoId, entry.upload.file, entry.onChange);
+    if (entry) void this.start(videoId, entry.upload.file, entry.onChange, entry.saved);
   }
 
   cancel(videoId: string) {

@@ -18,6 +18,7 @@ export function createFormat(language: string) {
   });
   const twoDigits = new Intl.NumberFormat(language, { minimumIntegerDigits: 2 });
   const date = new Intl.DateTimeFormat(language, { dateStyle: 'medium' });
+  const day = new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' });
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
   const ago = new Intl.RelativeTimeFormat(language);
@@ -26,6 +27,8 @@ export function createFormat(language: string) {
     /** 0.35 is 35%. */
     percent: (share: number) => percent.format(share),
     date: (iso: string) => date.format(new Date(iso)),
+    /** A date without the year, for the axis of a chart. */
+    day: (iso: string) => day.format(new Date(iso)),
     dateTime: (iso: string) => dateTime.format(new Date(iso)),
     /** "3 days ago". Only whole units count, and the last minute is a minute too. */
     ago(iso: string) {

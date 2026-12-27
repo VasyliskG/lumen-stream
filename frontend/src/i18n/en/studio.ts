@@ -24,6 +24,23 @@ export const studio: Messages['studio'] = {
     published: 'Published',
     rejected: 'Rejected',
   },
+  path: 'The way of the video',
+  steps: {
+    upload: 'Upload',
+    processing: 'Processing',
+    check: 'Review',
+    publication: 'Publication',
+  },
+  waiting: {
+    file: 'Choose a file: it will be uploaded while you fill in the description.',
+    fileAndForm:
+      'The file is being uploaded. Fill in the description meanwhile. Do not close this page, or you will have to start again.',
+    form: 'The file is on the server. Fill in the description and press “Upload” to start the processing.',
+    processing:
+      'The server prepares the video. You can close the tab, the status will change by itself.',
+    check:
+      'We check that the video follows the rules. You can close the tab, the status will change by itself.',
+  },
   uploading: 'Uploading the file',
   failures: {
     not_a_video: 'The file has no video or is damaged. Upload another file.',
@@ -48,6 +65,9 @@ export const studio: Messages['studio'] = {
   uploadOf: (name) => `Upload of the file ${name}`,
   uploadedPart: (sent, total) => `${sent} of ${total}`,
   checkingFile: 'Checking the file…',
+  fileSent: 'The file is uploaded',
+  keepTab:
+    'Do not close the tab while the file is being uploaded. You can open other pages of the site.',
   storageRefused: 'The storage did not accept the file. Try to upload it again.',
   alreadyUploaded: 'This video already has a file. Reload the page.',
 
@@ -70,6 +90,10 @@ export const studio: Messages['studio'] = {
 
   // One video
   watch: 'Watch',
+  watchVideo: (title) => `Watch “${title}”`,
+  editing: 'Editing',
+  preview: 'How others will see it',
+  noTitle: 'No title',
   checkedAgain:
     'If you change the title, description or tags, the video will be reviewed again. Until then only you can see it.',
   deleteVideo: 'Delete video',
@@ -97,8 +121,6 @@ export const studio: Messages['studio'] = {
   stats: {
     title: 'Statistics',
     ofVideo: (title) => `Statistics: ${title}`,
-    toVideo: 'To the video',
-    ofChannel: 'Channel statistics',
     loading: 'Counting views…',
     period: 'Period',
     days: (n) => count(n, { one: 'day', other: 'days' }),
@@ -112,7 +134,6 @@ export const studio: Messages['studio'] = {
     likes: 'Likes',
     comments: 'Comments',
     before: (value) => `before: ${value}`,
-    beforeWithChange: (value, change) => `before: ${value} (${change})`,
     fewViewers: 'Shown from 5 viewers',
 
     byDay: 'Views by day',

@@ -4,10 +4,14 @@ import type { StudioVideo } from '../api/client.ts';
 import { studioVideosQuery } from '../api/queries.ts';
 import { useLive } from '../live/useLive.ts';
 import { useMessages } from '../i18n/context.ts';
+import { AppealBox } from '../social/AppealBox.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { pageTitle } from '../ui/title.ts';
-import { isVideoStatus, videoStatuses } from './status.ts';
+import { canWatch, isVideoStatus, videoStatuses } from './status.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { StudioTabs } from './StudioTabs.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
 import { VideoStatus } from './VideoStatus.tsx';
 
@@ -28,15 +32,13 @@ export function StudioPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(t.studio.myVideos)}</title>
+      <StudioTabs />
       <div className="page-head">
         <h1>{t.studio.myVideos}</h1>
-        <div className="page-actions">
-          <Link to="/studio/stats">{t.studio.stats.title}</Link>
-          <Link to="/studio/channel">{t.studio.channel}</Link>
-          <Link to="/studio/new" className="button">
-            {t.studio.addVideo}
-          </Link>
-        </div>
+        <Link to="/studio/new" className="button">
+          <Icon name="add" />
+          {t.studio.addVideo}
+        </Link>
       </div>
 
       {(status || videos.length > 0) && (
@@ -62,9 +64,18 @@ export function StudioPage() {
       {isPending && <p role="status">{t.studio.loadingList}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       {data && videos.length === 0 && (
-        <p className="lead">{status ? t.studio.noneWithStatus : t.studio.empty}</p>
+        <EmptyState icon="video">{status ? t.studio.noneWithStatus : t.studio.empty}</EmptyState>
       )}
-      <ul className="videos">
+      {videos.length > 0 && (
+        // Every value in the list explains itself, so screen readers skip the headings.
+        <div className="studio-row studio-columns" aria-hidden="true">
+          <span>{t.common.video}</span>
+          <span>{t.studio.status}</span>
+          <span>{t.studio.stats.date}</span>
+          <span>{t.studio.stats.views}</span>
+        </div>
+      )}
+      <ul className="studio-videos">
         {videos.map((video) => (
           <VideoRow key={video.id} video={video} />
         ))}
@@ -85,17 +96,33 @@ export function StudioPage() {
 
 function VideoRow({ video }: { video: StudioVideo }) {
   const t = useMessages();
+  const { id, title, status } = video;
+  const isReady = canWatch(status);
   return (
-    <li className="video">
+    <li className="studio-row">
       <Thumbnail video={video} />
-      <div className="video-text">
-        <h2>
-          <Link to={`/studio/videos/${video.id}`}>{video.title}</Link>
-        </h2>
+      <h2>
+        <Link to={`/studio/videos/${id}`}>{title}</Link>
+      </h2>
+      <div className="studio-row-state">
         <VideoStatus video={video} />
-        <UploadProgress videoId={video.id} />
-        <p className="video-date">{t.studio.created(t.format.date(video.createdAt))}</p>
+        {status === 'rejected' && <AppealBox contentType="video" contentId={id} />}
+        <UploadProgress videoId={id} />
       </div>
+      <p className="studio-row-date">{t.studio.created(t.format.date(video.createdAt))}</p>
+      <p className="studio-row-views">{isReady && t.common.views(video.viewCount)}</p>
+      <p className="studio-row-actions">
+        {isReady && (
+          <>
+            <Link to={`/videos/${id}`} aria-label={t.studio.watchVideo(title)}>
+              {t.studio.watch}
+            </Link>
+            <Link to={`/studio/videos/${id}/stats`} aria-label={t.studio.stats.ofVideo(title)}>
+              {t.studio.stats.title}
+            </Link>
+          </>
+        )}
+      </p>
     </li>
   );
 }

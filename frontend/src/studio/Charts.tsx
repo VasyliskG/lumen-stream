@@ -1,20 +1,21 @@
+import { useState, type PointerEvent, type ReactNode } from 'react';
 import type { DayViews, VideoStats } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
+import { axisMarks, everyNth } from './axis.ts';
 
 /** Noon exists on every date, while midnight can be skipped by the clocks. */
 const atNoon = (date: string) => `${date}T12:00:00`;
 
-const column = 10;
-const gap = 2;
-const height = 100;
+const percent = (part: number) => `${part * 100}%`;
 
 /** Views of every day as bars, with the same numbers in a table. */
 export function DailyChart({ days }: { days: DayViews[] }) {
   const t = useMessages();
   const total = days.reduce((sum, day) => sum + day.views, 0);
   const most = Math.max(...days.map((day) => day.views));
-  const first = days[0];
-  const last = days.at(-1);
+  const marks = axisMarks(most);
+  const top = marks.at(-1) ?? 1;
+  const middle = (i: number) => (i + 0.5) / days.length;
 
   return (
     <section className="stats-section">
@@ -22,41 +23,28 @@ export function DailyChart({ days }: { days: DayViews[] }) {
       {total === 0 ? (
         <p>{t.studio.stats.noViews}</p>
       ) : (
-        <figure className="chart">
-          <span className="chart-top">{t.format.number(most)}</span>
-          <svg
-            role="img"
-            aria-label={t.studio.stats.byDaySummary(t.format.number(total), t.format.number(most))}
-            viewBox={`0 0 ${days.length * column} ${height}`}
-            preserveAspectRatio="none"
-          >
-            {days.map((day, i) => {
-              const size = (day.views / most) * height;
-              return (
-                <g key={day.date}>
-                  <title>
-                    {t.studio.stats.dayViews(
-                      t.format.date(atNoon(day.date)),
-                      t.format.number(day.views),
-                    )}
-                  </title>
-                  <rect className="chart-hit" x={i * column} width={column} height={height} />
-                  <rect
-                    className="chart-bar"
-                    x={i * column + gap / 2}
-                    y={height - size}
-                    width={column - gap}
-                    height={size}
-                  />
-                </g>
-              );
-            })}
-          </svg>
-          <figcaption className="chart-ends">
-            <span>{first && t.format.date(atNoon(first.date))}</span>
-            <span>{last && t.format.date(atNoon(last.date))}</span>
-          </figcaption>
-        </figure>
+        <Plot
+          summary={t.studio.stats.byDaySummary(t.format.number(total), t.format.number(most))}
+          names={[t.studio.stats.date, t.studio.stats.views]}
+          yMarks={marks.map((mark) => ({ at: mark / top, text: t.format.number(mark) }))}
+          xMarks={everyNth(days.length).map((i) => ({
+            at: middle(i),
+            text: t.format.day(atNoon(days[i]?.date ?? '')),
+          }))}
+          points={days.map((day, i) => ({
+            at: middle(i),
+            text: t.studio.stats.dayViews(
+              t.format.date(atNoon(day.date)),
+              t.format.number(day.views),
+            ),
+          }))}
+        >
+          <div className="chart-bars">
+            {days.map((day) => (
+              <span key={day.date} style={{ height: percent(day.views / top) }} />
+            ))}
+          </div>
+        </Plot>
       )}
       <ChartTable
         caption={t.studio.stats.byDay}
@@ -67,61 +55,111 @@ export function DailyChart({ days }: { days: DayViews[] }) {
   );
 }
 
-const curveWidth = 1000;
-
 /** The share of views that reached each moment, as a line and as a table. */
 export function RetentionChart({ points }: { points: NonNullable<VideoStats['retention']> }) {
   const t = useMessages();
   const last = points.at(-1);
   if (!last) return null;
-  const x = (positionMs: number) => (positionMs / last.positionMs) * curveWidth;
-  const line = points.map((p) => `${x(p.positionMs)},${height - p.share * height}`).join(' ');
+  const line = points
+    .map((p) => `${(p.positionMs / last.positionMs) * 100},${100 - p.share * 100}`)
+    .join(' ');
 
   return (
-    <>
-      <figure className="chart">
-        <span className="chart-top">{t.format.percent(1)}</span>
-        <svg
-          role="img"
-          aria-label={t.studio.stats.retentionSummary(t.format.percent(last.share))}
-          viewBox={`0 0 ${curveWidth} ${height}`}
-          preserveAspectRatio="none"
-        >
-          <line className="chart-grid" x2={curveWidth} y1={height / 2} y2={height / 2} />
-          <polygon className="chart-area" points={`0,${height} ${line} ${curveWidth},${height}`} />
+    <div>
+      <Plot
+        summary={t.studio.stats.retentionSummary(t.format.percent(last.share))}
+        names={[t.studio.stats.moment, t.studio.stats.reached]}
+        yMarks={[0, 0.5, 1].map((at) => ({ at, text: t.format.percent(at) }))}
+        xMarks={[0, 0.25, 0.5, 0.75, 1].map((at) => ({
+          at,
+          text: t.format.duration(at * last.positionMs),
+        }))}
+        points={points.map((p) => ({
+          at: p.positionMs / last.positionMs,
+          text: t.studio.stats.dayViews(t.format.duration(p.positionMs), t.format.percent(p.share)),
+        }))}
+      >
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none">
+          <polygon className="chart-area" points={`0,100 ${line} 100,100`} />
           <polyline className="chart-line" points={line} />
-          {points.map((point, i) => {
-            const from = x(((points[i - 1] ?? point).positionMs + point.positionMs) / 2);
-            const to = x(((points[i + 1] ?? point).positionMs + point.positionMs) / 2);
-            return (
-              <rect
-                key={point.positionMs}
-                className="chart-hit"
-                x={from}
-                width={to - from}
-                height={height}
-              >
-                <title>
-                  {t.studio.stats.dayViews(
-                    t.format.duration(point.positionMs),
-                    t.format.percent(point.share),
-                  )}
-                </title>
-              </rect>
-            );
-          })}
         </svg>
-        <figcaption className="chart-ends">
-          <span>{t.format.duration(0)}</span>
-          <span>{t.format.duration(last.positionMs)}</span>
-        </figcaption>
-      </figure>
+      </Plot>
       <ChartTable
         caption={t.studio.stats.retention}
         head={[t.studio.stats.moment, t.studio.stats.reached]}
         rows={points.map((p) => [t.format.duration(p.positionMs), t.format.percent(p.share)])}
       />
-    </>
+    </div>
+  );
+}
+
+/** A place on an axis, from 0 to 1, and what is written there. */
+type Mark = { at: number; text: string };
+
+type PlotProps = {
+  summary: string;
+  /** What the horizontal and the vertical axis show. */
+  names: [x: string, y: string];
+  xMarks: Mark[];
+  yMarks: Mark[];
+  /** The values under the pointer. */
+  points: Mark[];
+  children: ReactNode;
+};
+
+/** The frame of a chart: the axes and the value under the pointer. */
+function Plot({ summary, names, xMarks, yMarks, points, children }: PlotProps) {
+  const [active, setActive] = useState<Mark>();
+
+  function point({ currentTarget, clientX }: PointerEvent<HTMLElement>) {
+    const { left, width } = currentTarget.getBoundingClientRect();
+    const at = (clientX - left) / width;
+    const distance = (mark: Mark) => Math.abs(mark.at - at);
+    setActive(points.reduce((best, next) => (distance(next) < distance(best) ? next : best)));
+  }
+
+  return (
+    <figure className="chart">
+      <div className="chart-name" aria-hidden="true">
+        {names[1]}
+      </div>
+      <div
+        className="chart-plot"
+        role="img"
+        aria-label={summary}
+        onPointerDown={point}
+        onPointerMove={point}
+        onPointerLeave={() => setActive(undefined)}
+      >
+        {yMarks.map(({ at, text }) => (
+          <span key={at} className="chart-y" style={{ bottom: percent(at) }}>
+            <span>{text}</span>
+          </span>
+        ))}
+        {children}
+        {active && (
+          <>
+            <span className="chart-cursor" style={{ left: percent(active.at) }} />
+            <span
+              className="chart-tip"
+              style={{ left: percent(active.at), translate: percent(-active.at) }}
+            >
+              {active.text}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="chart-x" aria-hidden="true">
+        {xMarks.map(({ at, text }) => (
+          <span key={at} style={{ left: `clamp(1.25rem, ${percent(at)}, calc(100% - 1.25rem))` }}>
+            {text}
+          </span>
+        ))}
+      </div>
+      <div className="chart-name chart-name-x" aria-hidden="true">
+        {names[0]}
+      </div>
+    </figure>
   );
 }
 

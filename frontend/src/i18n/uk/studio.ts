@@ -22,6 +22,21 @@ export const studio = {
     published: 'Опубліковано',
     rejected: 'Відхилено',
   },
+  path: 'Шлях відео',
+  steps: {
+    upload: 'Завантаження',
+    processing: 'Обробка',
+    check: 'Перевірка',
+    publication: 'Публікація',
+  },
+  waiting: {
+    file: 'Виберіть файл: він завантажуватиметься, поки ви заповнюєте опис.',
+    fileAndForm:
+      'Файл завантажується, а ви тим часом заповніть опис. Не закривайте цю сторінку, інакше доведеться почати спочатку.',
+    form: 'Файл уже на сервері. Заповніть опис і натисніть «Завантажити», тоді почнеться обробка.',
+    processing: 'Сервер готує відео до перегляду. Вкладку можна закрити, стан зміниться сам.',
+    check: 'Перевіряємо, чи відео не порушує правил. Вкладку можна закрити, стан зміниться сам.',
+  },
   uploading: 'Файл завантажується',
   failures: {
     not_a_video: 'У файлі немає відео або він пошкоджений. Завантажте інший файл.',
@@ -46,6 +61,8 @@ export const studio = {
   uploadOf: (name: string) => `Завантаження файлу ${name}`,
   uploadedPart: (sent: string, total: string) => `${sent} із ${total}`,
   checkingFile: 'Перевіряємо файл…',
+  fileSent: 'Файл завантажено',
+  keepTab: 'Не закривайте вкладку, доки файл завантажується. Інші сторінки сайту відкривати можна.',
   storageRefused: 'Сховище не прийняло файл. Спробуйте завантажити його ще раз.',
   alreadyUploaded: 'Файл цього відео вже прийнято. Оновіть сторінку.',
 
@@ -68,6 +85,10 @@ export const studio = {
 
   // One video
   watch: 'Дивитися',
+  watchVideo: (title: string) => `Дивитися «${title}»`,
+  editing: 'Редагування',
+  preview: 'Як це побачать інші',
+  noTitle: 'Без назви',
   checkedAgain:
     'Якщо змінити назву, опис або теги, відео знову пройде перевірку. До її завершення його бачите лише ви.',
   deleteVideo: 'Видалити відео',
@@ -95,8 +116,6 @@ export const studio = {
   stats: {
     title: 'Статистика',
     ofVideo: (title: string) => `Статистика: ${title}`,
-    toVideo: 'До відео',
-    ofChannel: 'Статистика каналу',
     loading: 'Рахуємо перегляди…',
     period: 'Період',
     days: (n: number) => count(n, { one: 'день', few: 'дні', many: 'днів' }),
@@ -110,7 +129,6 @@ export const studio = {
     likes: 'Уподобання',
     comments: 'Коментарі',
     before: (value: string) => `раніше ${value}`,
-    beforeWithChange: (value: string, change: string) => `раніше ${value} (${change})`,
     fewViewers: 'Видно від 5 глядачів',
 
     byDay: 'Перегляди за днями',
