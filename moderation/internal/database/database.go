@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -23,19 +24,44 @@ const (
 	duplicateDatabase   = "42P04"
 	uniqueViolation     = "23505"
 	foreignKeyViolation = "23503"
+	stillStarting       = "57P03"
 )
 
-// Connect opens a database that is ready already and checks that it answers.
+const (
+	startTimeout = 15 * time.Second
+	startPause   = 250 * time.Millisecond
+)
+
+// Connect opens a database that is prepared already and waits until it answers.
 func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, url)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+	if err := waitUntilReady(ctx, pool.Ping); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("connect to database: %w", err)
 	}
 	return pool, nil
+}
+
+// waitUntilReady gives the server a few seconds: after a restart it may start later
+// than its clients, and in Kubernetes a new pod is let through the network policies
+// only a moment after its start. A refusal, such as a wrong password, is final.
+func waitUntilReady(ctx context.Context, connect func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	for {
+		err := connect(ctx)
+		if refusal := code(err); err == nil || (refusal != "" && refusal != stillStarting) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(startPause):
+		}
+	}
 }
 
 // Open connects to PostgreSQL, creates the database if it is missing and
@@ -63,9 +89,15 @@ func Open(ctx context.Context, url string, logger *slog.Logger) (*pgxpool.Pool, 
 // PostgreSQL image run only on an empty volume, so they would miss a server that
 // already holds the platform data.
 func ensureExists(ctx context.Context, cfg *pgx.ConnConfig, logger *slog.Logger) error {
-	conn, err := pgx.ConnectConfig(ctx, cfg)
-	if err == nil {
+	err := waitUntilReady(ctx, func(ctx context.Context) error {
+		conn, err := pgx.ConnectConfig(ctx, cfg)
+		if err != nil {
+			return err
+		}
 		return conn.Close(ctx)
+	})
+	if err == nil {
+		return nil
 	}
 	if code(err) != unknownDatabase {
 		return fmt.Errorf("connect to database: %w", err)
@@ -73,7 +105,7 @@ func ensureExists(ctx context.Context, cfg *pgx.ConnConfig, logger *slog.Logger)
 
 	admin := cfg.Copy()
 	admin.Database = "postgres"
-	conn, err = pgx.ConnectConfig(ctx, admin)
+	conn, err := pgx.ConnectConfig(ctx, admin)
 	if err != nil {
 		return fmt.Errorf("connect to create the database: %w", err)
 	}
