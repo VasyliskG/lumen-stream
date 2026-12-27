@@ -30,6 +30,7 @@ export const common = {
   saved: 'Збережено',
   cancel: 'Скасувати',
   close: 'Закрити',
+  actions: 'Дії',
   edit: 'Змінити',
   remove: 'Прибрати',
   delete: 'Видалити',

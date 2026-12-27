@@ -231,31 +231,33 @@ it('adds and renames categories', async () => {
   });
   const { actions } = openPage('/admin/categories');
   await screen.findByText('Музика');
+  await actions.click(button('Додати категорію'));
   expect(screen.getByText('Без перекладу англійською')).toBeVisible();
   await actions.type(screen.getByRole('textbox', { name: 'Назва українською' }), ' Книги ');
   const slug = screen.getByRole('textbox', { name: 'Код для адреси' });
   const nameEn = screen.getByRole('textbox', { name: 'Назва англійською' });
   await actions.type(slug, 'books');
-  await actions.click(button('Додати категорію'));
+  await actions.click(button('Додати'));
   expect(nameEn).toHaveFocus();
   expect(nameEn).toBeInvalid();
   await actions.type(nameEn, 'Books');
   await actions.clear(slug);
   await actions.type(slug, 'Books');
-  await actions.click(button('Додати категорію'));
+  await actions.click(button('Додати'));
   expect(slug).toHaveFocus();
   expect(slug).toBeInvalid();
   await actions.clear(slug);
   await actions.type(slug, 'books');
-  await actions.click(button('Додати категорію'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText('Категорія з таким кодом уже є')).toBeVisible();
   taken = false;
-  await actions.click(button('Додати категорію'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText('Додано: Книги.')).toBeVisible();
-  expect(screen.getByText('Книги / Books')).toBeVisible();
+  expect(button('Додати категорію')).toHaveFocus();
+  expect(screen.getByRole('row', { name: /^Книги Books books/ })).toBeVisible();
 
   await actions.click(button('Перейменувати: Музика'));
-  const list = within(screen.getByRole('list', { name: 'Категорії' }));
+  const list = dialog('Перейменувати: Музика');
   const name = list.getByRole('textbox', { name: 'Назва українською' });
   expect(name).toHaveFocus();
   await actions.clear(name);
@@ -451,10 +453,11 @@ it('shows the log as sentences', async () => {
       cursor ? page([entry(1, 'user.update')]) : page(entries, 'next'),
   });
   const { actions } = openPage('/admin/audit');
-  const list = await screen.findByRole('list', { name: 'Журнал дій' });
+  const list = await screen.findByRole('table', { name: 'Журнал дій' });
   await within(list).findByText('Змінено користувача Тарас (taras@example.com)');
   const text = within(list)
-    .getAllByRole('listitem')
+    .getAllByRole('row')
+    .slice(1)
     .map((item) => item.textContent.replaceAll(/\s/g, ' '));
   expect(text[0]).toContain('Ролі:глядач → автор, глядачКомандний рядок');
   expect(text[1]).toContain('Змінено правило модерації: «казино»Дія:На перевірку → Відхилити');
@@ -520,7 +523,7 @@ it('shows categories and automatic reasons in the log in English', async () => {
   openPage('/admin/audit', 'en');
   await screen.findByText('Added the category “Books”');
   const text = screen
-    .getByRole('list', { name: 'Audit log' })
+    .getByRole('table', { name: 'Audit log' })
     .textContent.replaceAll('\u00a0', ' ');
   expect(text).toContain('Name:КнигиName in English:Books');
   expect(text).toContain('Renamed the category “Музика”');
@@ -550,10 +553,11 @@ it('shows reports and appeals as sentences', async () => {
     ]),
   });
   openPage('/admin/audit');
-  const list = await screen.findByRole('list', { name: 'Журнал дій' });
+  const list = await screen.findByRole('table', { name: 'Журнал дій' });
   await within(list).findByText('Розглянуто скарги на відео «Похід»');
   const text = within(list)
-    .getAllByRole('listitem')
+    .getAllByRole('row')
+    .slice(1)
     .map((item) => item.textContent);
   expect(text[0]).toContain('Людей поскаржилося:2');
   expect(text[0]).not.toContain('id-of-case');

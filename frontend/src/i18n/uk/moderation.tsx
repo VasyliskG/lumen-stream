@@ -43,6 +43,19 @@ export const moderation = {
   foundByModel: (category: string, confidence: number) =>
     `${category}, впевненість ${format.percent(confidence)}`,
 
+  causes: {
+    rule: 'Правило',
+    model: 'Модель',
+    unchecked: 'Без перевірки',
+    report: 'Скарга',
+    appeal: 'Апеляція',
+  },
+  waitsSince: (ago: string) => `додано ${ago}`,
+  toQueue: 'До черги',
+  next: 'Наступний',
+  nextItem: 'Наступний матеріал',
+  keysHint: 'Клавіші: J і K — наступний і попередній, A — схвалити, R — відхилити, F — кадри.',
+
   // One item of the queue
   untitled: 'Без назви',
   comment: 'Коментар',
@@ -55,7 +68,21 @@ export const moderation = {
   },
   commentName: (author: string) => `коментар, автор ${author}`,
   whyInQueue: 'Чому потрапило в чергу',
+  scores: 'Оцінки моделі',
+  zones: 'Пороги',
+  zoneAllow: (review: number) => `Пропустити: до ${format.number(review)}\u00a0%`,
+  zoneReview: (review: number, reject: number) =>
+    `До модератора: ${format.number(review)}–${format.number(reject)}\u00a0%`,
+  zoneReject: (reject: number) => `Відхилити: від ${format.number(reject)}\u00a0%`,
   frames: 'Кадри',
+  framesBlurred: 'Кадри можуть бути неприємними, тому вони розмиті.',
+  framesOpen: 'Кадри відкрито.',
+  showFrames: 'Показати кадри',
+  blurFrames: 'Розмити кадри',
+  openFrame: (n: number) => `Відкрити кадр ${n}`,
+  previousFrame: 'Попередній кадр',
+  nextFrame: 'Наступний кадр',
+  frameOf: (n: number, all: number) => `${n} з ${all}`,
   frame: (n: number) => `Кадр ${n}`,
   frameFailed: (n: number) => `Кадр ${n} не завантажився`,
   publish: { check: 'Опублікувати', report: 'Порушень немає', appeal: 'Опублікувати' },
@@ -131,7 +158,14 @@ export const moderation = {
   textRulesLead:
     'Перевіряють назву, опис і теги відео, назву й опис каналу, назви публічних плейлистів і коментарі. Діє найсуворіше з тих, що спрацювали.',
   loadingRules: 'Завантажуємо правила…',
-  noRules: 'Таких правил ще немає.',
+  noRules: 'Правил ще немає.',
+  noRulesFound: 'Таких правил немає.',
+  findRule: 'Знайти правило',
+  allKinds: 'Усі',
+  rule: 'Правило',
+  state: 'Стан',
+  stateOn: 'Увімкнено',
+  stateOff: 'Вимкнено',
   kind: 'Вид правила',
   kinds: {
     stop_word: {
@@ -170,6 +204,8 @@ export const moderation = {
   tooManyRules: (max: number) => `Правил уже ${max}. Видаліть непотрібне, щоб додати нове.`,
   sameRule: 'Таке правило вже є',
   addRule: 'Додати правило',
+  newRule: 'Нове правило',
+  add: 'Додати',
   ruleAdded: (rule: string) => `Додано: ${rule}.`,
   ruleSaved: (rule: string) => `Збережено: ${rule}.`,
   ruleGone: (rule: string) => `Правило ${rule} вже видалили.`,

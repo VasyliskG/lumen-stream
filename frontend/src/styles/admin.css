@@ -1,5 +1,133 @@
 /* Administration */
 
+/* Tables of both panels */
+
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.table-tools > .field {
+  flex: 1 1 12rem;
+  max-width: 20rem;
+}
+
+.table-tools > .field :is(input, select) {
+  height: 2.875rem;
+}
+
+.data-table {
+  width: 100%;
+  margin-top: var(--space-4);
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.data-table[aria-busy='true'] {
+  opacity: 0.6;
+}
+
+.data-table :is(th, td) {
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: baseline;
+  /* Unlike "anywhere", this keeps a short word whole in a narrow column. */
+  overflow-wrap: break-word;
+}
+
+.data-table thead th {
+  font-size: var(--text-sm);
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.data-table tbody th {
+  min-width: 11rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.data-table .row-off :is(th, td) {
+  color: var(--muted);
+}
+
+.data-table .link-button {
+  padding-block: 0;
+}
+
+.data-table .dialog {
+  font-weight: 400;
+  color: var(--ink);
+}
+
+.data-table .dialog .link-button {
+  padding-block: 0.5rem;
+}
+
+.cell-date {
+  white-space: nowrap;
+}
+
+.cell-note {
+  display: block;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+}
+
+@media (width < 48rem) {
+  .data-table,
+  .data-table :is(tbody, tr, th, td) {
+    display: block;
+  }
+
+  .data-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .data-table tr {
+    margin-bottom: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-m);
+    background: var(--screen);
+  }
+
+  .data-table tbody :is(th, td) {
+    padding: var(--space-1) 0;
+    border: 0;
+  }
+
+  .data-table td {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .data-table td::before {
+    font-size: var(--text-sm);
+    color: var(--muted);
+    content: attr(data-column) / '';
+  }
+
+  .data-table td:has(> div:empty) {
+    display: none;
+  }
+
+  .data-table .link-button {
+    min-height: 2.75rem;
+  }
+}
+
 .admin-title {
   font-weight: 600;
   color: var(--muted);

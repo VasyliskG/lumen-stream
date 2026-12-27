@@ -3,12 +3,12 @@ import { useRef, useState } from 'react';
 import { api, unwrap, type Threshold } from '../api/client.ts';
 import { thresholdsQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
-import type { Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
-import { Form, type FormFailure } from '../ui/Form.tsx';
+import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { noService } from './rules.ts';
+import { Scale, Zones } from './Scale.tsx';
 import {
   describeThresholds,
   fieldName,
@@ -125,18 +125,7 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
                     autoFocus={!row.threshold}
                     error={errors[fieldName(row, 'category')]}
                   />
-                  <Percent
-                    label={t.moderation.reviewFrom}
-                    name={fieldName(row, 'reviewAt')}
-                    share={row.threshold?.reviewAt ?? 0.5}
-                    error={errors[fieldName(row, 'reviewAt')]}
-                  />
-                  <Percent
-                    label={t.moderation.rejectFrom}
-                    name={fieldName(row, 'rejectAt')}
-                    share={row.threshold?.rejectAt ?? 0.9}
-                    error={errors[fieldName(row, 'rejectAt')]}
-                  />
+                  <Limits row={row} errors={errors} />
                   <button
                     type="button"
                     className="link-button danger"
@@ -161,10 +150,67 @@ function ThresholdsForm({ initial, onReload }: { initial: Threshold[]; onReload:
   );
 }
 
-type PercentProps = { label: string; name: string; share: number; error?: Text };
+/** Two limits on one scale. The numbers beside it are what the form sends. */
+function Limits({ row, errors }: { row: Row; errors: FieldErrors<Typed> }) {
+  const t = useMessages();
+  const [review, setReview] = useState(() => String(toPercent(row.threshold?.reviewAt ?? 0.5)));
+  const [reject, setReject] = useState(() => String(toPercent(row.threshold?.rejectAt ?? 0.9)));
+  // While a number is being typed in, the scale shows the nearest possible picture.
+  const rejectAt = toScale(reject, 100);
+  const reviewAt = Math.min(toScale(review, 0), rejectAt);
 
-function Percent({ share, ...field }: PercentProps) {
   return (
-    <Field type="number" min={0} max={100} step="any" defaultValue={toPercent(share)} {...field} />
+    <>
+      <Field
+        type="number"
+        min={0}
+        max={100}
+        step="any"
+        label={t.moderation.reviewFrom}
+        name={fieldName(row, 'reviewAt')}
+        value={review}
+        onChange={({ target }) => setReview(target.value)}
+        error={errors[fieldName(row, 'reviewAt')]}
+      />
+      <Field
+        type="number"
+        min={0}
+        max={100}
+        step="any"
+        label={t.moderation.rejectFrom}
+        name={fieldName(row, 'rejectAt')}
+        value={reject}
+        onChange={({ target }) => setReject(target.value)}
+        error={errors[fieldName(row, 'rejectAt')]}
+      />
+      <div className="limits">
+        <div className="limits-line">
+          <Scale review={reviewAt} reject={rejectAt} />
+          {/* Without names, so the form does not send them. */}
+          <input
+            type="range"
+            // Both handles may stand at the right end, and only this one can leave it.
+            className={reviewAt > 50 ? 'range-above' : undefined}
+            aria-label={t.moderation.reviewFrom}
+            aria-valuetext={t.format.percent(reviewAt / 100)}
+            value={reviewAt}
+            onChange={({ target }) => setReview(String(Math.min(Number(target.value), rejectAt)))}
+          />
+          <input
+            type="range"
+            aria-label={t.moderation.rejectFrom}
+            aria-valuetext={t.format.percent(rejectAt / 100)}
+            value={rejectAt}
+            onChange={({ target }) => setReject(String(Math.max(Number(target.value), reviewAt)))}
+          />
+        </div>
+        <Zones review={reviewAt} reject={rejectAt} />
+      </div>
+    </>
   );
+}
+
+function toScale(text: string, otherwise: number) {
+  const n = Number(text);
+  return text === '' || Number.isNaN(n) ? otherwise : Math.min(100, Math.max(0, n));
 }

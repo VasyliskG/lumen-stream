@@ -1,9 +1,12 @@
 import { useMutation } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { Rule, RuleInput } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import type { Messages, Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
+import { ConfirmButton } from '../ui/ConfirmButton.tsx';
+import { Cell } from '../ui/DataTable.tsx';
+import { DialogButton } from '../ui/DialogButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import type { FormFailure } from '../ui/Form.tsx';
 import { RuleForm } from './RuleForm.tsx';
@@ -22,46 +25,10 @@ const facts = (t: Messages, { action, isEnabled }: Rule) =>
 
 export function RuleRow({ rule, ruleCount, onDone }: Props) {
   const t = useMessages();
-  // The rule that the open form started from.
-  const [edited, setEdited] = useState<Rule | null>(null);
-  const change = useRef<HTMLButtonElement>(null);
   const rules = useRules();
   const { recover401 } = useSignInRedirect();
   const name = ruleName(t, rule);
-
-  function gone() {
-    onDone((t) => t.moderation.ruleGone(ruleName(t, rule)), true);
-  }
-
-  function close() {
-    setEdited(null);
-    // The button appears again after the form is closed.
-    setTimeout(() => change.current?.focus());
-  }
-
-  async function save(seen: Rule, input: RuleInput): Promise<FormFailure<RuleInput> | undefined> {
-    try {
-      await rules.update(seen, input);
-    } catch (error) {
-      if (recover401(error)) return undefined;
-      if (error instanceof RuleChanged) {
-        if (!error.current) {
-          gone();
-          return undefined;
-        }
-        const { current } = error;
-        setEdited(current);
-        return {
-          message: (t) =>
-            t.moderation.ruleChangedWhileEditing(ruleName(t, current), facts(t, current)),
-        };
-      }
-      return ruleFailure(error, ruleCount);
-    }
-    onDone((t) => t.moderation.ruleSaved(ruleName(t, input)));
-    close();
-    return undefined;
-  }
+  const gone = () => onDone((t) => t.moderation.ruleGone(ruleName(t, rule)), true);
 
   const toggle = useMutation({
     mutationFn: () => {
@@ -80,62 +47,129 @@ export function RuleRow({ rule, ruleCount, onDone }: Props) {
   });
 
   return (
-    <li className={`rule${rule.isEnabled ? '' : ' rule-off'}`}>
-      <p className="rule-value">{name}</p>
-      <p className="playlist-facts">{facts(t, rule)}</p>
-      {edited ? (
-        <RuleForm
-          kind={edited.kind}
-          rule={edited}
-          submitLabel={t.common.save}
-          startsFocused
-          onSubmit={(input) => save(edited, input)}
-          actions={
-            <button type="button" className="link-button" onClick={close}>
-              {t.common.cancel}
-            </button>
-          }
-        />
-      ) : (
-        <>
-          <div className="playlist-actions">
-            <button
-              ref={change}
-              type="button"
-              className="link-button"
-              aria-label={t.moderation.editRule(name)}
-              onClick={() => {
-                toggle.reset();
-                setEdited(rule);
-              }}
-            >
-              {t.common.edit}
-            </button>
-            {/* aria-disabled keeps the focus on the button. */}
-            <button
-              type="button"
-              className="link-button"
-              aria-label={
-                rule.isEnabled ? t.moderation.disableRule(name) : t.moderation.enableRule(name)
+    <tr className={rule.isEnabled ? undefined : 'row-off'}>
+      <Cell column={t.moderation.rule} isMain>
+        {name}
+      </Cell>
+      <Cell column={t.moderation.kind}>{t.moderation.kinds[rule.kind].title}</Cell>
+      <Cell column={t.moderation.action}>{t.moderation.actions[rule.action]}</Cell>
+      <Cell column={t.moderation.state}>
+        {rule.isEnabled ? t.moderation.stateOn : t.moderation.stateOff}
+      </Cell>
+      <Cell column={t.common.actions}>
+        <div className="row-actions">
+          <DialogButton
+            label={t.common.edit}
+            fullLabel={t.moderation.editRule(name)}
+            title={t.moderation.editRule(name)}
+          >
+            {(close) => (
+              <EditRule
+                rule={rule}
+                ruleCount={ruleCount}
+                onSaved={(text) => {
+                  onDone(text);
+                  close();
+                }}
+                onGone={() => {
+                  close();
+                  gone();
+                }}
+                onCancel={close}
+              />
+            )}
+          </DialogButton>
+          {/* aria-disabled keeps the focus on the button. */}
+          <button
+            type="button"
+            className="link-button"
+            aria-label={
+              rule.isEnabled ? t.moderation.disableRule(name) : t.moderation.enableRule(name)
+            }
+            aria-disabled={toggle.isPending}
+            onClick={() => {
+              if (!toggle.isPending) toggle.mutate();
+            }}
+          >
+            {rule.isEnabled ? t.moderation.disable : t.moderation.enable}
+          </button>
+          <ConfirmButton
+            label={t.common.delete}
+            fullLabel={t.moderation.deleteRule(name)}
+            question={t.moderation.deleteRuleQuestion(name)}
+            text={t.moderation.deleteRuleText}
+            isDanger
+            onConfirm={async () => {
+              try {
+                await rules.remove(rule.id);
+              } catch (error) {
+                return recover401(error) ? null : errorMessage(error, noService);
               }
-              aria-disabled={toggle.isPending}
-              onClick={() => {
-                if (!toggle.isPending) toggle.mutate();
-              }}
-            >
-              {rule.isEnabled ? t.moderation.disable : t.moderation.enable}
-            </button>
-            <DeleteRule
-              rule={rule}
-              onDeleted={() => onDone((t) => t.moderation.ruleDeleted(ruleName(t, rule)), true)}
-            />
-          </div>
-          <div role="alert">
-            {toggle.error && <p className="form-error">{toggleError(toggle.error)(t)}</p>}
-          </div>
-        </>
-      )}
-    </li>
+              return undefined;
+            }}
+            onDone={() => onDone((t) => t.moderation.ruleDeleted(ruleName(t, rule)), true)}
+          />
+        </div>
+        <div role="alert">
+          {toggle.error && <p className="form-error">{toggleError(toggle.error)(t)}</p>}
+        </div>
+      </Cell>
+    </tr>
+  );
+}
+
+type EditRuleProps = {
+  rule: Rule;
+  ruleCount: number;
+  onSaved: (message: Text) => void;
+  onGone: () => void;
+  onCancel: () => void;
+};
+
+function EditRule({ rule, ruleCount, onSaved, onGone, onCancel }: EditRuleProps) {
+  const t = useMessages();
+  const { update } = useRules();
+  const { recover401 } = useSignInRedirect();
+  // The rule that the moderator has seen. The list may load a newer one while the form
+  // is open, and it must not pass for the seen one.
+  const [seen, setSeen] = useState(rule);
+
+  async function save(input: RuleInput): Promise<FormFailure<RuleInput> | undefined> {
+    try {
+      await update(seen, input);
+    } catch (error) {
+      if (recover401(error)) return undefined;
+      if (error instanceof RuleChanged) {
+        if (!error.current) {
+          onGone();
+          return undefined;
+        }
+        const { current } = error;
+        setSeen(current);
+        return {
+          message: (t) =>
+            t.moderation.ruleChangedWhileEditing(ruleName(t, current), facts(t, current)),
+        };
+      }
+      return ruleFailure(error, ruleCount);
+    }
+    onSaved((t) => t.moderation.ruleSaved(ruleName(t, input)));
+    return undefined;
+  }
+
+  return (
+    <RuleForm
+      kind={seen.kind}
+      rule={seen}
+      submitLabel={t.common.save}
+      startsFocused
+      onSubmit={save}
+      actions={
+        <button type="button" className="link-button" onClick={onCancel}>
+          {t.common.cancel}
+        </button>
+      }
+    />
   );
 }
 
@@ -144,61 +178,4 @@ function toggleError(error: Error): Text {
     return (t) => t.moderation.ruleChanged;
   }
   return errorMessage(error, noService);
-}
-
-function DeleteRule({ rule, onDeleted }: { rule: Rule; onDeleted: () => void }) {
-  const t = useMessages();
-  const { recover401 } = useSignInRedirect();
-  const rules = useRules();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const name = ruleName(t, rule);
-  const remove = useMutation({
-    mutationFn: () => rules.remove(rule.id),
-    // Not in the options of mutate: the row is gone by then and would not call them.
-    onSuccess: () => {
-      // Nothing behind an open dialog can take the focus.
-      dialog.current?.close();
-      onDeleted();
-    },
-    onError: (error) => {
-      recover401(error);
-    },
-  });
-
-  return (
-    <>
-      <button
-        type="button"
-        className="link-button danger"
-        aria-label={t.moderation.deleteRule(name)}
-        onClick={() => {
-          remove.reset();
-          dialog.current?.showModal();
-        }}
-      >
-        {t.common.delete}
-      </button>
-      <dialog ref={dialog} className="dialog" aria-labelledby={titleId}>
-        <h2 id={titleId}>{t.moderation.deleteRuleQuestion(name)}</h2>
-        <p>{t.moderation.deleteRuleText}</p>
-        <div role="alert">
-          {remove.error && <p className="form-error">{errorMessage(remove.error, noService)(t)}</p>}
-        </div>
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button button-danger"
-            disabled={remove.isPending}
-            onClick={() => remove.mutate()}
-          >
-            {t.common.delete}
-          </button>
-          <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            {t.common.keep}
-          </button>
-        </div>
-      </dialog>
-    </>
-  );
 }

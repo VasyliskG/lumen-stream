@@ -45,7 +45,8 @@ test('a doubtful video appears on the site after the decision of a moderator', a
   await expect(viewer.getByText('Нічого не знайдено.')).toBeVisible();
 
   await moderator.goto('/moderation');
-  const card = moderator.getByRole('listitem', { name: title });
+  await moderator.getByRole('link', { name: title }).first().click();
+  const card = moderator.getByRole('region', { name: title });
   await expect(card).toContainText(`заборонене слово «${doubtful}»`);
   await card.getByRole('button', { name: `Опублікувати відео «${title}»` }).click();
   await expect(moderator.getByText(`Опубліковано: відео «${title}».`)).toBeVisible();

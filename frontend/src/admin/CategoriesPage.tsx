@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Category } from '../api/client.ts';
 import { categoriesQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
+import { Cell, DataTable } from '../ui/DataTable.tsx';
+import { DialogButton } from '../ui/DialogButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
@@ -26,24 +27,42 @@ export function CategoriesPage() {
   return (
     <>
       <title>{pageTitle(t.admin.categories)}</title>
-      <h1>{t.admin.categories}</h1>
+      <div className="page-head">
+        <h1>{t.admin.categories}</h1>
+        <DialogButton label={t.admin.addCategory} title={t.admin.newCategory} className="button">
+          {(close) => (
+            <AddCategory
+              onDone={(text) => {
+                setMessage(text);
+                close();
+              }}
+              onCancel={close}
+            />
+          )}
+        </DialogButton>
+      </div>
       <p className="lead">{t.admin.categoriesLead}</p>
-      <AddCategory onDone={setMessage} />
       <p role="status" className="queue-notice">
         {message}
       </p>
       {isPending && <p role="status">{t.admin.loadingCategories}</p>}
       <LoadError error={error} />
-      <ul className="rules" aria-label={t.admin.categories}>
-        {categories?.map((category) => (
-          <CategoryRow key={category.id} category={category} onDone={setMessage} />
-        ))}
-      </ul>
+      {categories && categories.length > 0 && (
+        <DataTable
+          label={t.admin.categories}
+          columns={[t.admin.categoryName, t.admin.categoryNameEn, t.admin.slug, t.common.actions]}
+        >
+          {categories.map((category) => (
+            <CategoryRow key={category.id} category={category} onDone={setMessage} />
+          ))}
+        </DataTable>
+      )}
     </>
   );
 }
 
 type OnDone = (message: Text) => void;
+type FormProps = { onDone: OnDone; onCancel: () => void };
 type CategoryNames = { name: string; nameEn: string };
 type CategoryInput = CategoryNames & { slug: string };
 
@@ -73,17 +92,19 @@ function failureOf(error: unknown): FormFailure<CategoryInput> {
   return { message: errorMessage(error) };
 }
 
-function AddCategory({ onDone }: { onDone: OnDone }) {
+function AddCategory({ onDone, onCancel }: FormProps) {
   const t = useMessages();
   const recover = useAccessErrors();
   const save = useSaveCategory();
-  const [added, setAdded] = useState(0);
 
   return (
     <Form<CategoryInput>
-      // The form is empty again after a category is added.
-      key={added}
-      submitLabel={t.admin.addCategory}
+      submitLabel={t.admin.add}
+      actions={
+        <button type="button" className="link-button" onClick={onCancel}>
+          {t.common.cancel}
+        </button>
+      }
       read={(data) => ({
         ...readNames(data),
         slug: String(data.get('slug') ?? '').trim(),
@@ -101,21 +122,12 @@ function AddCategory({ onDone }: { onDone: OnDone }) {
           return recover(error) ? undefined : failureOf(error);
         }
         onDone((t) => t.admin.categoryAdded(t.common.categoryName(body)));
-        setAdded((n) => n + 1);
         return undefined;
       }}
     >
       {(errors) => (
         <>
-          <Field
-            label={t.admin.categoryName}
-            name="name"
-            autoComplete="off"
-            // Only after a category is added, for the next one.
-
-            autoFocus={added > 0}
-            error={errors.name}
-          />
+          <Field label={t.admin.categoryName} name="name" autoComplete="off" error={errors.name} />
           <Field
             label={t.admin.categoryNameEn}
             name="nameEn"
@@ -140,86 +152,80 @@ function AddCategory({ onDone }: { onDone: OnDone }) {
 
 function CategoryRow({ category, onDone }: { category: Category; onDone: OnDone }) {
   const t = useMessages();
+  const title = t.admin.renameCategory(t.common.categoryName(category));
+  return (
+    <tr>
+      <Cell column={t.admin.categoryName} isMain>
+        {category.name}
+      </Cell>
+      <Cell column={t.admin.categoryNameEn}>{category.nameEn ?? t.admin.notTranslated}</Cell>
+      <Cell column={t.admin.slug}>{category.slug}</Cell>
+      <Cell column={t.common.actions}>
+        <DialogButton label={t.admin.rename} fullLabel={title} title={title}>
+          {(close) => (
+            <RenameCategory
+              category={category}
+              onDone={(text) => {
+                onDone(text);
+                close();
+              }}
+              onCancel={close}
+            />
+          )}
+        </DialogButton>
+      </Cell>
+    </tr>
+  );
+}
+
+function RenameCategory({ category, onDone, onCancel }: FormProps & { category: Category }) {
+  const t = useMessages();
   const recover = useAccessErrors();
   const save = useSaveCategory();
-  const [isEdited, setEdited] = useState(false);
-  const rename = useRef<HTMLButtonElement>(null);
-
-  function close() {
-    setEdited(false);
-    // The button appears again after the form is closed.
-    setTimeout(() => rename.current?.focus());
-  }
-
   return (
-    <li className="rule">
-      <p className="rule-value">
-        {category.name}
-        {category.nameEn && ` / ${category.nameEn}`}
-      </p>
-      <p className="playlist-facts">{category.slug}</p>
-      {!category.nameEn && <p className="playlist-facts">{t.admin.notTranslated}</p>}
-      {isEdited ? (
-        <Form<CategoryNames>
-          submitLabel={t.common.save}
-          read={readNames}
-          validate={(names) => onlyErrors(nameErrors(names))}
-          onSubmit={async (body) => {
-            const params = { path: { categoryId: category.id } };
-            try {
-              await save(
-                await unwrap(api.PATCH('/admin/categories/{categoryId}', { params, body })),
-              );
-            } catch (error) {
-              return recover(error) ? undefined : failureOf(error);
-            }
-            onDone((t) => t.admin.categoryRenamed(t.common.categoryName(body)));
-            close();
-            return undefined;
-          }}
-          actions={
-            <button type="button" className="link-button" onClick={close}>
-              {t.common.cancel}
-            </button>
-          }
-        >
-          {(errors) => (
-            <>
-              <Field
-                label={t.admin.categoryName}
-                name="name"
-                autoComplete="off"
-                defaultValue={category.name}
-                // The administrator has just asked for this form.
-                // eslint-disable-next-line jsx-a11y-x/no-autofocus
-                autoFocus
-                error={errors.name}
-              />
-              <Field
-                label={t.admin.categoryNameEn}
-                name="nameEn"
-                lang="en"
-                autoComplete="off"
-                defaultValue={category.nameEn ?? ''}
-                error={errors.nameEn}
-              />
-            </>
-          )}
-        </Form>
-      ) : (
-        <div className="playlist-actions">
-          <button
-            ref={rename}
-            type="button"
-            className="link-button"
-            aria-label={t.admin.renameCategory(t.common.categoryName(category))}
-            onClick={() => setEdited(true)}
-          >
-            {t.admin.rename}
-          </button>
-        </div>
+    <Form<CategoryNames>
+      submitLabel={t.common.save}
+      read={readNames}
+      validate={(names) => onlyErrors(nameErrors(names))}
+      onSubmit={async (body) => {
+        const params = { path: { categoryId: category.id } };
+        try {
+          await save(await unwrap(api.PATCH('/admin/categories/{categoryId}', { params, body })));
+        } catch (error) {
+          return recover(error) ? undefined : failureOf(error);
+        }
+        onDone((t) => t.admin.categoryRenamed(t.common.categoryName(body)));
+        return undefined;
+      }}
+      actions={
+        <button type="button" className="link-button" onClick={onCancel}>
+          {t.common.cancel}
+        </button>
+      }
+    >
+      {(errors) => (
+        <>
+          <Field
+            label={t.admin.categoryName}
+            name="name"
+            autoComplete="off"
+            defaultValue={category.name}
+            // The administrator has just asked for this form.
+            // eslint-disable-next-line jsx-a11y-x/no-autofocus
+            autoFocus
+            error={errors.name}
+          />
+          <Field
+            label={t.admin.categoryNameEn}
+            name="nameEn"
+            lang="en"
+            autoComplete="off"
+            defaultValue={category.nameEn ?? ''}
+            error={errors.nameEn}
+          />
+        </>
       )}
-    </li>
+    </Form>
   );
 }
 

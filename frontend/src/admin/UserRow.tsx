@@ -5,6 +5,7 @@ import type { Messages, Text } from '../i18n/messages.ts';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import { useAccessErrors } from './access.ts';
 import { ConfirmButton } from '../ui/ConfirmButton.tsx';
+import { Cell } from '../ui/DataTable.tsx';
 import { RolesChanged, userError, useUsers } from './useUsers.ts';
 
 /** Every user is a viewer, the other roles can be given and taken away. */
@@ -23,46 +24,52 @@ export function UserRow({ user, onDone }: Props) {
   const isSelf = user.id === users.me?.id;
 
   return (
-    <li className="rule">
-      <p className="rule-value">{isSelf ? t.admin.you(name) : name}</p>
-      <p className="admin-text">{user.email}</p>
-      <p className="queue-facts">
-        <span>{roleNames(t, user.roles)}</span>
+    <tr className={user.isBlocked ? 'row-off' : undefined}>
+      <Cell column={t.admin.user} isMain>
+        {isSelf ? t.admin.you(name) : name}
+        <span className="cell-note">{user.email}</span>
+      </Cell>
+      <Cell column={t.admin.fields.roles}>{roleNames(t, user.roles)}</Cell>
+      <Cell column={t.admin.state}>
         <span className={user.isBlocked ? 'danger' : undefined}>
           {user.isBlocked ? t.admin.blocked : t.admin.active}
         </span>
-        <span>{t.admin.registered(t.format.date(user.createdAt))}</span>
-      </p>
-      <div className="playlist-actions">
-        <RolesButton user={user} isSelf={isSelf} onDone={onDone} />
-        <ConfirmButton
-          label={user.isBlocked ? t.admin.unblock : t.admin.block}
-          fullLabel={user.isBlocked ? t.admin.unblockUser(name) : t.admin.blockUser(name)}
-          question={user.isBlocked ? t.admin.unblockQuestion(name) : t.admin.blockQuestion(name)}
-          text={
-            user.isBlocked
-              ? t.admin.unblockText
-              : isSelf
-                ? t.admin.blockSelfText
-                : t.admin.blockText
-          }
-          isDanger={!user.isBlocked}
-          onConfirm={async () => {
-            try {
-              await users.setBlocked(user, !user.isBlocked);
-            } catch (error) {
-              return recover(error) ? null : userError(error);
+      </Cell>
+      <Cell column={t.admin.registered}>
+        <span className="cell-date">{t.format.date(user.createdAt)}</span>
+      </Cell>
+      <Cell column={t.common.actions}>
+        <div className="row-actions">
+          <RolesButton user={user} isSelf={isSelf} onDone={onDone} />
+          <ConfirmButton
+            label={user.isBlocked ? t.admin.unblock : t.admin.block}
+            fullLabel={user.isBlocked ? t.admin.unblockUser(name) : t.admin.blockUser(name)}
+            question={user.isBlocked ? t.admin.unblockQuestion(name) : t.admin.blockQuestion(name)}
+            text={
+              user.isBlocked
+                ? t.admin.unblockText
+                : isSelf
+                  ? t.admin.blockSelfText
+                  : t.admin.blockText
             }
-            return undefined;
-          }}
-          onDone={() =>
-            onDone((t) =>
-              user.isBlocked ? t.admin.userUnblocked(name) : t.admin.userBlocked(name),
-            )
-          }
-        />
-      </div>
-    </li>
+            isDanger={!user.isBlocked}
+            onConfirm={async () => {
+              try {
+                await users.setBlocked(user, !user.isBlocked);
+              } catch (error) {
+                return recover(error) ? null : userError(error);
+              }
+              return undefined;
+            }}
+            onDone={() =>
+              onDone((t) =>
+                user.isBlocked ? t.admin.userUnblocked(name) : t.admin.userBlocked(name),
+              )
+            }
+          />
+        </div>
+      </Cell>
+    </tr>
   );
 }
 

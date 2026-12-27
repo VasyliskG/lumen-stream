@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Rule, RuleInput, Threshold } from '../api/client.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
@@ -79,14 +79,19 @@ it('is hidden from other users', async () => {
   expect(await screen.findByRole('heading', { name: 'Такої сторінки немає' })).toBeVisible();
 });
 
-it('shows the rules by kind', async () => {
+it('shows the rules by kind and finds them', async () => {
   settingsServer([links, { ...word, isEnabled: false }]);
-  openPage('/moderation/rules');
-  const words = await screen.findByRole('list', { name: 'Стоп-слова' });
-  expect(within(words).getByText('«казино»')).toBeVisible();
-  expect(within(words).getByText('Відхилити · вимкнено')).toBeVisible();
-  const limits = screen.getByRole('list', { name: 'Кількість посилань' });
-  expect(within(limits).getByText('Не більше 3 посилань')).toBeVisible();
+  const { actions } = openPage('/moderation/rules');
+  const table = await screen.findByRole('table', { name: 'Правила для текстів' });
+  const rows = () => within(table).getAllByRole('row').slice(1);
+  expect(rows()).toHaveLength(2);
+  expect(rows()[0]).toHaveTextContent(/^«казино»Стоп-словаВідхилитиВимкнено/);
+  expect(rows()[1]).toHaveTextContent(/^Не більше 3 посиланьКількість посилань/);
+  const search = screen.getByRole('searchbox', { name: 'Знайти правило' });
+  await actions.type(search, 'КАЗ');
+  expect(rows()).toHaveLength(1);
+  await actions.selectOptions(screen.getByRole('combobox', { name: 'Вид правила' }), 'max_links');
+  expect(screen.getByText('Таких правил немає.')).toBeVisible();
   expect(screen.getByText(/Зміни діють для наступних перевірок/)).toBeVisible();
   expect(screen.getByRole('link', { name: 'Черга' })).toHaveAttribute('href', '/moderation');
   expect(screen.getByRole('link', { name: 'Правила й пороги' })).toHaveAttribute(
@@ -98,8 +103,10 @@ it('shows the rules by kind', async () => {
 it('adds a stop word and warns about Latin letters', async () => {
   const { changes } = settingsServer();
   const { actions } = openPage('/moderation/rules');
-  const value = await screen.findByRole('textbox', { name: 'Слово або фраза' });
-  await actions.click(button('Додати правило'));
+  await actions.click(await screen.findByRole('button', { name: 'Додати правило' }));
+  const value = screen.getByRole('textbox', { name: 'Слово або фраза' });
+  expect(value).toHaveFocus();
+  await actions.click(button('Додати'));
   expect(value).toHaveFocus();
   expect(value).toBeInvalid();
 
@@ -108,7 +115,7 @@ it('adds a stop word and warns about Latin letters', async () => {
   await actions.clear(value);
   await actions.type(value, 'cop');
   expect(screen.getByText(/Слово латиницею/)).toBeVisible();
-  await actions.click(button('Додати правило'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText('Додано: «cop».')).toBeVisible();
   expect(await screen.findByText('«cop»')).toBeVisible();
   expect(changes()).toEqual([
@@ -121,37 +128,42 @@ it('adds a stop word and warns about Latin letters', async () => {
   const next = screen.getByRole('textbox', { name: 'Слово або фраза' });
   expect(next).toHaveValue('');
   expect(next).toHaveFocus();
+  await actions.click(button('Закрити'));
+  expect(button('Додати правило')).toHaveFocus();
 });
 
 it('checks the limits of numbers', async () => {
   const { changes } = settingsServer();
   const { actions } = openPage('/moderation/rules');
-  const kind = await screen.findByRole('combobox', { name: 'Вид правила' });
+  await actions.click(await screen.findByRole('button', { name: 'Додати правило' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Нове правило' }));
+  const kind = dialog.getByRole('combobox', { name: 'Вид правила' });
   await actions.selectOptions(kind, 'Довжина тексту');
   const value = screen.getByRole('textbox', { name: 'Скільки символів дозволено' });
   for (const wrong of ['0', '20001', '1.5', 'сто']) {
     await actions.clear(value);
     await actions.type(value, wrong);
-    await actions.click(button('Додати правило'));
+    await actions.click(button('Додати'));
     expect(screen.getByText('Вкажіть ціле число від 1 до 20000')).toBeVisible();
   }
   expect(changes()).toEqual([]);
   await actions.clear(value);
   await actions.type(value, '500');
-  await actions.click(button('Додати правило'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText('Не більше 500 символів')).toBeVisible();
 });
 
 it('tells about a repeated rule and a silent service', async () => {
   const { state } = settingsServer([word]);
   const { actions } = openPage('/moderation/rules');
-  const value = await screen.findByRole('textbox', { name: 'Слово або фраза' });
+  await actions.click(await screen.findByRole('button', { name: 'Додати правило' }));
+  const value = screen.getByRole('textbox', { name: 'Слово або фраза' });
   await actions.type(value, 'казино');
   state.refusal = { status: 409, body: { error: 'exists' } };
-  await actions.click(button('Додати правило'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText('Таке правило вже є')).toBeVisible();
   state.refusal = { status: 502, body: { error: 'unavailable' } };
-  await actions.click(button('Додати правило'));
+  await actions.click(button('Додати'));
   expect(await screen.findByText(/Сервіс модерації не відповідає/)).toBeVisible();
   expect(value).toHaveValue('казино');
 });
@@ -160,8 +172,8 @@ it('changes, switches off and deletes a rule', async () => {
   const { changes } = settingsServer([word]);
   const { actions } = openPage('/moderation/rules');
   await actions.click(await screen.findByRole('button', { name: 'Змінити: «казино»' }));
-  const row = within(screen.getByRole('list', { name: 'Стоп-слова' }));
-  const value = row.getByRole('textbox', { name: 'Слово або фраза' });
+  const form = within(screen.getByRole('dialog', { name: 'Змінити: «казино»' }));
+  const value = form.getByRole('textbox', { name: 'Слово або фраза' });
   expect(value).toHaveFocus();
   await actions.clear(value);
   await actions.type(value, 'лотерея');
@@ -268,4 +280,20 @@ it('shows which threshold the service refuses', async () => {
   await actions.click(button('Зберегти пороги'));
   expect(await screen.findByText('Це значення не підходить')).toBeVisible();
   expect(category).toHaveFocus();
+});
+
+it('moves the limits on the scale and keeps their order', async () => {
+  const { changes } = settingsServer([], [nudity]);
+  const { actions } = openPage('/moderation/rules');
+  const review = await screen.findByRole('slider', { name: 'На перевірку від' });
+  const reject = screen.getByRole('slider', { name: 'Відхиляти від' });
+  expect(review).toHaveValue('35');
+  fireEvent.change(review, { target: { value: '60' } });
+  expect(screen.getByRole('spinbutton', { name: 'На перевірку від' })).toHaveValue(60);
+  expect(screen.getByText(/До модератора: 60–80/)).toBeVisible();
+  fireEvent.change(reject, { target: { value: '20' } });
+  expect(screen.getByRole('spinbutton', { name: 'Відхиляти від' })).toHaveValue(60);
+  await actions.click(button('Зберегти пороги'));
+  await waitFor(() => expect(changes()).toHaveLength(1));
+  expect(changes()[0]?.body).toEqual([{ category: 'nudity', reviewAt: 0.6, rejectAt: 0.6 }]);
 });

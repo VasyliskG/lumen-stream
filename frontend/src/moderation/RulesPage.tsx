@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import type { Rule } from '../api/client.ts';
 import { rulesQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
-import type { Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
+import { DataTable } from '../ui/DataTable.tsx';
+import { DialogButton } from '../ui/DialogButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { SelectField } from '../ui/Field.tsx';
+import { Field, SelectField } from '../ui/Field.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { ModerationNav } from './ModerationNav.tsx';
 import { RuleForm } from './RuleForm.tsx';
@@ -14,6 +14,8 @@ import { RuleRow } from './RuleRow.tsx';
 import { kindOrder, noService, ruleFailure, ruleName, type RuleKind } from './rules.ts';
 import { Thresholds } from './Thresholds.tsx';
 import { useRules } from './useRules.ts';
+
+const pageSize = 20;
 
 /** What the moderation service does with the texts and findings of the platform. */
 export function RulesPage() {
@@ -35,6 +37,15 @@ function Rules() {
   const { data: rules, error, isPending } = useQuery(rulesQuery);
   const notice = useRef<HTMLParagraphElement>(null);
   const [message, setMessage] = useText();
+  const [search, setSearch] = useState('');
+  const [kind, setKind] = useState('');
+  const [limit, setLimit] = useState(pageSize);
+
+  const wanted = search.trim().toLowerCase();
+  const found = kindOrder
+    .flatMap((value) => rules?.filter((rule) => rule.kind === value) ?? [])
+    .filter((rule) => !kind || rule.kind === kind)
+    .filter((rule) => ruleName(t, rule).toLowerCase().includes(wanted));
 
   return (
     <section className="settings-section" aria-labelledby="rules-title">
@@ -44,51 +55,93 @@ function Rules() {
       <div role="alert">
         {error && <p className="form-error">{errorMessage(error, noService)(t)}</p>}
       </div>
-      {rules && <AddRule ruleCount={rules.length} onDone={setMessage} />}
       <p ref={notice} role="status" tabIndex={-1} className="queue-notice">
         {message}
       </p>
-      {rules &&
-        kindOrder.map((kind) => (
-          <KindRules
-            key={kind}
-            kind={kind}
-            rules={rules}
-            onDone={(text, isGone) => {
-              setMessage(text);
-              // The row disappears together with the focused button.
-              if (isGone) notice.current?.focus();
-            }}
-          />
-        ))}
+      {rules && (
+        <>
+          <div className="table-tools">
+            <Field
+              type="search"
+              label={t.moderation.findRule}
+              name="search"
+              autoComplete="off"
+              value={search}
+              onChange={({ target }) => setSearch(target.value)}
+            />
+            <SelectField
+              label={t.moderation.kind}
+              name="kind"
+              value={kind}
+              onChange={({ target }) => setKind(target.value)}
+            >
+              <option value="">{t.moderation.allKinds}</option>
+              {kindOrder.map((value) => (
+                <option key={value} value={value}>
+                  {t.moderation.kinds[value].title}
+                </option>
+              ))}
+            </SelectField>
+            <DialogButton
+              label={t.moderation.addRule}
+              title={t.moderation.newRule}
+              className="button"
+            >
+              {(close) => <AddRule ruleCount={rules.length} onClose={close} />}
+            </DialogButton>
+          </div>
+          {found.length === 0 ? (
+            <p className="playlist-facts" role="status">
+              {rules.length === 0 ? t.moderation.noRules : t.moderation.noRulesFound}
+            </p>
+          ) : (
+            <DataTable
+              label={t.moderation.textRules}
+              columns={[
+                t.moderation.rule,
+                t.moderation.kind,
+                t.moderation.action,
+                t.moderation.state,
+                t.common.actions,
+              ]}
+            >
+              {found.slice(0, limit).map((rule) => (
+                <RuleRow
+                  key={rule.id}
+                  rule={rule}
+                  ruleCount={rules.length}
+                  onDone={(text, isGone) => {
+                    setMessage(text);
+                    // The row disappears together with the focused button.
+                    if (isGone) notice.current?.focus();
+                  }}
+                />
+              ))}
+            </DataTable>
+          )}
+          {found.length > limit && (
+            <button
+              type="button"
+              className="button button-quiet admin-more"
+              onClick={() => setLimit(limit + pageSize)}
+            >
+              {t.common.showMore}
+            </button>
+          )}
+        </>
+      )}
     </section>
   );
 }
 
-type OnDone = (message: Text, isGone?: boolean) => void;
-
-function KindRules({ kind, rules, onDone }: { kind: RuleKind; rules: Rule[]; onDone: OnDone }) {
+/** Stays open after a rule is added: stop words often come one after another. */
+function AddRule({ ruleCount, onClose }: { ruleCount: number; onClose: () => void }) {
   const t = useMessages();
-  const own = rules.filter((rule) => rule.kind === kind);
-  return (
-    <>
-      <h3 id={`rules-${kind}`}>{t.moderation.kinds[kind].title}</h3>
-      {own.length === 0 && <p className="playlist-facts">{t.moderation.noRules}</p>}
-      <ul className="rules" aria-labelledby={`rules-${kind}`}>
-        {own.map((rule) => (
-          <RuleRow key={rule.id} rule={rule} ruleCount={rules.length} onDone={onDone} />
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function AddRule({ ruleCount, onDone }: { ruleCount: number; onDone: OnDone }) {
-  const t = useMessages();
+  const [message, setMessage] = useText();
   const [kind, setKind] = useState<RuleKind>('stop_word');
   const [added, setAdded] = useState(0);
-  // Only after a rule is added: choosing the kind must not lose the focus.
-  const [startsFocused, setStartsFocused] = useState(false);
+  // Not after another kind is chosen: the choice must not lose the focus.
+  const [startsFocused, setStartsFocused] = useState(true);
   const { create } = useRules();
   const { recover401 } = useSignInRedirect();
 
@@ -115,20 +168,27 @@ function AddRule({ ruleCount, onDone }: { ruleCount: number; onDone: OnDone }) {
         // Another kind has another field; after a rule is added, the next one starts.
         key={`${kind}-${added}`}
         kind={kind}
-        submitLabel={t.moderation.addRule}
+        submitLabel={t.moderation.add}
         startsFocused={startsFocused}
+        actions={
+          <button type="button" className="link-button" onClick={onClose}>
+            {t.common.close}
+          </button>
+        }
         onSubmit={async (input) => {
+          setMessage();
           try {
             await create(input);
           } catch (error) {
             return recover401(error) ? undefined : ruleFailure(error, ruleCount);
           }
-          onDone((t) => t.moderation.ruleAdded(ruleName(t, input)));
+          setMessage((t) => t.moderation.ruleAdded(ruleName(t, input)));
           setAdded((n) => n + 1);
           setStartsFocused(true);
           return undefined;
         }}
       />
+      <p role="status">{message}</p>
     </div>
   );
 }
