@@ -6,10 +6,12 @@
   "scripts": {
     "typecheck": "tsc",
     "e2e": "playwright test --project=e2e",
+    "pages": "playwright test --project=pages",
     "models": "playwright test --project=models",
     "start-time": "playwright test --project=load"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.1",
     "@types/node": "22.20.8",
     "typescript": "7.1.2"

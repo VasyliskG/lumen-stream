@@ -48,7 +48,7 @@ export async function upload(page: Page, file: Buffer, title: string, tag: strin
   await page.getByLabel('Категорія').selectOption({ index: 1 });
   await page.getByLabel('Теги').fill(tag);
   await page.getByRole('checkbox').check();
-  await page.getByRole('button', { name: 'Завантажити' }).click();
+  await page.getByRole('button', { name: 'Надіслати на обробку' }).click();
   await expect(page.getByRole('heading', { name: 'Мої відео' })).toBeVisible();
 }
 
