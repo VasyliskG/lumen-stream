@@ -452,6 +452,10 @@ it('does not decide after a stray key', async () => {
   await actions.keyboard('{Control>}a{/Control}');
   await actions.click(screen.getByRole('combobox', { name: 'Звідки' }));
   await actions.keyboard('a');
+  // On a narrow screen the list is alone, and the item is out of sight.
+  document.getElementById('queue-k3')?.focus();
+  expect(document.getElementById('queue-k3')).toHaveFocus();
+  await actions.keyboard('a');
   const decisions = () => calls.filter(({ key }) => key.startsWith('POST'));
   expect(decisions()).toHaveLength(0);
 

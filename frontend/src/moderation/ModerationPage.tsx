@@ -96,7 +96,7 @@ export function ModerationPage() {
         if (previous) open(previous.id);
       },
     },
-    true,
+    'page',
   );
 
   function afterDecision(id: string, text: Text) {
@@ -197,7 +197,7 @@ export function ModerationPage() {
         </div>
       )}
       {(shown || queue.hasNextPage) && (
-        <div className="queue-panes" data-queue="" data-open={isOpen}>
+        <div className="queue-panes" data-open={isOpen}>
           <div className="queue-side">
             <p className="queue-keys">{t.moderation.keysHint}</p>
             <QueueList
