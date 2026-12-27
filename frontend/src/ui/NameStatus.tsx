@@ -1,6 +1,7 @@
 import type { NameCheck } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { reasonText } from './reasonText.ts';
+import { Status } from './Status.tsx';
 
 type Props = {
   check: NameCheck;
@@ -14,7 +15,7 @@ export function NameStatus({ check, note }: Props) {
   if (!check || check.status === 'published') return null;
   return (
     <div className="name-status">
-      <p className={`status status-${check.status}`}>{t.studio.statuses[check.status]}</p>
+      <Status status={check.status}>{t.studio.statuses[check.status]}</Status>
       {check.reason && <p className="status-reason">{reasonText(t, check.reason)}</p>}
       {note && <p className="status-reason">{note}</p>}
     </div>

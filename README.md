@@ -105,9 +105,15 @@ The API server reads its settings from environment variables:
 
 `make api` fills in the connection strings for the local Docker services.
 
+### Styles and themes of the interface
+
+`frontend/src/styles` has one file for each part of the site; `base.css` keeps the colours, sizes and spaces as CSS variables, and `parts.css` the parts that all pages share. There is no component library: the browser already has `dialog`, `popover` and `light-dark()`.
+
+A colour is written once with both themes, `--screen: light-dark(#ffffff, #1e2446)`. The user chooses a light theme, a dark one or the one of the system. `frontend/public/theme.js` applies the choice before the first paint: it is a separate file, because the content security policy forbids scripts inside the page.
+
 ### Languages of the interface
 
-The web client speaks Ukrainian and English. It takes the language that the user chose in the header, then the first known language of the browser, otherwise Ukrainian. The texts of a language are a separate file, and only the needed one is downloaded.
+The web client speaks Ukrainian and English. It takes the language that the user chose in the menu, then the first known language of the browser, otherwise Ukrainian. The texts of a language are a separate file, and only the needed one is downloaded.
 
 The texts are plain TypeScript objects in `frontend/src/i18n/uk` and `frontend/src/i18n/en`, one file for each part of the site. There is no library: a text with values is a function, so TypeScript checks the keys and the values, and `Intl` chooses the forms of words and formats dates and numbers.
 

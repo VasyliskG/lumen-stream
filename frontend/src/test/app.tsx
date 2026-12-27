@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
@@ -29,6 +29,7 @@ export function mockServer(handlers: Record<string, Handler>) {
   const all: Record<string, Handler> = {
     'GET /me': guest,
     'GET /notifications/unread-count': { status: 200, body: { count: 0 } },
+    'GET /history': { status: 200, body: { items: [], nextCursor: null } },
     ...handlers,
   };
   vi.stubGlobal('fetch', async (request: Request) => {
@@ -37,8 +38,8 @@ export function mockServer(handlers: Record<string, Handler>) {
     const query = Object.fromEntries(url.searchParams);
     const text = await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
-    // The header asks for it on every page.
-    if (key !== 'GET /notifications/unread-count' || handlers[key]) {
+    // The header and the lists of videos ask for these on their own.
+    if (!['GET /notifications/unread-count', 'GET /history'].includes(key) || handlers[key]) {
       calls.push({ key, body, query: url.search ? query : undefined });
     }
     const handler = all[key];
@@ -53,8 +54,12 @@ export function mockServer(handlers: Record<string, Handler>) {
 }
 
 /** An item of the user menu. jsdom cannot open a popover, so the item is always hidden. */
-export const menuItem = (role: 'link' | 'button', name: string) =>
-  screen.findByRole(role, { name, hidden: true });
+export async function menuItem(role: 'link' | 'button', name: string) {
+  const button = await screen.findByRole('button', { name: /^(Меню|Menu): / });
+  const menu = document.getElementById(button.getAttribute('popovertarget') ?? '');
+  if (!menu) throw new Error('The button has no menu');
+  return within(menu).getByRole(role, { name, hidden: true });
+}
 
 export function openPage(path: string, language: Language = 'uk') {
   const queryClient = newQueryClient();

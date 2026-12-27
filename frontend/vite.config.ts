@@ -8,6 +8,9 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   plugins: [react()],
   build: {
+    // The first browsers with popover and light-dark(). For older ones light-dark() would
+    // turn into variables that ignore the dark parts of a light page, like the player.
+    cssTarget: ['chrome123', 'edge123', 'firefox125', 'safari17.5'],
     rolldownOptions: {
       output: {
         // Without this the code that pages share is cut into about twenty small files,

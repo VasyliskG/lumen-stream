@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { catalogQuery, categoriesQuery } from '../api/queries.ts';
-import { HomeTabs } from '../feed/HomeTabs.tsx';
 import { useMessages } from '../i18n/context.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { useCurrentInView } from '../ui/useCurrentInView.ts';
 import { catalogUrl, isSort, readFilter, sorts, type CatalogFilter } from './filter.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
@@ -17,6 +18,8 @@ export function CatalogPage() {
   const list = useInfiniteQuery(catalogQuery(filter));
   const isFiltered = Boolean(filter.q || filter.tag || filter.categoryId);
 
+  const row = useCurrentInView(category?.id);
+
   const name = filter.q
     ? t.catalog.searchHeading(filter.q)
     : category && t.common.categoryName(category);
@@ -24,12 +27,11 @@ export function CatalogPage() {
   return (
     <main className="page page-catalog">
       <title>{pageTitle(name ?? t.catalog.heading)}</title>
-      <HomeTabs />
       <div className="page-head">
         <h1>{name ?? t.catalog.heading}</h1>
         <SortSelect filter={filter} />
       </div>
-      <nav className="categories" aria-label={t.catalog.categories}>
+      <nav ref={row} className="categories" aria-label={t.catalog.categories}>
         <CategoryLink filter={filter} id={undefined} name={t.catalog.allCategories} />
         {categories.map((category) => (
           <CategoryLink
@@ -50,11 +52,11 @@ export function CatalogPage() {
       <VideoGrid
         list={list}
         empty={
-          <p className="lead">
+          <EmptyState icon={isFiltered ? 'search' : 'video'}>
             {isFiltered
               ? t.catalog.nothingFound((text) => <Link to={catalogUrl({})}>{text}</Link>)
               : t.catalog.empty((text) => <Link to="/studio">{text}</Link>)}
-          </p>
+          </EmptyState>
         }
       />
     </main>

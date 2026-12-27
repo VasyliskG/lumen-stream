@@ -1,4 +1,5 @@
 import { useMessages } from '../i18n/context.ts';
+import { Icon } from './Icon.tsx';
 
 const reuseTime = 30 * 60 * 1000; // the links are valid for an hour
 const known = new Map<string, { url: string; since: number }>();
@@ -17,13 +18,30 @@ function stableUrl(url: string): string {
 
 type Pictured = { thumbnailUrl: string | null; durationMs: number | null };
 
-export function Thumbnail({ video }: { video: Pictured }) {
+type Props = {
+  video: Pictured;
+  /** The watched part, from 0 to 1. */
+  progress?: number;
+};
+
+export function Thumbnail({ video, progress }: Props) {
   const t = useMessages();
   return (
     <div className="thumbnail">
-      {video.thumbnailUrl && <img src={stableUrl(video.thumbnailUrl)} alt="" loading="lazy" />}
+      {video.thumbnailUrl ? (
+        <img src={stableUrl(video.thumbnailUrl)} alt="" loading="lazy" />
+      ) : (
+        <Icon name="video" />
+      )}
       {video.durationMs !== null && (
         <span className="thumbnail-duration">{t.format.duration(video.durationMs)}</span>
+      )}
+      {progress !== undefined && (
+        <progress
+          className="thumbnail-progress"
+          value={progress}
+          aria-label={t.common.watchedPart}
+        />
       )}
     </div>
   );

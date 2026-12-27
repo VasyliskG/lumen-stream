@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Channel, Comment, Video } from '../api/client.ts';
-import { menuItem, mockServer, openPage, user } from '../test/app.tsx';
+import { mockServer, openPage, user } from '../test/app.tsx';
 import { FakeEventSource, mockStreams, onStream, removeStreams } from '../test/live.ts';
 
 /** Stands for hls.js: jsdom cannot play videos. */
@@ -184,8 +184,8 @@ it('subscribes on the channel page, reverts on error, and lists subscriptions fr
   );
   expect(screen.getByText('3 підписники')).toBeInTheDocument();
 
-  // Navigate to Subscriptions via the header link and load the second page.
-  await actions.click(await menuItem('link', 'Підписки'));
+  // Navigate to Subscriptions via the link beside the content and load the second page.
+  await actions.click(screen.getByRole('link', { name: 'Підписки' }));
   expect(await screen.findByRole('heading', { name: 'Підписки' })).toBeInTheDocument();
   expect(await screen.findByRole('link', { name: 'Карпати щодня' })).toHaveAttribute(
     'href',

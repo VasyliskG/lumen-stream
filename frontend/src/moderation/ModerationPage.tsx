@@ -51,9 +51,9 @@ export function ModerationPage() {
 
   return (
     <main className="page page-wide">
-      <title>{pageTitle(t.common.moderation)}</title>
+      <title>{pageTitle(t.common.workSections.moderation)}</title>
       <div className="page-head">
-        <h1>{t.common.moderation}</h1>
+        <h1>{t.common.workSections.moderation}</h1>
         <button
           type="button"
           className="link-button"

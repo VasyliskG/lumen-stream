@@ -1,0 +1,170 @@
+/* A dark room, a lamp in the logo, and a screen that its light falls on. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the wall behind the page to a menu above it. */
+  --wall: light-dark(#f7f8fc, #151a33);
+  --screen: light-dark(#ffffff, #1e2446);
+  --raised: light-dark(#e9ecf6, #283058);
+  --field: light-dark(#ffffff, #1e2446);
+  /* The player and the sign-in pages are dark in both themes. */
+  --room: #151a33;
+
+  --ink: light-dark(#1b2142, #eef1fa);
+  --muted: light-dark(#59607f, #a3abcb);
+  --line: light-dark(#7f87a8, #7a84b0);
+  --hairline: light-dark(#d9deed, #303963);
+
+  /* The light of the lamp means "now": the open section, what is not read yet, the
+     place where the viewer stopped. Nothing else is lit. */
+  --light: #ffd97a;
+  --on-light: #1b2142;
+  /* The same light as a thin line: yellow is not visible on white. */
+  --light-line: light-dark(#956700, #ffd97a);
+
+  --action: light-dark(#3346c8, #8fa0ff);
+  --action-strong: light-dark(#2636a3, #b0bcff);
+  --error: light-dark(#b3202a, #ff9c9c);
+  --error-strong: light-dark(#8c1820, #ffbaba);
+  /* Texts on a button that is filled with one of the colours above. */
+  --on-action: light-dark(#ffffff, #151a33);
+  /* A pressed button or a marked choice. */
+  --chosen: light-dark(#dfe4fb, #36417a);
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius-s: 0.375rem;
+  --radius-m: 0.75rem;
+  --radius-full: 100rem;
+
+  --gutter: clamp(1rem, 3vw, 2.5rem);
+  --header-height: 4rem;
+  --nav-height: 0rem;
+
+  font-family: 'Geologica Variable', system-ui, sans-serif;
+  font-size: var(--text-md);
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--wall);
+  /* The header and the lower panel must not cover what gets the focus. */
+  scroll-padding-block: calc(var(--header-height) + var(--space-4))
+    calc(var(--nav-height) + var(--space-4));
+}
+
+/* The choice of the user, see public/theme.js. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 1.3rem + 0.9vw, 2rem);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--action);
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+[role='alert']:empty {
+  display: none;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The frame of a page */
+
+.page {
+  width: 100%;
+  max-width: 52rem;
+  margin-inline: auto;
+  padding: clamp(var(--space-5), 5vh, var(--space-7)) var(--gutter) 4rem;
+}
+
+.page-wide {
+  max-width: 72rem;
+}
+
+.page > p:has(> a:only-child) {
+  margin-bottom: 0.75rem;
+}
+
+.page > .button {
+  margin-top: 1.5rem;
+}
+
+.page > .danger {
+  margin-top: 2.5rem;
+}
+
+.lead {
+  max-width: 34rem;
+  margin-top: 0.75rem;
+  font-size: var(--text-lg);
+}
+
+.page-head,
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+}
+
+.page-head {
+  justify-content: space-between;
+}

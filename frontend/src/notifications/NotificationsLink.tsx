@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { unreadQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { useLive } from '../live/useLive.ts';
+import { Icon } from '../ui/Icon.tsx';
 
 const maxShown = 99;
 const pollInterval = 60_000;
@@ -29,13 +30,10 @@ export function NotificationsLink() {
     <>
       <Link
         to="/notifications"
-        className="header-item"
+        className="icon-button"
         aria-label={unread ? t.notifications.linkWithUnread(shown(unread)) : t.notifications.title}
       >
-        <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0" />
-        </svg>
-        <span className="header-label">{t.notifications.title}</span>
+        <Icon name="bell" />
         {!!unread && (
           <span className="badge" aria-hidden="true">
             {shown(unread)}

@@ -5,17 +5,22 @@ import { count } from './format.ts';
 export const common = {
   languageFailed: 'Не вдалося змінити мову. Перевірте інтернет і оновіть сторінку.',
 
-  // Header
+  // Header and sections
   toHome: 'lumen-stream, на головну',
   account: 'Акаунт',
+  toContent: 'Перейти до вмісту',
+  sections: 'Розділи сайту',
+  home: 'Головна',
+  foldSections: 'Згорнути',
+  settings: 'Мова й тема',
+  theme: 'Тема',
+  themes: { system: 'Як у системі', light: 'Світла', dark: 'Темна' },
   signIn: 'Увійти',
   createAccount: 'Створити акаунт',
   subscriptions: 'Підписки',
   history: 'Історія',
   playlists: 'Плейлисти',
-  studio: 'Студія',
-  moderation: 'Модерація',
-  admin: 'Адміністрування',
+  workSections: { studio: 'Студія', moderation: 'Модерація', admin: 'Адміністрування' },
   signOut: 'Вийти',
   menu: (name: string) => `Меню: ${name}`,
 
@@ -24,6 +29,7 @@ export const common = {
   saveChanges: 'Зберегти зміни',
   saved: 'Збережено',
   cancel: 'Скасувати',
+  close: 'Закрити',
   edit: 'Змінити',
   remove: 'Прибрати',
   delete: 'Видалити',
@@ -40,6 +46,7 @@ export const common = {
   video: 'Відео',
   loadingVideo: 'Завантажуємо відео…',
   loadingVideos: 'Завантажуємо відео…',
+  watchedPart: 'Переглянуто',
   tags: 'Теги',
   views: (n: number) => count(n, { one: 'перегляд', few: 'перегляди', many: 'переглядів' }),
 

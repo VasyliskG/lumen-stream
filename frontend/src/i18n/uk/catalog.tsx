@@ -3,7 +3,6 @@ import type { Wrap } from '../messages.ts';
 import { count } from './format.ts';
 
 export const catalog = {
-  sections: 'Розділи відео',
   feed: 'Рекомендації',
   allVideos: 'Каталог',
   sources: {
@@ -15,6 +14,10 @@ export const catalog = {
   feedEmpty: (link: Wrap) => (
     <>Нових рекомендацій поки немає. {link('Перегляньте каталог')}, там усі відео.</>
   ),
+  feedEmptyAuthor:
+    'Тут з’являються відео інших авторів, а нових поки немає. Ваші відео глядачі бачать у каталозі й на вашому каналі.',
+  myChannel: 'Мій канал',
+  chooseTopics: 'Вибрати теми',
   feedEnd: (link: Wrap) => <>Це всі рекомендації. Решта відео — {link('у каталозі')}.</>,
 
   searchLabel: 'Пошук відео',

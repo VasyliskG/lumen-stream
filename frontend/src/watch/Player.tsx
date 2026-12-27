@@ -46,7 +46,7 @@ export function Player({ videoId, title, poster, startMs }: PlayerProps) {
             <p>{t.watch.playbackFailed}</p>
             <button
               type="button"
-              className="button button-light"
+              className="button"
               onClick={() => {
                 setState(initialState);
                 setChosen(automatic);

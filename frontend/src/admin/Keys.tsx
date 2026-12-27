@@ -7,7 +7,7 @@ import type { Text } from '../i18n/messages.ts';
 import { Form } from '../ui/Form.tsx';
 import { useAccessErrors } from './access.ts';
 import { clientError, useClients } from './clients.ts';
-import { ConfirmButton } from './ConfirmButton.tsx';
+import { ConfirmButton } from '../ui/ConfirmButton.tsx';
 import { LoadError } from './LoadError.tsx';
 
 const allScopes: Scope[] = ['check', 'review', 'configure', 'admin'];

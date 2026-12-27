@@ -1,17 +1,18 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { Link } from 'react-router';
 import { ApiError, type FeedItem } from '../api/client.ts';
-import { feedQuery } from '../api/queries.ts';
+import { feedQuery, meQuery } from '../api/queries.ts';
 import { catalogUrl } from '../catalog/filter.ts';
 import { VideoGrid } from '../catalog/VideoGrid.tsx';
 import { useMessages } from '../i18n/context.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { siteName } from '../ui/title.ts';
-import { HomeTabs } from './HomeTabs.tsx';
 
 /** The home page: videos chosen for the user, or the popular ones for a guest. */
 export function FeedPage() {
   const t = useMessages();
+  const { data: user } = useQuery(meQuery);
   const list = useInfiniteQuery({ ...feedQuery, select: toVideos });
   const { data, error, isFetchNextPageError, hasNextPage, refetch } = list;
 
@@ -25,7 +26,6 @@ export function FeedPage() {
   return (
     <main className="page page-catalog">
       <title>{siteName}</title>
-      <HomeTabs />
       <h1>{t.catalog.feed}</h1>
       <VideoGrid
         list={list}
@@ -33,7 +33,31 @@ export function FeedPage() {
           const source = data?.sources.get(id);
           return source && t.catalog.sources[source];
         }}
-        empty={<p className="lead">{t.catalog.feedEmpty(toCatalog)}</p>}
+        empty={
+          // The feed has no own videos, so on a new site its author sees nothing here.
+          user?.channelId ? (
+            <EmptyState
+              icon="lamp"
+              actions={
+                <>
+                  <Link to="/studio/new" className="button">
+                    {t.studio.addVideo}
+                  </Link>
+                  <Link to={`/channels/${user.channelId}`} className="button button-quiet">
+                    {t.catalog.myChannel}
+                  </Link>
+                  <Link to="/welcome" className="button button-quiet">
+                    {t.catalog.chooseTopics}
+                  </Link>
+                </>
+              }
+            >
+              {t.catalog.feedEmptyAuthor}
+            </EmptyState>
+          ) : (
+            <EmptyState icon="lamp">{t.catalog.feedEmpty(toCatalog)}</EmptyState>
+          )
+        }
       />
       {data && data.sources.size > 0 && !hasNextPage && (
         <p className="feed-end">{t.catalog.feedEnd(toCatalog)}</p>

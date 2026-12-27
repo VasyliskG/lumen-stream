@@ -5,17 +5,22 @@ export const common: Messages['common'] = {
   languageFailed:
     'Could not change the language. Check your internet connection and reload the page.',
 
-  // Header
+  // Header and sections
   toHome: 'lumen-stream, home page',
   account: 'Account',
+  toContent: 'Skip to the content',
+  sections: 'Site sections',
+  home: 'Home',
+  foldSections: 'Collapse',
+  settings: 'Language and theme',
+  theme: 'Theme',
+  themes: { system: 'Same as the system', light: 'Light', dark: 'Dark' },
   signIn: 'Sign in',
   createAccount: 'Create account',
   subscriptions: 'Subscriptions',
   history: 'History',
   playlists: 'Playlists',
-  studio: 'Studio',
-  moderation: 'Moderation',
-  admin: 'Administration',
+  workSections: { studio: 'Studio', moderation: 'Moderation', admin: 'Administration' },
   signOut: 'Sign out',
   menu: (name) => `Menu: ${name}`,
 
@@ -24,6 +29,7 @@ export const common: Messages['common'] = {
   saveChanges: 'Save changes',
   saved: 'Saved',
   cancel: 'Cancel',
+  close: 'Close',
   edit: 'Edit',
   remove: 'Remove',
   delete: 'Delete',
@@ -40,6 +46,7 @@ export const common: Messages['common'] = {
   video: 'Video',
   loadingVideo: 'Loading the video…',
   loadingVideos: 'Loading videos…',
+  watchedPart: 'Watched',
   tags: 'Tags',
   views: (n) => count(n, { one: 'view', other: 'views' }),
 

@@ -1,0 +1,112 @@
+/* Sign-in pages: the light goes from the lamp to the corners of the screen */
+
+.stage {
+  --screen-left: clamp(1.5rem, 27vw - 4rem, 26rem);
+  --screen-top: clamp(2.5rem, 9vh, 6rem);
+  --lamp: calc(var(--gutter) + 0.4375rem);
+
+  flex: 1;
+  margin-top: calc(-1 * var(--header-height));
+  padding: calc(var(--header-height) + var(--screen-top)) 1rem 3rem var(--screen-left);
+  overflow: hidden;
+  background: var(--room);
+}
+
+.beam {
+  position: relative;
+  max-width: 27rem;
+}
+
+.beam::before {
+  --reach: calc(var(--screen-left) - var(--lamp));
+  --drop: calc(var(--screen-top) + var(--header-height) / 2);
+
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--drop)) 0 0 calc(-1 * var(--reach));
+  background: linear-gradient(to bottom right in oklab, var(--light), #8d8fb8 30%, #4b5390 75%);
+  /* Fades in under the site name, so the letters stay readable. */
+  mask-image: linear-gradient(to bottom, transparent 0.9rem, #000 2.25rem);
+  clip-path: polygon(0 0, 100% var(--drop), 100% 100%, var(--reach) 100%);
+}
+
+.sheet {
+  position: relative;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  background: var(--screen);
+}
+
+.sheet .form-actions .button {
+  width: 100%;
+}
+
+.sheet-footer {
+  margin-top: 1.5rem;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  margin: 2rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.topics legend {
+  margin-bottom: 0.75rem;
+  padding: 0;
+  color: var(--muted);
+}
+
+.topic {
+  position: relative;
+  cursor: pointer;
+}
+
+.topic input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.topic span {
+  display: block;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--field);
+}
+
+/* The mark keeps a chosen topic readable without colour. */
+.topic input:checked + span {
+  border-color: transparent;
+  background: var(--chosen);
+}
+
+.topic input:checked + span::before {
+  content: '✓ ';
+  content: '✓ ' / '';
+}
+
+.topic input:focus-visible + span {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.topic:has(input:disabled) {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
