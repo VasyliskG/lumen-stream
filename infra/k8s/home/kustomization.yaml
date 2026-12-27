@@ -8,13 +8,13 @@ namespace: lumen
 # ../pin-images.sh <commit> writes the hashes of the images that CI built from it.
 images:
   - name: ghcr.io/vasyliskg/lumen-stream-backend
-    digest: sha256:5da297701a25aa189be479fab6b53cf37b6d7836bcf3bd8b1a48944362da7f84
+    digest: sha256:50ef452b71c3658049420bebb1566d04c44277e8be87cb4fd1e595ca948cf0b7
   - name: ghcr.io/vasyliskg/lumen-stream-worker
-    digest: sha256:1dec58ad833a0289740b99c349618c393181c9f6442d1a3a830708b3aa8b8319
+    digest: sha256:bc360135c7ac014166ee507edeeca7cfe2cd5ad7964c64da2719aeb4f4e3d38a
   - name: ghcr.io/vasyliskg/lumen-stream-moderation
-    digest: sha256:d17e6982f38a204d9045b8e1ba8db37f0c880516087a79430c7e1730558af3f3
+    digest: sha256:5440804c645e6518f66d0c2f6bc403a7e53b9491c23aca8225b2e7d33b88e10b
   - name: ghcr.io/vasyliskg/lumen-stream-frontend
-    digest: sha256:f1c2ffb094ea72e4bb8b21090cea3e8d8e1c5e6b8aef6a121da106085bc6776c
+    digest: sha256:f608e90c770495fa9ef716e2033cde118a7cca0ef63627dd44d59d333367b4e3
 configMapGenerator:
   - name: platform
     behavior: merge
