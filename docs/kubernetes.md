@@ -97,7 +97,7 @@ The videos are not in this copy: they are in the volume of `s3`. Copy its folder
 
 ## Measurements
 
-k3s 1.37.4 in k3d on one computer with 8 threads and 10 GB of memory, 27 December 2026, one run each. `make k8s-test` repeats all but the marked ones.
+k3s 1.37.4 in k3d on one computer with 8 threads and 10 GB of memory, 27 December 2026. `make k8s-test` repeats all but the marked ones; its second run differed by at most 1 s and also had no errors.
 
 | What | Result |
 | --- | --- |
