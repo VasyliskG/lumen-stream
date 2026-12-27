@@ -16,7 +16,7 @@ export function SimilarVideos({ videoId }: { videoId: string }) {
       {/* Not an alert: the video still plays, so nothing has to interrupt the viewer. */}
       {!isPending && !videos && <p className="similar-failed">{t.watch.similarFailed}</p>}
       {videos && (
-        <ul>
+        <ul className="side-videos">
           {videos.map((video) => (
             <li key={video.id}>
               <Thumbnail video={video} />

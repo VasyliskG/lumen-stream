@@ -4,6 +4,7 @@ import { useMessages, useText } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { SelectField, TextAreaField } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
+import { Icon } from '../ui/Icon.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { useSignInRedirect } from './signIn.ts';
 
@@ -58,7 +59,8 @@ export function ReportButton({ contentType, contentId, className, fullLabel }: P
           dialog.current?.showModal();
         }}
       >
-        {t.social.report}
+        {contentType === 'video' && <Icon name="report" />}
+        <span className="toggle-label">{t.social.report}</span>
       </button>
       <dialog
         ref={dialog}

@@ -6,6 +6,7 @@ import { useMessages, useText } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { PlaylistForm } from './PlaylistForm.tsx';
 import { playlistFacts } from './playlistInput.ts';
 
@@ -28,7 +29,8 @@ export function AddToPlaylist({ videoId }: { videoId: string }) {
           dialog.current?.showModal();
         }}
       >
-        {t.playlists.add}
+        <Icon name="playlists" />
+        <span className="toggle-label">{t.playlists.add}</span>
       </button>
       <dialog
         ref={dialog}
