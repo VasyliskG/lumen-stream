@@ -8,12 +8,12 @@
 set -euo pipefail
 apk=$(realpath "$1")
 shots=${2:-/tmp/lumen-screenshots}
+mkdir -p "$shots"
+shots=$(realpath "$shots")
 cd "$(dirname "$0")"
 app=ua.lumenstream.dev
 api=http://localhost:3100/api/v1
 
-mkdir -p "$shots"
-shots=$(realpath "$shots")
 flow() {
   echo "== $1"
   # Maestro saves the screenshots into the current folder.
@@ -26,8 +26,6 @@ language() { adb shell cmd locale set-app-locales "$app" --locales "$1"; }
 node seed.ts
 adb reverse tcp:3100 tcp:3100
 adb install -r "$apk"
-# Only the owner of the phone is asked about these, so nothing covers the application.
-adb shell settings put global window_animation_scale 0
 language uk-UA
 
 flow watch
