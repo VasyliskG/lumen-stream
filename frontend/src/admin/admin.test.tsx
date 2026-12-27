@@ -473,6 +473,38 @@ it('shows the log as sentences', async () => {
   expect(await screen.findByText('Змінено користувача видалено, x1')).toBeVisible();
 });
 
+it('hides the service fields of a rule, but not of an unknown action', async () => {
+  const rule = {
+    id: 'id-of-rule',
+    kind: 'stop_word',
+    value: 'казино',
+    action: 'reject',
+    isEnabled: true,
+    createdAt: '2026-12-24T09:00:00Z',
+  };
+  mockServer({
+    ...signedIn,
+    'GET /admin/audit-log': page([
+      entry(3, 'moderation.rule.create', { details: { before: null, after: rule } }),
+      entry(2, 'moderation.rule.update', {
+        details: { before: rule, after: { ...rule, id: 'other', isEnabled: false } },
+      }),
+      entry(1, 'rule.archive', { details: { before: rule, after: null } }),
+    ]),
+  });
+  openPage('/admin/audit');
+  await screen.findByText('Додано правило модерації: «казино»');
+  const [created, changed, unknown] = screen
+    .getAllByRole('row')
+    .slice(1)
+    .map((row) => row.textContent);
+  expect(created).toContain('Дія:Відхилити');
+  expect(created).not.toMatch(/id-of-rule|createdAt|2026-12-24T/);
+  expect(changed).toContain('Увімкнено:так → ні');
+  expect(changed).not.toContain('id-of-rule');
+  expect(unknown).toContain('id:id-of-rule');
+});
+
 it('shows decisions on names', async () => {
   const decided = (id: number, targetType: string, targetName: string | null) =>
     entry(id, 'moderation.decide', { targetType, targetName, details: { outcome: 'allow' } });
