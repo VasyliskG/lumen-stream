@@ -212,7 +212,8 @@ describe('new video', () => {
       key: `PUT /studio/videos/${videoId}`,
       body: { title: 'goverla 2026', description: '', categoryId: 7, tags: ['гори', 'карпати'] },
     });
-    const videos = within(await screen.findByRole('list'));
+    await screen.findByRole('heading', { name: 'Мої відео' });
+    const videos = within(screen.getByRole('list'));
     expect(await videos.findByText('У черзі на обробку')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(calls.filter((call) => call.key === 'POST /studio/videos')).toHaveLength(1);

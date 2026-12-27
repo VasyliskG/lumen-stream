@@ -24,6 +24,7 @@ export class Draft {
   #release = () => {};
   #id: Promise<string | undefined> = Promise.resolve(undefined);
   #file: File | null = null;
+  #sending = Promise.resolve();
   #isKept = false;
 
   constructor(queryClient: QueryClient) {
@@ -40,7 +41,7 @@ export class Draft {
     const id = await this.#id;
     // The author has already chosen another file, sent the form or left the page.
     if (this.#file !== file || this.#isKept || !id) return id;
-    if (file) void uploads.start(id, file, this.#refresh, this.#saved);
+    if (file) this.#sending = uploads.start(id, file, this.#refresh, this.#saved);
     else uploads.cancel(id);
     return id;
   }
@@ -58,7 +59,10 @@ export class Draft {
         id = (await unwrap(api.POST('/studio/videos', { body: input }))).id;
       }
       this.#release();
-      if (uploads.get(id)?.file !== file) void uploads.start(id, file, this.#refresh);
+      const upload = uploads.get(id);
+      if (upload?.file !== file) void uploads.start(id, file, this.#refresh);
+      // Only a short request is left. Without it the list could show the old status.
+      else if (upload.isSent) await this.#sending;
       this.#refresh();
     } catch (error) {
       this.#isKept = false;
