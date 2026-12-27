@@ -144,7 +144,8 @@ it('lets the viewer choose the quality', async () => {
   FakeHls.last.emit('parsed', { levels: [{ name: '360p' }, { name: '720p' }] });
   FakeHls.last.emit('switched', { level: 1 });
 
-  const select = await screen.findByLabelText('Якість');
+  await actions.click(screen.getByRole('button', { name: 'Швидкість і якість' }));
+  const select = await screen.findByRole('combobox', { name: 'Якість' });
   expect(await screen.findByRole('option', { name: 'Автоматично (720p)' })).toBeInTheDocument();
   await actions.selectOptions(select, '360p');
   expect(FakeHls.last.nextLevel).toBe(0);

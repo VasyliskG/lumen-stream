@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Comment, type CommentInput } from '../api/client.ts';
 import { commentsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
@@ -188,10 +189,17 @@ function CommentItem({
 
   return (
     <li className="comment">
+      <Avatar name={comment.author.displayName} />
       <div className="comment-head">
         <span className="comment-author">{comment.author.displayName}</span>
-        <span className="comment-date">{t.format.date(comment.createdAt)}</span>
-        {comment.status !== 'published' && (
+        <time
+          className="comment-date"
+          dateTime={comment.createdAt}
+          title={t.format.dateTime(comment.createdAt)}
+        >
+          {t.format.ago(comment.createdAt)}
+        </time>
+        {isOwn && comment.status !== 'published' && (
           <span className={`status status-${comment.status}`}>
             {comment.status === 'rejected' ? t.social.rejected : t.social.inReview}
           </span>

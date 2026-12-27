@@ -3,6 +3,7 @@ import { api, ApiError, unwrap, type Video } from '../api/client.ts';
 import { videoQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { useSignInRedirect } from './signIn.ts';
 
 export function LikeButton({ video }: { video: Video }) {
@@ -48,13 +49,15 @@ export function LikeButton({ video }: { video: Video }) {
       <button
         type="button"
         className="toggle"
+        aria-label={t.social.likes(video.likeCount)}
         aria-pressed={Boolean(user && video.isLiked)}
         onClick={() => {
           if (!user) return goToSignIn();
           if (!toggle.isPending) toggle.mutate(!video.isLiked);
         }}
       >
-        {t.social.likes(video.likeCount)}
+        <Icon name="like" />
+        {t.format.number(video.likeCount)}
       </button>
       <div role="alert">{failed && <p className="form-error">{errorMessage(failed)(t)}</p>}</div>
     </div>

@@ -10,6 +10,7 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { NameStatus } from '../ui/NameStatus.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { watchUrl } from '../watch/watchUrl.ts';
 import { playlistFacts } from './playlistInput.ts';
 
 export function PlaylistPage() {
@@ -82,7 +83,7 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
             <Thumbnail video={video} />
             <div className="video-text">
               <h2>
-                <Link to={`/videos/${video.id}`}>{video.title}</Link>
+                <Link to={watchUrl(video.id, playlist.id)}>{video.title}</Link>
               </h2>
               <p>
                 <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
