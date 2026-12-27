@@ -1,0 +1,42 @@
+# The home server.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - storage.yaml
+namespace: lumen
+# ../pin-images.sh <commit> writes the hashes of the images that CI built from it.
+images:
+  - name: ghcr.io/vasyliskg/lumen-stream-backend
+    digest: sha256:5da297701a25aa189be479fab6b53cf37b6d7836bcf3bd8b1a48944362da7f84
+  - name: ghcr.io/vasyliskg/lumen-stream-worker
+    digest: sha256:1dec58ad833a0289740b99c349618c393181c9f6442d1a3a830708b3aa8b8319
+  - name: ghcr.io/vasyliskg/lumen-stream-moderation
+    digest: sha256:d17e6982f38a204d9045b8e1ba8db37f0c880516087a79430c7e1730558af3f3
+  - name: ghcr.io/vasyliskg/lumen-stream-frontend
+    digest: sha256:f1c2ffb094ea72e4bb8b21090cea3e8d8e1c5e6b8aef6a121da106085bc6776c
+configMapGenerator:
+  - name: platform
+    behavior: merge
+    literals:
+      - APP_ENV=production
+      # The address of the site in the browser; upload links are signed for it.
+      - S3_PUBLIC_URL=http://localhost:30080
+      # nginx is one, a gateway in front of it adds one more.
+      - API_TRUSTED_PROXIES=1
+      - MODERATION_TEXT_MODEL=/models/text
+      - MODERATION_IMAGE_MODEL=/models/image
+patches:
+  - target: { kind: StatefulSet }
+    patch: |
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/storageClassName
+        value: lumen-keep
+  - target: { kind: Deployment, name: moderation }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: models, mountPath: /models, readOnly: true }
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value: { name: models, persistentVolumeClaim: { claimName: models, readOnly: true } }

@@ -1,0 +1,38 @@
+# The same folders on the disk as the default class of k3s, but they stay when a claim
+# or the whole namespace is deleted.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: lumen-keep
+  labels:
+    lumen-stream/stage: data
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+# The models of the moderation service, "make moderation-model" prepares them.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: lumen-models
+  labels:
+    lumen-stream/stage: data
+spec:
+  capacity: { storage: 2Gi }
+  accessModes: [ReadOnlyMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  claimRef: { namespace: lumen, name: models }
+  hostPath: { path: /srv/lumen-stream/models, type: Directory }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: models
+  labels:
+    lumen-stream/stage: data
+spec:
+  accessModes: [ReadOnlyMany]
+  storageClassName: ""
+  volumeName: lumen-models
+  resources: { requests: { storage: 2Gi } }

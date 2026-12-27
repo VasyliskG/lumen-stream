@@ -1,0 +1,12 @@
+# Settings of k3s on the home server: copy to /etc/rancher/k3s/config.yaml before the
+# installation.
+
+# The platform has its own web server and does not need these two. They would also take
+# the ports 80 and 443 of the computer.
+disable: [traefik, servicelb]
+# Encrypts the secrets in the database of the cluster.
+secrets-encryption: true
+# The site opens only on this computer, as in Docker Compose. A gateway on another
+# address needs that address here too.
+kube-proxy-arg:
+  - nodeport-addresses=127.0.0.0/8

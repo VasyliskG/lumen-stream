@@ -1,0 +1,117 @@
+# Migrations and buckets, once for a version and before its first copy starts. A
+# finished job cannot be changed, so deploy.sh deletes the old ones first.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prepare-platform
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: prepare
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prepare
+          image: ghcr.io/vasyliskg/lumen-stream-backend
+          args: [prepare]
+          envFrom:
+            - configMapRef:
+                name: platform
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://lumen:$(POSTGRES_PASSWORD)@postgres:5432/lumen?sslmode=disable&pool_max_conns=2
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_ACCESS_KEY
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_SECRET_KEY
+            - name: S3_BUCKET
+              value: media
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prepare-moderation
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: prepare
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prepare
+          image: ghcr.io/vasyliskg/lumen-stream-moderation
+          args: [prepare]
+          envFrom:
+            - configMapRef:
+                name: platform
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://lumen:$(POSTGRES_PASSWORD)@postgres:5432/moderation?sslmode=disable&pool_max_conns=2
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_ACCESS_KEY
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_SECRET_KEY
+            - name: S3_BUCKET
+              value: moderation
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]

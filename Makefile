@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load lint audit fmt build up down logs ps
+.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
 
 -include .env
 
@@ -106,6 +106,25 @@ load: ## Measure capacity and delays on an idle machine, see tests/load/README.m
 	tests/scripts/stack.sh demo
 	cd tests && pnpm start-time && node load/capacity.ts && node load/moderation.ts
 	tests/scripts/stack.sh down
+
+k8s-lint: ## Check the Kubernetes manifests (needs make tools)
+	@for variant in ci home; do \
+		.tools/kubectl kustomize infra/k8s/$$variant >infra/k8s/test/rendered.yaml && \
+		.tools/kubeconform -strict -summary -kubernetes-version 1.37.4 infra/k8s/test/rendered.yaml && \
+		.tools/kube-linter lint --config infra/k8s/kube-linter.yaml infra/k8s/test/rendered.yaml || exit 1; \
+	done
+
+# After a failure the cluster stays for a look; "infra/k8s/test/cluster.sh down" removes it.
+k8s-test: ## Check updates and failures in a test cluster, about 5 minutes (needs make tools)
+	infra/k8s/test/cluster.sh up
+	infra/k8s/test/security.sh
+	infra/k8s/test/smoke.sh
+	infra/k8s/test/update.sh
+	infra/k8s/test/failures.sh
+	infra/k8s/test/cluster.sh down
+
+k8s-deploy: ## Install or update the platform on the home server, see docs/kubernetes.md
+	KUBECTL="$(or $(KUBECTL),sudo k3s kubectl)" infra/k8s/deploy.sh home
 
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
