@@ -2,20 +2,31 @@
 
 .queue,
 .queue-findings,
+.scores,
+.zones,
 .frames {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.queue {
-  margin-block: 1rem 1.5rem;
+.queue-page .tabs {
+  margin-bottom: var(--space-3);
 }
 
-.queue-filters {
+.queue-tools {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+.queue-tools :is(.filter, .stats) {
+  margin-top: 0;
+}
+
+.queue-tools > .stats[open] {
+  flex-basis: 100%;
 }
 
 .queue-filter {
@@ -35,14 +46,113 @@
   margin: 0;
 }
 
+/* Keeps its place, so the panes do not jump after the first decision. */
+.queue-message {
+  min-height: 1.5rem;
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+/* The lamp is lit: everything is published or answered. */
+.queue-clear .empty-icon {
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.queue-side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.queue-keys {
+  display: none;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.queue li + li {
+  border-top: 1px solid var(--hairline);
+}
+
+.queue-link {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  text-decoration: none;
+  color: inherit;
+}
+
+.queue-link:hover {
+  background: var(--raised);
+}
+
+.queue-link:focus-visible {
+  outline-offset: -3px;
+}
+
+.queue-causes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.cause {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  line-height: 1.375rem;
+}
+
+.cause-report,
+.cause-appeal {
+  border-color: transparent;
+  background: var(--chosen);
+}
+
+.queue-name,
+.queue-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.queue-name {
+  font-weight: 600;
+}
+
+.queue-summary {
+  font-size: var(--text-sm);
+}
+
+.queue-main {
+  min-width: 0;
+}
+
+.queue-back {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.75rem;
+  margin-bottom: var(--space-2);
+}
+
 .queue-item {
   display: grid;
   gap: 0.875rem;
-  padding-block: 1.5rem;
 }
 
-.queue .queue-item + .queue-item {
-  border-top: 1px solid var(--hairline);
+.queue-item:focus {
+  outline: none;
+}
+
+.queue-item:focus-visible {
+  outline: 3px solid var(--action);
+  outline-offset: 0.5rem;
 }
 
 .queue-item > * {
@@ -51,7 +161,7 @@
 
 .queue-item h2 {
   margin: 0;
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -62,7 +172,17 @@
 }
 
 .queue-item .form {
+  gap: var(--space-3);
+  max-width: none;
   margin-top: 0;
+}
+
+.queue-item mark {
+  border-radius: 0.125rem;
+  text-decoration: underline 2px var(--error);
+  text-underline-offset: 0.2em;
+  color: inherit;
+  background: color-mix(in srgb, var(--error) 22%, transparent);
 }
 
 .queue-facts {
@@ -77,6 +197,12 @@
 .queue-findings li {
   font-weight: 550;
   color: var(--error);
+  overflow-wrap: anywhere;
+}
+
+.queue-excerpt {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--hairline);
   overflow-wrap: anywhere;
 }
 
@@ -114,29 +240,223 @@
   overflow-wrap: anywhere;
 }
 
+/* The buttons stay in sight however long the content is. */
+.queue-decision {
+  position: sticky;
+  z-index: 1;
+  bottom: var(--nav-height);
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--hairline);
+  background: var(--wall);
+}
+
+.queue-decision .form [type='submit']:not([aria-disabled='true']) {
+  background: var(--error);
+}
+
+.queue-decision .form [type='submit']:not([aria-disabled='true']):hover {
+  background: var(--error-strong);
+}
+
+.queue-decision .form-actions {
+  gap: var(--space-3);
+}
+
+/* A touch screen has no such keys. */
+kbd {
+  display: none;
+}
+
+@media (hover: hover) {
+  kbd {
+    display: inline;
+    min-width: 1.5rem;
+    padding: 0 0.25rem;
+    border: 1px solid;
+    border-radius: var(--space-1);
+    font: inherit;
+    font-size: var(--text-xs);
+    line-height: 1.25rem;
+    opacity: 0.8;
+  }
+}
+
+/* On a phone the list and the item are two pages. */
+@media (width < 64rem) {
+  .queue-panes[data-open='true'] .queue-side,
+  .queue-panes[data-open='false'] .queue-main {
+    display: none;
+  }
+
+  .queue-message:empty {
+    min-height: 0;
+    margin: 0;
+  }
+
+  /* Its place is beside the link to the queue. */
+  .queue-decision .queue-next {
+    display: none;
+  }
+
+  .queue-page:has([data-open='true']) :is(.page-head, .tabs, .queue-tools) {
+    display: none;
+  }
+}
+
+@media (width >= 64rem) {
+  .queue-panes {
+    display: grid;
+    grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+  }
+
+  .queue-side {
+    position: sticky;
+    top: calc(var(--header-height) + var(--space-2));
+    max-height: calc(100dvh - var(--header-height) - var(--space-4));
+    overflow-y: auto;
+  }
+
+  .queue-keys {
+    display: block;
+  }
+
+  .queue-link[aria-current] {
+    border-radius: var(--radius-s);
+    background: var(--chosen);
+  }
+
+  .queue-back {
+    display: none;
+  }
+}
+
+/* The confidence of the model against the thresholds */
+
+.scores {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 34rem;
+}
+
+.score {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.score-name {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-weight: 550;
+}
+
+.scale {
+  position: relative;
+  height: 0.625rem;
+  border-radius: var(--radius-full);
+  background: linear-gradient(
+    to right,
+    var(--hairline) var(--review),
+    var(--action) var(--review) var(--reject),
+    var(--error) var(--reject)
+  );
+}
+
+.scale-value {
+  position: absolute;
+  top: 50%;
+  width: 0.5rem;
+  height: 1.375rem;
+  border: 2px solid var(--wall);
+  border-radius: var(--space-1);
+  background: var(--ink);
+  transform: translate(-50%, -50%);
+}
+
+.zones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.zones li::before {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: var(--space-1);
+  border-radius: 50%;
+  background: var(--zone);
+  content: '';
+}
+
+.zone-allow {
+  --zone: var(--hairline);
+}
+
+.zone-review {
+  --zone: var(--action);
+}
+
+.zone-reject {
+  --zone: var(--error);
+}
+
+/* Frames of a video */
+
+.queue-frames {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.frames-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
 .frames {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
   gap: 0.5rem;
 }
 
-.frames a,
+.frame,
 .frame-missing {
   display: grid;
   place-items: center;
+  width: 100%;
   aspect-ratio: 16 / 9;
 }
 
-.frames a {
+.frame {
+  padding: 0;
+  border: 0;
   background: var(--room);
+  cursor: zoom-in;
+  overflow: hidden;
 }
 
-.frames img {
+.frame img {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
-  color: #fff;
+}
+
+.frame-blurred {
+  cursor: default;
+}
+
+/* Strong enough to hide what is in the picture, not only its details. */
+.frame-blurred img {
+  filter: blur(1.25rem) grayscale(1);
 }
 
 .frame-missing {
@@ -145,6 +465,43 @@
   font-size: var(--text-sm);
   text-align: center;
   color: var(--muted);
+}
+
+.frame-dialog {
+  width: min(70rem, calc(100vw - 2rem));
+  padding: var(--space-4);
+}
+
+.frame-dialog > img {
+  display: block;
+  width: 100%;
+  max-height: calc(100dvh - 10rem);
+  margin-bottom: var(--space-3);
+  object-fit: contain;
+  background: var(--room);
+}
+
+.frame-close {
+  margin-left: auto;
+}
+
+/* Rules and thresholds */
+
+.dialog > .form-group {
+  margin-top: var(--space-4);
+}
+
+.dialog > .form-group .form {
+  max-width: none;
+  margin-top: 0;
+}
+
+.dialog > .form-group p {
+  margin-block: 0;
+}
+
+.dialog > .form-group :is(.field-hint, .field-error) {
+  margin-top: 0.375rem;
 }
 
 .settings-section {
@@ -183,36 +540,6 @@
 
 .settings-section > .form-group .form {
   margin-top: 0;
-}
-
-.rules {
-  margin: 0.75rem 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.rule {
-  display: grid;
-  gap: 0.125rem;
-  padding-block: 0.75rem;
-}
-
-.rules .rule + .rule {
-  border-top: 1px solid var(--hairline);
-}
-
-.rule-value {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.rule-off .rule-value {
-  font-weight: inherit;
-  color: var(--muted);
-}
-
-.rule .form {
-  margin-top: 0.5rem;
 }
 
 .thresholds {
@@ -254,6 +581,76 @@
   }
 }
 
-.rules[aria-busy='true'] {
-  opacity: 0.6;
+.threshold + .threshold {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.limits {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-2);
+}
+
+/* Two sliders lie over one scale, and only their handles take the pointer. */
+.limits-line {
+  position: relative;
+  height: 1.75rem;
+  /* The middle of a handle reaches both ends of the scale. */
+  margin-inline: 0.75rem;
+}
+
+.limits-line .scale {
+  top: 0.5625rem;
+}
+
+.limits-line input {
+  position: absolute;
+  inset: 0 -0.75rem;
+  width: calc(100% + 1.5rem);
+  height: 100%;
+  margin: 0;
+  background: none;
+  pointer-events: none;
+  appearance: none;
+}
+
+.limits-line .range-above {
+  z-index: 1;
+}
+
+.limits-line input::-webkit-slider-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--screen);
+  cursor: grab;
+  pointer-events: auto;
+  appearance: none;
+}
+
+.limits-line input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 3px solid var(--ink);
+  border-radius: 50%;
+  background: var(--screen);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+.limits-line input:focus-visible {
+  outline: none;
+}
+
+.limits-line input:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.limits-line input:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
 }

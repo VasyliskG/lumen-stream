@@ -4,6 +4,7 @@ import type { QueueItem } from '../api/client.ts';
 import { messages as uk } from '../i18n/uk/index.ts';
 import { guest, menuItem, mockServer, openPage, user } from '../test/app.tsx';
 import { describeFindings } from './findings.ts';
+import { excerptOf, markFindings } from './highlight.ts';
 
 const moderator = { ...user, roles: ['viewer', 'moderator'] };
 
@@ -59,15 +60,16 @@ const stats = {
   categories: [{ category: 'nudity', checks: 2 }],
 };
 
-/** Pages of the queue. A decided item is not returned again. */
+/** Pages of the queue. A decided item is not returned again, the next ones take its place. */
 function queueServer(pages: QueueItem[][], replies: Record<string, number> = {}) {
-  let left = pages;
+  let left = pages.flat();
+  const size = pages[0]?.length || 1;
   const decisions = Object.fromEntries(
     pages.flat().map(({ id }) => [
       `POST /moderation/queue/${id}/decision`,
       () => {
         const status = replies[id] ?? 204;
-        if (status < 500) left = left.map((page) => page.filter((item) => item.id !== id));
+        if (status < 500) left = left.filter((item) => item.id !== id);
         return { status, body: status < 400 ? undefined : { error: 'failed' } };
       },
     ]),
@@ -77,8 +79,8 @@ function queueServer(pages: QueueItem[][], replies: Record<string, number> = {})
     'GET /moderation/stats': { status: 200, body: stats },
     'GET /moderation/queue': (_body, query) => {
       const i = Number(query.cursor ?? 0);
-      const nextCursor = i + 1 < left.length ? String(i + 1) : null;
-      return { status: 200, body: { items: left[i], nextCursor } };
+      const nextCursor = i + size < left.length ? String(i + size) : null;
+      return { status: 200, body: { items: left.slice(i, i + size), nextCursor } };
     },
     ...decisions,
   });
@@ -87,8 +89,23 @@ function queueServer(pages: QueueItem[][], replies: Record<string, number> = {})
 const queueRequests = (calls: ReturnType<typeof mockServer>) =>
   calls.filter(({ key }) => key === 'GET /moderation/queue');
 
-beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
-afterEach(() => vi.unstubAllGlobals());
+const inList = (name: string) => screen.findByRole('link', { name: new RegExp(name) });
+const details = (name: string) => screen.findByRole('region', { name });
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn());
+  // jsdom has no dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it('is hidden from everyone except moderators and administrators', async () => {
   mockServer({ 'GET /me': { status: 200, body: user } });
@@ -119,29 +136,37 @@ it('explains why the content waits and publishes it', async () => {
   const calls = queueServer([[videoItem, commentItem]]);
   const { actions } = openPage('/moderation');
 
-  const video = await screen.findByRole('listitem', { name: 'Говерла' });
+  const video = await details('Говерла');
   expect(within(video).getByRole('link', { name: 'Говерла' })).toHaveAttribute(
     'href',
     '/videos/v1',
   );
   expect(within(video).getByText('Опис: посилань 1, дозволено 0')).toBeVisible();
   expect(within(video).getByText('Тарас')).toBeVisible();
-  const comment = screen.getByRole('listitem', { name: 'Коментар' });
+  expect(within(video).getByText('a.com')).toHaveProperty('tagName', 'MARK');
+  const list = within(screen.getByRole('list', { name: 'Черга' }));
+  expect(list.getByRole('link', { name: /^Правило ?Говерла/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  );
+  expect(list.getByRole('link', { name: /^Без перевірки ?Купуйте тут/ })).toBeVisible();
+
+  // A broken frame does not get in the way.
+  fireEvent.error(within(video).getByRole('button', { name: 'Відкрити кадр 2' }).children[0]!);
+  expect(within(video).getByText('Кадр 2 не завантажився')).toBeVisible();
+
+  await actions.click(within(video).getByRole('button', { name: 'Опублікувати відео «Говерла»' }));
+  expect(await screen.findByText('Опубліковано: відео «Говерла».')).toBeVisible();
+  const comment = await details('Коментар');
+  expect(comment).toHaveFocus();
+  expect(video).not.toBeInTheDocument();
   expect(within(comment).getByText('Купуйте тут')).toBeVisible();
   expect(within(comment).getByText(/не змогла обробити/)).toBeVisible();
   expect(within(comment).getByRole('link', { name: 'До відео' })).toHaveAttribute(
     'href',
     '/videos/v2',
   );
-
-  // A broken frame does not get in the way.
-  fireEvent.error(within(video).getByRole('img', { name: 'Кадр 2' }));
-  expect(within(video).getByText('Кадр 2 не завантажився')).toBeVisible();
-
-  await actions.click(within(video).getByRole('button', { name: 'Опублікувати відео «Говерла»' }));
-  expect(await screen.findByText('Опубліковано: відео «Говерла».')).toBeVisible();
-  await waitFor(() => expect(video).not.toBeInTheDocument());
-  expect(comment).toHaveFocus();
+  await waitFor(() => expect(list.getAllByRole('listitem')).toHaveLength(1));
   expect(calls).toContainEqual(
     expect.objectContaining({
       key: 'POST /moderation/queue/k1/decision',
@@ -170,22 +195,22 @@ it('decides on names of channels and playlists', async () => {
   queueServer([[channelItem, playlistItem]]);
   const { actions } = openPage('/moderation');
 
-  const channel = await screen.findByRole('listitem', { name: 'Говерла' });
+  const channel = await details('Говерла');
   expect(within(channel).getByRole('link', { name: 'Говерла' })).toHaveAttribute(
     'href',
     '/channels/c1',
   );
   expect(within(channel).getByText('Канал')).toBeVisible();
-  expect(within(channel).getByText('Дивіться a.com')).toBeVisible();
-  const playlist = screen.getByRole('listitem', { name: 'Купуйте тут' });
-  expect(within(playlist).getByText('Плейлист')).toBeVisible();
-  // Others cannot open it, moderators too.
-  expect(within(playlist).queryByRole('link')).not.toBeInTheDocument();
+  expect(channel).toHaveTextContent('Дивіться a.com');
 
   await actions.click(
     within(channel).getByRole('button', { name: 'Опублікувати канал «Говерла»' }),
   );
   expect(await screen.findByText('Опубліковано: канал «Говерла».')).toBeVisible();
+  const playlist = await details('Купуйте тут');
+  expect(within(playlist).getByText('Плейлист')).toBeVisible();
+  // Others cannot open it, moderators too.
+  expect(within(playlist).queryByRole('link')).not.toBeInTheDocument();
   await actions.click(
     within(playlist).getByRole('button', { name: 'Відхилити плейлист «Купуйте тут»' }),
   );
@@ -216,8 +241,9 @@ it('tells that another moderator was faster', async () => {
   const { actions } = openPage('/moderation');
   await actions.click(await screen.findByRole('button', { name: 'Опублікувати відео «Говерла»' }));
   expect(await screen.findByText(/Рішення вже ухвалив інший модератор/)).toBeVisible();
+  expect(await details('Коментар')).toHaveFocus();
   await waitFor(() =>
-    expect(screen.queryByRole('listitem', { name: 'Говерла' })).not.toBeInTheDocument(),
+    expect(screen.queryByRole('link', { name: /Говерла/ })).not.toBeInTheDocument(),
   );
 });
 
@@ -238,11 +264,9 @@ it('loads more and asks for a new list only when nothing is left', async () => {
   const calls = queueServer([[videoItem], [commentItem]]);
   const { actions } = openPage('/moderation');
   await actions.click(await screen.findByRole('button', { name: 'Показати ще' }));
-  const comment = await screen.findByRole('listitem', { name: 'Коментар' });
+  await inList('Купуйте тут');
   await actions.click(screen.getByRole('button', { name: 'Опублікувати відео «Говерла»' }));
-  await waitFor(() =>
-    expect(screen.queryByRole('listitem', { name: 'Говерла' })).not.toBeInTheDocument(),
-  );
+  const comment = await details('Коментар');
   expect(queueRequests(calls)).toHaveLength(2);
   await actions.click(within(comment).getByRole('button', { name: /Опублікувати коментар/ }));
   expect(await screen.findByText('Черга порожня: усе перевірено.')).toBeVisible();
@@ -320,7 +344,7 @@ const appealItem: QueueItem = {
 it('shows reports and tells which version was decided on', async () => {
   const calls = queueServer([[reportItem]]);
   const { actions } = openPage('/moderation');
-  const card = await screen.findByRole('listitem', { name: 'Говерла' });
+  const card = await details('Говерла');
   expect(within(card).getByText('Скарга')).toBeVisible();
   expect(within(card).getByText('Скарги від 2 людей')).toBeVisible();
   expect(within(card).getByText('Насильство: 1')).toBeVisible();
@@ -343,7 +367,7 @@ it('explains that reported content has changed', async () => {
 it('answers an appeal', async () => {
   const calls = queueServer([[appealItem]]);
   const { actions } = openPage('/moderation');
-  const card = await screen.findByRole('listitem', { name: 'Коментар' });
+  const card = await details('Коментар');
   expect(within(card).getByText('Це цитата')).toBeVisible();
   expect(within(card).getByText(/^Коментар порушує правила платформи/)).toBeVisible();
   expect(within(card).getByText('Відхилила автоматична перевірка, причина')).toBeVisible();
@@ -378,4 +402,166 @@ it('filters by the source and keeps the other filter', async () => {
       limit: '20',
     }),
   );
+});
+
+/** The guard against a double press looks at the clock. */
+const waitToSee = () => vi.setSystemTime(Date.now() + 1000);
+
+it('takes ten decisions with the keyboard only', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const items = Array.from({ length: 10 }, (_, i) => ({
+    ...commentItem,
+    id: `n${i}`,
+    texts: [{ label: 'comment', text: `Коментар номер ${i}` }],
+  }));
+  const calls = queueServer([items.slice(0, 6), items.slice(6)]);
+  const { actions } = openPage('/moderation');
+  await inList('Коментар номер 0');
+  await actions.keyboard('a');
+  expect(calls.some(({ key }) => key.startsWith('POST'))).toBe(false); // not in the queue yet
+  await actions.keyboard('j');
+
+  for (const [i] of items.entries()) {
+    const panel = await details('Коментар');
+    await within(panel).findByText(`Коментар номер ${i}`);
+    await waitFor(() => expect(panel).toHaveFocus());
+    waitToSee();
+    if (i % 2) {
+      await actions.keyboard('r');
+      expect(screen.getByRole('textbox', { name: 'Причина відхилення' })).toHaveFocus();
+      await actions.keyboard('Реклама{Control>}{Enter}{/Control}');
+    } else await actions.keyboard('a');
+  }
+  expect(await screen.findByText('Черга порожня: усе перевірено.')).toBeVisible();
+  const decisions = calls.filter(({ key }) => key.startsWith('POST'));
+  expect(decisions.map(({ key }) => key)).toEqual(
+    items.map(({ id }) => `POST /moderation/queue/${id}/decision`),
+  );
+  expect(decisions[1]?.body).toEqual({ outcome: 'reject', reason: 'Реклама', contentVersion: 1 });
+});
+
+it('does not decide after a stray key', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const calls = queueServer([[commentItem, { ...commentItem, id: 'k3' }]]);
+  const { actions } = openPage('/moderation');
+  await details('Коментар');
+  await actions.keyboard('j');
+  waitToSee();
+  await actions.keyboard('r{Escape}');
+  expect(screen.queryByRole('textbox', { name: 'Причина відхилення' })).not.toBeInTheDocument();
+  await actions.keyboard('{Control>}a{/Control}');
+  await actions.click(screen.getByRole('combobox', { name: 'Звідки' }));
+  await actions.keyboard('a');
+  const decisions = () => calls.filter(({ key }) => key.startsWith('POST'));
+  expect(decisions()).toHaveLength(0);
+
+  await waitFor(() => expect(screen.getByRole('region')).toBeVisible());
+  screen.getByRole('region').focus();
+  await actions.keyboard('a');
+  await screen.findByText(/^Опубліковано/);
+  await waitFor(() => expect(screen.getByRole('region')).toHaveFocus());
+  // The second press of a double one: nobody has seen this item yet.
+  await actions.keyboard('a');
+  expect(decisions()).toHaveLength(1);
+});
+
+it('understands the keys with the Ukrainian layout', async () => {
+  queueServer([[videoItem, commentItem]]);
+  openPage('/moderation');
+  await details('Говерла');
+  fireEvent.keyDown(document.body, { key: 'о', code: 'KeyJ' });
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Говерла' })).toHaveFocus());
+  fireEvent.keyDown(document.activeElement!, { key: 'о', code: 'KeyJ' });
+  expect(await details('Коментар')).toHaveFocus();
+  fireEvent.keyDown(document.activeElement!, { key: 'л', code: 'KeyK' });
+  expect(await details('Говерла')).toHaveFocus();
+});
+
+it('blurs suspicious frames until the moderator opens them', async () => {
+  const model = { label: 'frame', analyzer: 'nsfw', category: 'nsfw', explanation: '' };
+  const calls = queueServer([
+    [
+      {
+        ...videoItem,
+        findings: [
+          { ...model, confidence: 0.55 },
+          { ...model, confidence: 0.71 },
+        ],
+      },
+    ],
+  ]);
+  const { actions } = openPage('/moderation');
+  const card = within(await details('Говерла'));
+  const frame = card.getByRole('button', { name: 'Відкрити кадр 1' });
+  await actions.click(frame);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  await actions.click(card.getByRole('button', { name: 'Показати кадри' }));
+  await actions.click(frame);
+  await actions.click(screen.getByRole('button', { name: 'Наступний кадр' }));
+  expect(screen.getByRole('img', { name: 'Кадр 2' })).toHaveAttribute('src', 'http://s3/2');
+  await actions.click(screen.getByRole('button', { name: 'Наступний кадр' }));
+  expect(screen.getByRole('img', { name: 'Кадр 1' })).toBeVisible();
+
+  // The worst frame counts. The thresholds of the test server do not load.
+  expect(card.getByText('Кадри: Відверте зображення')).toBeVisible();
+  expect(card.getByText('71%')).toBeVisible();
+  expect(calls.some(({ key }) => key === 'GET /moderation/thresholds')).toBe(true);
+});
+
+it('shows the frames at once when nobody suspects them', async () => {
+  queueServer([[videoItem]]);
+  openPage('/moderation');
+  await details('Говерла');
+  expect(screen.queryByRole('button', { name: 'Показати кадри' })).not.toBeInTheDocument();
+});
+
+it('opens an item by its address and goes back to the list', async () => {
+  queueServer([[videoItem, commentItem]]);
+  const { actions, location } = openPage('/moderation?item=k2');
+  await details('Коментар');
+  await actions.click(screen.getByRole('link', { name: 'До черги' }));
+  expect(location()).toBe('/moderation');
+  await waitFor(() => expect(screen.getByRole('link', { name: /Купуйте тут/ })).toHaveFocus());
+});
+
+it.each([
+  ['stop word', 'Грай у КАЗИНО!', 'contains the stop word "казино"', ['КАЗИНО']],
+  [
+    'Latin letters and repeats',
+    'ka3 kaзzz кaaaзинo',
+    'contains the stop word "казино"',
+    ['кaaaзинo'],
+  ],
+  ['another form of the word', 'казиношний', 'contains the stop word "казино"', []],
+  ['accents and apostrophes', 'п’я́ний тут', 'contains the stop word "пʼяний"', ['п’я́ний']],
+  ['phrase', 'це ставки, на спорт', 'contains the stop word "ставки на"', ['ставки, на']],
+  ['digits', '100 10', 'contains the stop word "10"', ['10']],
+  ['links', 'a.com і www.b.ua/x, c', '2 links, the limit is 0', ['a.com', 'www.b.ua/x']],
+  ['length', '😀😀абв', '5 characters, the limit is 3', ['бв']],
+  ['nothing', 'текст', '', []],
+])('marks what a rule has found: %s', (_, text, explanation, marked) => {
+  const finding = { label: 'title', analyzer: 'rules', category: 'x', confidence: 1, explanation };
+  const pieces = markFindings(text, [finding]);
+  expect(pieces.map((piece) => piece.text).join('')).toBe(text);
+  expect(pieces.filter((piece) => piece.isMarked).map((piece) => piece.text)).toEqual(marked);
+});
+
+it('shows the found place of a long text apart', () => {
+  const finding = {
+    label: 'description',
+    analyzer: 'rules',
+    category: 'stop_word',
+    confidence: 1,
+    explanation: 'contains the stop word "казино"',
+  };
+  const excerpt = (text: string) =>
+    excerptOf(markFindings(text, [finding]))
+      ?.map((piece) => piece.text)
+      .join('');
+  const long = 'гори '.repeat(100);
+  expect(excerpt(`${long}казино ${long}`)).toMatch(/^….{60}казино.{60}…$/);
+  expect(excerpt(`казино ${long}`)).toMatch(/^казино.{60}…$/);
+  expect(excerpt('Наше казино')).toBeUndefined();
+  expect(excerpt(long)).toBeUndefined();
 });

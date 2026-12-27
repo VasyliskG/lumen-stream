@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Link } from 'react-router';
 import { clientsQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
+import { Cell, DataTable } from '../ui/DataTable.tsx';
+import { DialogButton } from '../ui/DialogButton.tsx';
 import { Form } from '../ui/Form.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { useAccessErrors } from './access.ts';
@@ -27,41 +28,65 @@ export function ClientsPage() {
   return (
     <>
       <title>{pageTitle(t.admin.clients)}</title>
-      <h1>{t.admin.clients}</h1>
+      <div className="page-head">
+        <h1>{t.admin.clients}</h1>
+        {clients && (
+          <DialogButton label={t.admin.addClient} title={t.admin.newClient} className="button">
+            {(close) => (
+              <AddClient
+                onDone={(text) => {
+                  setMessage(text);
+                  close();
+                }}
+                onCancel={close}
+              />
+            )}
+          </DialogButton>
+        )}
+      </div>
       <p className="lead">{t.admin.clientsLead}</p>
       {isPending && <p role="status">{t.admin.loadingClients}</p>}
       <LoadError error={error} describe={clientError} />
-      {clients && <AddClient onDone={setMessage} />}
       <p role="status" className="queue-notice">
         {message}
       </p>
       {clients?.length === 0 && <p>{t.admin.noClients}</p>}
-      <ul className="rules" aria-label={t.admin.clients}>
-        {clients?.map((client) => (
-          <li key={client.id} className={`rule${client.isActive ? '' : ' rule-off'}`}>
-            <p className="rule-value">
-              <Link to={`/admin/clients/${client.id}`}>{client.name}</Link>
-            </p>
-            <p className="playlist-facts">
-              {t.admin.clientFacts(client.requestsPerMinute, client.isActive)}
-            </p>
-          </li>
-        ))}
-      </ul>
+      {clients && clients.length > 0 && (
+        <DataTable
+          label={t.admin.clients}
+          columns={[t.admin.clientName, t.admin.limit, t.admin.state]}
+        >
+          {clients.map((client) => (
+            <tr key={client.id} className={client.isActive ? undefined : 'row-off'}>
+              <Cell column={t.admin.clientName} isMain>
+                <Link to={`/admin/clients/${client.id}`}>{client.name}</Link>
+              </Cell>
+              <Cell column={t.admin.limit}>{t.format.number(client.requestsPerMinute)}</Cell>
+              <Cell column={t.admin.state}>
+                {client.isActive ? t.admin.clientOn : t.admin.clientOff}
+              </Cell>
+            </tr>
+          ))}
+        </DataTable>
+      )}
     </>
   );
 }
 
-function AddClient({ onDone }: { onDone: (message: Text) => void }) {
+type AddClientProps = { onDone: (message: Text) => void; onCancel: () => void };
+
+function AddClient({ onDone, onCancel }: AddClientProps) {
   const t = useMessages();
   const { create } = useClients();
   const recover = useAccessErrors();
-  const [added, setAdded] = useState(0);
   return (
     <Form<ClientFields>
-      // The form is empty again after a client is added.
-      key={added}
-      submitLabel={t.admin.addClient}
+      submitLabel={t.admin.add}
+      actions={
+        <button type="button" className="link-button" onClick={onCancel}>
+          {t.common.cancel}
+        </button>
+      }
       read={readClient}
       validate={validateClient}
       onSubmit={async ({ name, requestsPerMinute }) => {
@@ -71,7 +96,6 @@ function AddClient({ onDone }: { onDone: (message: Text) => void }) {
           return recover(error) ? undefined : clientFailure(error);
         }
         onDone((t) => t.admin.clientAdded(name));
-        setAdded((n) => n + 1);
         return undefined;
       }}
     >

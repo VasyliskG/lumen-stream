@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { AuditEntry } from '../api/client.ts';
 import { auditQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { Cell, DataTable } from '../ui/DataTable.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { actionText, actorName, describeDetails } from './audit.ts';
 import { LoadError } from './LoadError.tsx';
@@ -20,11 +21,16 @@ export function AuditPage() {
       {audit.isPending && <p role="status">{t.admin.loadingAudit}</p>}
       <LoadError error={audit.error} />
       {audit.data && items.length === 0 && <p>{t.admin.noAudit}</p>}
-      <ul className="rules" aria-label={t.admin.audit}>
-        {items.map((entry) => (
-          <Entry key={entry.id} entry={entry} />
-        ))}
-      </ul>
+      {items.length > 0 && (
+        <DataTable
+          label={t.admin.audit}
+          columns={[t.admin.what, t.admin.details, t.admin.who, t.admin.when]}
+        >
+          {items.map((entry) => (
+            <Entry key={entry.id} entry={entry} />
+          ))}
+        </DataTable>
+      )}
       {audit.hasNextPage && (
         <button
           type="button"
@@ -43,22 +49,26 @@ function Entry({ entry }: { entry: AuditEntry }) {
   const t = useMessages();
   const facts = describeDetails(t, entry);
   return (
-    <li className="rule">
-      <p className="rule-value">{actionText(t, entry)}</p>
-      {facts.length > 0 && (
-        <dl className="audit-facts">
-          {facts.map(({ label, text }) => (
-            <div key={label}>
-              <dt>{t.admin.fact(label)}</dt>
-              <dd>{text}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-      <p className="queue-facts">
-        <span>{actorName(t, entry)}</span>
+    <tr>
+      <Cell column={t.admin.what} isMain>
+        {actionText(t, entry)}
+      </Cell>
+      <Cell column={t.admin.details}>
+        {facts.length > 0 && (
+          <dl className="audit-facts">
+            {facts.map(({ label, text }) => (
+              <div key={label}>
+                <dt>{t.admin.fact(label)}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Cell>
+      <Cell column={t.admin.who}>{actorName(t, entry)}</Cell>
+      <Cell column={t.admin.when}>
         <time dateTime={entry.createdAt}>{t.format.dateTime(entry.createdAt)}</time>
-      </p>
-    </li>
+      </Cell>
+    </tr>
   );
 }

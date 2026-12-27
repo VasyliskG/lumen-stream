@@ -30,6 +30,7 @@ export const common: Messages['common'] = {
   saved: 'Saved',
   cancel: 'Cancel',
   close: 'Close',
+  actions: 'Actions',
   edit: 'Edit',
   remove: 'Remove',
   delete: 'Delete',

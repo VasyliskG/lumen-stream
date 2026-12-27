@@ -8,6 +8,7 @@ import { Form } from '../ui/Form.tsx';
 import { useAccessErrors } from './access.ts';
 import { clientError, useClients } from './clients.ts';
 import { ConfirmButton } from '../ui/ConfirmButton.tsx';
+import { Cell, DataTable } from '../ui/DataTable.tsx';
 import { LoadError } from './LoadError.tsx';
 
 const allScopes: Scope[] = ['check', 'review', 'configure', 'admin'];
@@ -27,20 +28,31 @@ export function Keys({ clientId }: { clientId: string }) {
       {isPending && <p role="status">{t.admin.loadingKeys}</p>}
       <LoadError error={error} describe={clientError} />
       {keys?.length === 0 && <p>{t.admin.noKeys}</p>}
-      <ul className="rules" aria-labelledby="client-keys">
-        {keys?.map((key) => (
-          <KeyRow
-            key={key.id}
-            clientId={clientId}
-            apiKey={key}
-            onRevoked={(text) => {
-              setMessage(text);
-              // The button disappears together with the focus.
-              notice.current?.focus();
-            }}
-          />
-        ))}
-      </ul>
+      {keys && keys.length > 0 && (
+        <DataTable
+          label={t.admin.keys}
+          columns={[
+            t.admin.fields.prefix,
+            t.admin.fields.scopes,
+            t.admin.issued,
+            t.admin.state,
+            t.common.actions,
+          ]}
+        >
+          {keys.map((key) => (
+            <KeyRow
+              key={key.id}
+              clientId={clientId}
+              apiKey={key}
+              onRevoked={(text) => {
+                setMessage(text);
+                // The button disappears together with the focus.
+                notice.current?.focus();
+              }}
+            />
+          ))}
+        </DataTable>
+      )}
       <p ref={notice} role="status" tabIndex={-1} className="queue-notice">
         {message}
       </p>
@@ -75,16 +87,20 @@ function KeyRow({ clientId, apiKey, onRevoked }: KeyRowProps) {
   const recover = useAccessErrors();
   const name = t.admin.keyStart(apiKey.prefix);
   return (
-    <li className={`rule${apiKey.revokedAt ? ' rule-off' : ''}`}>
-      <p className="rule-value">{name}</p>
-      <p className="queue-facts">
-        <span>{t.admin.keyScopes(apiKey.scopes.join(', '))}</span>
-        <span>{t.admin.keyIssued(t.format.dateTime(apiKey.createdAt))}</span>
-        {apiKey.revokedAt && <span>{t.admin.keyRevoked(t.format.dateTime(apiKey.revokedAt))}</span>}
-      </p>
-      {apiKey.isOwn && !apiKey.revokedAt && <p>{t.admin.ownKey}</p>}
-      {!apiKey.isOwn && !apiKey.revokedAt && (
-        <div className="playlist-actions">
+    <tr className={apiKey.revokedAt ? 'row-off' : undefined}>
+      <Cell column={t.admin.fields.prefix} isMain>
+        {name}
+      </Cell>
+      <Cell column={t.admin.fields.scopes}>{apiKey.scopes.join(', ')}</Cell>
+      <Cell column={t.admin.issued}>{t.format.dateTime(apiKey.createdAt)}</Cell>
+      <Cell column={t.admin.state}>
+        {apiKey.revokedAt
+          ? t.admin.keyRevoked(t.format.dateTime(apiKey.revokedAt))
+          : t.admin.keyActive}
+      </Cell>
+      <Cell column={t.common.actions}>
+        {apiKey.isOwn && !apiKey.revokedAt && t.admin.ownKey}
+        {!apiKey.isOwn && !apiKey.revokedAt && (
           <ConfirmButton
             label={t.admin.revoke}
             fullLabel={t.admin.revokeKey(name)}
@@ -101,9 +117,9 @@ function KeyRow({ clientId, apiKey, onRevoked }: KeyRowProps) {
             }}
             onDone={() => onRevoked((t) => t.admin.revokedNow(name))}
           />
-        </div>
-      )}
-    </li>
+        )}
+      </Cell>
+    </tr>
   );
 }
 
