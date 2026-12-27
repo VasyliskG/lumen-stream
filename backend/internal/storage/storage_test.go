@@ -3,10 +3,16 @@ package storage_test
 import (
 	"context"
 	"net/url"
+	"os"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
+	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
 )
 
 func config(endpoint, public string) storage.Config {
@@ -42,5 +48,42 @@ func TestSignedURLsUseThePublicAddress(t *testing.T) {
 	}
 	if got := u.Query().Get("X-Amz-SignedHeaders"); got != "content-length;content-type;host" {
 		t.Errorf("signed headers = %s", got)
+	}
+}
+
+func TestEnsureBucketTwice(t *testing.T) {
+	bucket := "test-" + uuid.NewString()
+	t.Setenv("TEST_S3_BUCKET", bucket)
+	files := testenv.Storage(t)
+	t.Cleanup(func() { removeBucket(t, bucket) })
+
+	for range 2 {
+		if err := files.EnsureBucket(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if keys, err := files.Keys(t.Context(), ""); err != nil || len(keys) != 0 {
+		t.Errorf("new bucket: %v, %v, want no keys", keys, err)
+	}
+}
+
+// removeBucket is only for tests: the platform never removes its bucket.
+func removeBucket(t *testing.T, bucket string) {
+	endpoint, err := url.Parse(os.Getenv("TEST_S3_ENDPOINT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, secret := os.Getenv("TEST_S3_ACCESS_KEY"), os.Getenv("TEST_S3_SECRET_KEY")
+	if key == "" {
+		key, secret = "lumen", "lumen-dev-secret"
+	}
+	client, err := minio.New(endpoint.Host, &minio.Options{
+		Creds: credentials.NewStaticV4(key, secret, ""), Region: "us-east-1", BucketLookup: minio.BucketLookupPath,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.RemoveBucket(context.Background(), bucket); err != nil {
+		t.Error(err)
 	}
 }

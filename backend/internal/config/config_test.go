@@ -32,6 +32,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Env != "development" {
 		t.Errorf("Env = %q, want %q", cfg.Env, "development")
 	}
+	if !cfg.PrepareOnStart {
+		t.Error("PrepareOnStart = false, want true")
+	}
 	if cfg.ShutdownTimeout != 10*time.Second {
 		t.Errorf("ShutdownTimeout = %v, want 10s", cfg.ShutdownTimeout)
 	}
@@ -41,6 +44,7 @@ func TestLoadOverrides(t *testing.T) {
 	setRequired(t)
 	t.Setenv("API_TRUSTED_PROXIES", "2")
 	t.Setenv("API_ADDR", ":9090")
+	t.Setenv("PREPARE_ON_START", "false")
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("API_SHUTDOWN_TIMEOUT_SECONDS", "3")
 
@@ -48,7 +52,7 @@ func TestLoadOverrides(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load() error = %v", err)
 	}
-	if cfg.Addr != ":9090" || cfg.Env != "production" || cfg.ShutdownTimeout != 3*time.Second || cfg.TrustedProxies != 2 {
+	if cfg.Addr != ":9090" || cfg.Env != "production" || cfg.ShutdownTimeout != 3*time.Second || cfg.TrustedProxies != 2 || cfg.PrepareOnStart {
 		t.Errorf("Load() = %+v, want overrides applied", cfg)
 	}
 }
@@ -58,6 +62,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		"unknown env":       {"APP_ENV": "staging"},
 		"negative timeout":  {"API_SHUTDOWN_TIMEOUT_SECONDS": "-1"},
 		"non-numeric value": {"API_SHUTDOWN_TIMEOUT_SECONDS": "soon"},
+		"unknown prepare":   {"PREPARE_ON_START": "later"},
 		"negative proxies":  {"API_TRUSTED_PROXIES": "-1"},
 		"no database":       {"DATABASE_URL": ""},
 		"no redis":          {"REDIS_URL": ""},

@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  labels:
+    app: worker
+spec:
+  replicas: 2
+  strategy: # one by one: a third copy would need the memory of one more conversion
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      # The worker stops the conversion and gives the video back, that takes seconds.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: worker
+          image: ghcr.io/vasyliskg/lumen-stream-worker
+          envFrom:
+            - configMapRef:
+                name: platform
+            # The address and the key of the moderation service, deploy.sh creates them.
+            - secretRef:
+                name: moderation-client
+                optional: true
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgres://lumen:$(POSTGRES_PASSWORD)@postgres:5432/lumen?sslmode=disable&pool_max_conns=24
+            - name: S3_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_ACCESS_KEY
+            - name: S3_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: lumen
+                  key: S3_SECRET_KEY
+            - name: S3_BUCKET
+              value: media
+          startupProbe:
+            exec: &alive
+              command: [/worker, healthcheck]
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 120
+          readinessProbe:
+            exec: *alive
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe: # patient: a conversion takes all processor cores
+            exec: *alive
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 500m, memory: 256Mi }
+            limits: { cpu: "4", memory: 4Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp # the source file and the result of one conversion
+          emptyDir: { sizeLimit: 5Gi }

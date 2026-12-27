@@ -47,7 +47,7 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 | Moderation | Go, ONNX Runtime |
 | Media | FFmpeg, HLS |
 | Data | PostgreSQL, Redis (streams, rate limits, live signals), SeaweedFS (S3-compatible storage) |
-| Infrastructure | Docker Compose, GitHub Actions, GitHub Container Registry |
+| Infrastructure | Docker Compose, Kubernetes (k3s, Kustomize), GitHub Actions, GitHub Container Registry |
 | Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
 
 ## Repository layout
@@ -57,7 +57,7 @@ api/               OpenAPI contracts
 backend/           platform: Go API server and database migrations
 moderation/        moderation service: Go API server with its own database
 frontend/          TypeScript web client
-infra/             Docker Compose, gateway and deployment configs
+infra/             Docker Compose, Kubernetes manifests, gateway and deployment configs
 docs/              diagrams and technical notes
 tests/             end-to-end, load and coverage checks of the whole platform
 examples/          applications that use the moderation service from outside
@@ -92,6 +92,7 @@ The API server reads its settings from environment variables:
 | --- | --- | --- |
 | `API_ADDR` | `:8080` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
+| `PREPARE_ON_START` | `true` | `false` leaves the migrations to the command `api prepare`, which also creates the bucket and runs once before several copies start |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string. `pool_max_conns` in it limits the connections of one process; without it the limit is the number of processor cores, at least 4. In Docker it is 24 for `api` and `worker` and 8 for the moderation service. All processes together must leave some of the 100 connections of PostgreSQL for a backup and for a manual connection |
 | `REDIS_URL` | required | Redis connection string |
@@ -215,6 +216,7 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | --- | --- | --- |
 | `MODERATION_ADDR` | `:8090` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
+| `PREPARE_ON_START` | `true` | `false` leaves the database, the migrations and the bucket to the command `moderation prepare`, which runs once before several copies start |
 | `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
 | `REDIS_URL` | required | Redis connection string |
@@ -294,6 +296,19 @@ make down              # stop (data volumes are kept)
 Docker from snap stops the containers with `operation not permitted`. Install [Docker from docker.com](https://docs.docker.com/engine/install/) or, only for development, set `NO_NEW_PRIVILEGES=false` in `.env`.
 
 All ports are bound to `127.0.0.1`. The default credentials in `.env.example` are for local development only.
+
+### Kubernetes
+
+The home server runs the same images in k3s: updates without a stop, two workers, recovery after a failure. Docker Compose stays for development and tests.
+
+```bash
+make tools        # once: k3d, kubectl, kubeconform, kube-linter
+make k8s-lint     # check the manifests
+make k8s-test     # an own cluster in Docker: rights, upload, update under load, failures
+make k8s-deploy   # install or update the home server
+```
+
+Installation, updates, return to the previous version, copies of the database and measurements: [docs/kubernetes.md](docs/kubernetes.md).
 
 ### Security
 

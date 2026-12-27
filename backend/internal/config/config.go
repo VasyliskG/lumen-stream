@@ -23,6 +23,9 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// DatabaseURL is the PostgreSQL connection string.
 	DatabaseURL string
+	// PrepareOnStart makes the process apply the migrations itself. With several
+	// copies the command "prepare" does it once before they start.
+	PrepareOnStart bool
 	// RedisURL is the Redis connection string.
 	RedisURL string
 	// TrustedProxies is the number of reverse proxies in front of the server.
@@ -57,6 +60,7 @@ func Load() (Config, error) {
 		Env:             getEnv("APP_ENV", "development"),
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		PrepareOnStart:  true,
 		RedisURL:        os.Getenv("REDIS_URL"),
 		Storage: storage.Config{
 			Endpoint:  os.Getenv("S3_ENDPOINT"),
@@ -76,6 +80,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("API_SHUTDOWN_TIMEOUT_SECONDS must be a positive integer, got %q", raw)
 		}
 		cfg.ShutdownTimeout = time.Duration(secs) * time.Second
+	}
+
+	if raw := os.Getenv("PREPARE_ON_START"); raw != "" {
+		prepare, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("PREPARE_ON_START must be true or false, got %q", raw)
+		}
+		cfg.PrepareOnStart = prepare
 	}
 
 	if raw := os.Getenv("API_TRUSTED_PROXIES"); raw != "" {

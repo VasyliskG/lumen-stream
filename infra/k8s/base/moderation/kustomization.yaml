@@ -1,0 +1,7 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - moderation.yaml
+labels:
+  - pairs:
+      lumen-stream/stage: moderation

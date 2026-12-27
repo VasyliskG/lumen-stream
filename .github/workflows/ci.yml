@@ -382,6 +382,34 @@ jobs:
         if: always()
         run: docker compose -f infra/compose.yaml down -v
 
+  kubernetes:
+    name: Kubernetes
+    needs: [backend, moderation, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the tools
+        run: scripts/install-tools.sh k3d kubectl kubeconform kube-linter
+      - name: Lint the manifests
+        run: make k8s-lint
+      - name: Start the platform in k3d
+        run: infra/k8s/test/cluster.sh up
+      - name: Only the web server can be opened, pods have no extra rights
+        run: infra/k8s/test/security.sh
+      - name: Sign in, upload two videos at once and watch them
+        run: infra/k8s/test/smoke.sh
+      - name: An update under load loses no request
+        run: infra/k8s/test/update.sh
+      - name: The platform recovers after failures
+        run: infra/k8s/test/failures.sh
+      - name: State and logs
+        if: failure()
+        run: |
+          infra/k8s/test/cluster.sh kubectl get pods,events
+          for app in api worker moderation web prepare; do
+            infra/k8s/test/cluster.sh kubectl logs -l "app=$app" --prefix --tail=100
+          done
+
   images:
     name: Docker images
     needs: [backend, moderation, frontend, stack]

@@ -1,7 +1,9 @@
 // Command api runs the lumen-stream HTTP API server.
 //
-// Without arguments it applies pending migrations and starts the server.
+// Without arguments it applies pending migrations and starts the server. With
+// PREPARE_ON_START=false it only starts the server.
 //
+//	api prepare                    apply pending migrations and create the bucket
 //	api healthcheck                probe the running server (container health check)
 //	api grant-role <email> <role>  give a role, for example to the first administrator
 package main
@@ -65,12 +67,14 @@ func dispatch(args []string) error {
 	switch {
 	case len(args) == 0:
 		return serve(ctx, cfg)
+	case args[0] == "prepare" && len(args) == 1:
+		return prepare(ctx, cfg)
 	case args[0] == "healthcheck" && len(args) == 1:
 		return healthcheck(cfg.Addr)
 	case args[0] == "grant-role" && len(args) == 3:
 		return grantRole(ctx, cfg, args[1], identity.Role(args[2]))
 	default:
-		return errors.New("usage: api [healthcheck | grant-role <email> <role>]")
+		return errors.New("usage: api [prepare | healthcheck | grant-role <email> <role>]")
 	}
 }
 
@@ -83,8 +87,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer pool.Close()
-	if err := database.Migrate(ctx, pool, logger); err != nil {
-		return err
+	if cfg.PrepareOnStart {
+		if err := database.Migrate(ctx, pool, logger); err != nil {
+			return err
+		}
 	}
 
 	redisOptions, err := redis.ParseURL(cfg.RedisURL)
@@ -161,6 +167,28 @@ func serve(ctx context.Context, cfg config.Config) error {
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cfg.ShutdownTimeout)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// prepare does what has to happen once before new copies of the servers start.
+func prepare(ctx context.Context, cfg config.Config) error {
+	logger := cfg.Logger()
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := database.Migrate(ctx, pool, logger); err != nil {
+		return err
+	}
+	files, err := storage.New(cfg.Storage)
+	if err != nil {
+		return err
+	}
+	if err := files.EnsureBucket(ctx); err != nil {
+		return err
+	}
+	logger.Info("the database and the bucket are ready", "version", version)
+	return nil
 }
 
 func grantRole(ctx context.Context, cfg config.Config, email string, role identity.Role) error {

@@ -2,16 +2,20 @@
 // from the database to Redis Streams, repeats the lost ones, converts videos,
 // sends them, the comments and the names to moderation, notifies users, counts
 // similar videos and removes the files of deleted videos.
+//
+//	worker healthcheck  check that the running worker is alive (container probe)
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -33,9 +37,20 @@ import (
 const checkDeliveries = 7 * 24 * 60
 
 func main() {
-	if err := run(); err != nil {
+	if err := dispatch(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "worker:", err)
 		os.Exit(1)
+	}
+}
+
+func dispatch(args []string) error {
+	switch {
+	case len(args) == 0:
+		return run()
+	case args[0] == "healthcheck" && len(args) == 1:
+		return healthcheck(aliveFile(), time.Now())
+	default:
+		return errors.New("usage: worker [healthcheck]")
 	}
 }
 
@@ -54,8 +69,10 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
-	if err := database.Migrate(ctx, pool, logger); err != nil {
-		return err
+	if cfg.PrepareOnStart {
+		if err := database.Migrate(ctx, pool, logger); err != nil {
+			return err
+		}
 	}
 	redisOptions, err := redis.ParseURL(cfg.RedisURL)
 	if err != nil {
@@ -91,6 +108,7 @@ func run() error {
 		consumer(outbox.AppealDecided, "notifications", notifier.HandleAppeal).Run,
 		notifier.RunCleaner,
 		recommendation.NewUpdater(pool, logger).Run,
+		func(ctx context.Context) { stayAlive(ctx, aliveFile(), alivePeriod, logger) },
 	}
 	sources := []outbox.Source{video.Source()}
 	if cfg.ModerationURL == "" {

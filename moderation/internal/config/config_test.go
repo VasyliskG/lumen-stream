@@ -26,6 +26,8 @@ func TestLoad(t *testing.T) {
 		"skip in production": {map[string]string{"MODERATION_SKIP_IMAGES": "true", "APP_ENV": "production"}, true},
 		"bad env":            {map[string]string{"APP_ENV": "staging"}, true},
 		"bad timeout":        {map[string]string{"MODERATION_SHUTDOWN_TIMEOUT_SECONDS": "soon"}, true},
+		"no prepare":         {map[string]string{"PREPARE_ON_START": "false"}, false},
+		"bad prepare":        {map[string]string{"PREPARE_ON_START": "later"}, true},
 		"bad threads":        {map[string]string{"MODERATION_TEXT_MODEL_THREADS": "many"}, true},
 		"zero threads":       {map[string]string{"MODERATION_TEXT_MODEL_THREADS": "0"}, true},
 		"no parallel work":   {map[string]string{"MODERATION_TEXT_MODEL_PARALLEL": "-1"}, true},
@@ -38,6 +40,7 @@ func TestLoad(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, key := range []string{
 				"MODERATION_ADDR", "APP_ENV", "MODERATION_SHUTDOWN_TIMEOUT_SECONDS", "MODERATION_SKIP_IMAGES", "S3_BUCKET", "S3_REGION",
+				"PREPARE_ON_START",
 				"MODERATION_TEXT_MODEL", "MODERATION_ONNX_RUNTIME", "MODERATION_TEXT_MODEL_THREADS", "MODERATION_TEXT_MODEL_PARALLEL",
 				"MODERATION_IMAGE_MODEL", "MODERATION_IMAGE_MODEL_THREADS", "MODERATION_IMAGE_MODEL_PARALLEL",
 			} {
@@ -65,6 +68,9 @@ func TestLoad(t *testing.T) {
 			}
 			if err == nil && (cfg.Addr != ":8090" || cfg.Env != "development" || cfg.ShutdownTimeout != 10*time.Second) {
 				t.Errorf("Load() = %+v, want the defaults", cfg)
+			}
+			if err == nil && cfg.PrepareOnStart != (test.env["PREPARE_ON_START"] == "") {
+				t.Errorf("PrepareOnStart = %v", cfg.PrepareOnStart)
 			}
 		})
 	}

@@ -1,0 +1,95 @@
+# The only way in. "Local" keeps the address of the client: otherwise all viewers
+# would come from the address of the node and share one limit of requests.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      nodePort: 30080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 1
+  strategy: # the old copy works until the new one is ready
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      # nginx finishes the open requests, and an upload of a video can take minutes.
+      terminationGracePeriodSeconds: 300
+      containers:
+        - name: web
+          image: ghcr.io/vasyliskg/lumen-stream-frontend
+          ports:
+            - containerPort: 8080
+          env:
+            # nginx asks the DNS server itself and does not add the suffix of the
+            # cluster, so the names are full.
+            - name: API_UPSTREAM
+              value: api.lumen.svc.cluster.local:8080
+            - name: S3_UPSTREAM
+              value: s3.lumen.svc.cluster.local:8333
+          startupProbe: # through nginx to the api: right after the start it knows no addresses
+            httpGet:
+              path: /api/v1/version
+              port: 8080
+            periodSeconds: 1
+            timeoutSeconds: 3
+            failureThreshold: 300
+          readinessProbe:
+            httpGet: &page
+              path: /
+              port: 8080
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: *page
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          lifecycle:
+            preStop: # new requests still come until all nodes learn that the pod stops
+              sleep: { seconds: 5 }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config # the image writes the addresses into the settings at the start
+              mountPath: /etc/nginx/conf.d
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
