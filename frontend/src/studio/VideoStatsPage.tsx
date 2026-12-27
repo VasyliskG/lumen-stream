@@ -29,8 +29,12 @@ export function VideoStatsPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(title)}</title>
-      <VideoHead videoId={videoId} title={data?.title ?? t.common.video} hasStats />
-      {!isEmpty && <PeriodSelect />}
+      <VideoHead
+        videoId={videoId}
+        title={data?.title ?? t.common.video}
+        hasStats
+        actions={!isEmpty && <PeriodSelect />}
+      />
       {isPending && <p role="status">{t.studio.stats.loading}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       {isEmpty && <EmptyState icon="video">{t.studio.stats.empty}</EmptyState>}

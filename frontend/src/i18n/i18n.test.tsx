@@ -126,7 +126,7 @@ describe('the button in the header', () => {
     expect(screen.getByText(/Пароль закороткий/)).toBeVisible();
     expect(document.documentElement.lang).toBe('uk');
 
-    const button = screen.getByRole('button', { name: 'English', hidden: true });
+    const button = screen.getByRole('button', { name: 'EN, English', hidden: true });
     await actions.click(button);
 
     expect(await screen.findByRole('heading', { name: 'New account' })).toBeVisible();
@@ -140,7 +140,7 @@ describe('the button in the header', () => {
     expect(screen.getByRole('main').textContent).not.toMatch(/\p{Script=Cyrillic}/u);
     expect(localStorage.getItem('language')).toBe('en');
 
-    const back = screen.getByRole('button', { name: 'Українська', hidden: true });
+    const back = screen.getByRole('button', { name: 'УК, Українська', hidden: true });
     expect(back).toBe(button); // so it does not lose the focus
     await actions.click(back);
     expect(await screen.findByRole('heading', { name: 'Новий акаунт' })).toBeVisible();
@@ -153,7 +153,7 @@ describe('the button in the header', () => {
       throw new DOMException('denied', 'SecurityError');
     });
     const { actions } = openPage('/login');
-    await actions.click(await screen.findByRole('button', { name: 'English', hidden: true }));
+    await actions.click(await screen.findByRole('button', { name: 'EN, English', hidden: true }));
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 });

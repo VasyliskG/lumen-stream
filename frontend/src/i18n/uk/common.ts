@@ -1,5 +1,4 @@
 import type { Category } from '../../api/client.ts';
-import type { Wrap } from '../messages.ts';
 import { count } from './format.ts';
 
 export const common = {
@@ -34,7 +33,6 @@ export const common = {
   edit: 'Змінити',
   remove: 'Прибрати',
   delete: 'Видалити',
-  keep: 'Залишити',
   showMore: 'Показати ще',
   tryAgain: 'Спробувати ще раз',
   wait: 'Зачекайте…',
@@ -88,7 +86,9 @@ export const common = {
   // Error pages
   notFoundTitle: 'Сторінку не знайдено',
   notFoundHeading: 'Такої сторінки немає',
-  notFoundText: (link: Wrap) => <>Можливо, в адресі помилка. {link('Перейдіть на головну')}.</>,
+  notFoundText: 'Можливо, в адресі помилка або сторінку вже видалили.',
+  goHome: 'На головну',
+  goToCatalog: 'До каталогу',
   errorTitle: 'Помилка',
   errorHeading: 'Сторінка не відкрилася',
   reload: 'Оновити сторінку',

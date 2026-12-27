@@ -1,7 +1,7 @@
 import { admin } from './admin.ts';
 import { auth } from './auth.tsx';
 import { catalog } from './catalog.tsx';
-import { common } from './common.tsx';
+import { common } from './common.ts';
 import { format } from './format.ts';
 import { history } from './history.ts';
 import { moderation } from './moderation.tsx';

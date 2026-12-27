@@ -17,9 +17,11 @@ import { FeedPage } from './feed/FeedPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
 import { NotificationsPage } from './notifications/NotificationsPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
+import { lazyPage } from './pages/lazyPage.ts';
 import { PlaylistPage } from './playlists/PlaylistPage.tsx';
 import { PlaylistsPage } from './playlists/PlaylistsPage.tsx';
 import { SubscriptionsPage } from './social/SubscriptionsPage.tsx';
+import { openDraft } from './studio/openDraft.ts';
 import { Layout } from './ui/Layout.tsx';
 import { WatchPage } from './watch/WatchPage.tsx';
 
@@ -64,94 +66,68 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             {
               path: 'studio',
               loader: requireChannel(queryClient),
-              lazy: { Component: async () => (await import('./studio/StudioPage.tsx')).StudioPage },
+              lazy: lazyPage(() => import('./studio/StudioPage.tsx'), 'StudioPage'),
             },
             {
               path: 'studio/new',
-              loader: requireChannel(queryClient),
-              lazy: {
-                Component: async () => (await import('./studio/NewVideoPage.tsx')).NewVideoPage,
-              },
+              loader: openDraft(queryClient),
+              lazy: lazyPage(() => import('./studio/NewVideoPage.tsx'), 'NewVideoPage'),
             },
             {
               path: 'studio/videos/:videoId',
               loader: requireChannel(queryClient),
-              lazy: {
-                Component: async () => (await import('./studio/EditVideoPage.tsx')).EditVideoPage,
-              },
+              lazy: lazyPage(() => import('./studio/EditVideoPage.tsx'), 'EditVideoPage'),
             },
             {
               path: 'studio/videos/:videoId/stats',
               loader: requireChannel(queryClient),
-              lazy: {
-                Component: async () => (await import('./studio/VideoStatsPage.tsx')).VideoStatsPage,
-              },
+              lazy: lazyPage(() => import('./studio/VideoStatsPage.tsx'), 'VideoStatsPage'),
             },
             {
               path: 'studio/stats',
               loader: requireChannel(queryClient),
-              lazy: { Component: async () => (await import('./studio/StatsPage.tsx')).StatsPage },
+              lazy: lazyPage(() => import('./studio/StatsPage.tsx'), 'StatsPage'),
             },
             {
               path: 'studio/channel',
               loader: requireUser(queryClient),
-              lazy: {
-                Component: async () => (await import('./studio/ChannelPage.tsx')).ChannelPage,
-              },
+              lazy: lazyPage(() => import('./studio/ChannelPage.tsx'), 'ChannelPage'),
             },
             {
               path: 'moderation',
               loader: requireModerator(queryClient),
-              lazy: {
-                Component: async () =>
-                  (await import('./moderation/ModerationPage.tsx')).ModerationPage,
-              },
+              lazy: lazyPage(() => import('./moderation/ModerationPage.tsx'), 'ModerationPage'),
             },
             {
               path: 'moderation/rules',
               loader: requireModerator(queryClient),
-              lazy: {
-                Component: async () => (await import('./moderation/RulesPage.tsx')).RulesPage,
-              },
+              lazy: lazyPage(() => import('./moderation/RulesPage.tsx'), 'RulesPage'),
             },
             {
               path: 'admin',
               loader: requireAdmin(queryClient),
-              lazy: {
-                Component: async () => (await import('./admin/AdminLayout.tsx')).AdminLayout,
-              },
+              lazy: lazyPage(() => import('./admin/AdminLayout.tsx'), 'AdminLayout'),
               children: [
                 { index: true, loader: () => redirect('/admin/users') },
                 {
                   path: 'users',
-                  lazy: {
-                    Component: async () => (await import('./admin/UsersPage.tsx')).UsersPage,
-                  },
+                  lazy: lazyPage(() => import('./admin/UsersPage.tsx'), 'UsersPage'),
                 },
                 {
                   path: 'categories',
-                  lazy: {
-                    Component: async () =>
-                      (await import('./admin/CategoriesPage.tsx')).CategoriesPage,
-                  },
+                  lazy: lazyPage(() => import('./admin/CategoriesPage.tsx'), 'CategoriesPage'),
                 },
                 {
                   path: 'clients',
-                  lazy: {
-                    Component: async () => (await import('./admin/ClientsPage.tsx')).ClientsPage,
-                  },
+                  lazy: lazyPage(() => import('./admin/ClientsPage.tsx'), 'ClientsPage'),
                 },
                 {
                   path: 'clients/:clientId',
-                  lazy: {
-                    Component: async () => (await import('./admin/ClientPage.tsx')).ClientPage,
-                  },
+                  lazy: lazyPage(() => import('./admin/ClientPage.tsx'), 'ClientPage'),
                 },
                 {
                   path: 'audit',
-                  lazy: {
-                    Component: async () => (await import('./admin/AuditPage.tsx')).AuditPage,
-                  },
+                  lazy: lazyPage(() => import('./admin/AuditPage.tsx'), 'AuditPage'),
                 },
               ],
             },

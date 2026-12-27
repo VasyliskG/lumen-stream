@@ -17,6 +17,10 @@
   max-width: 27rem;
 }
 
+.beam-wide {
+  max-width: 44rem;
+}
+
 .beam::before {
   --reach: calc(var(--screen-left) - var(--lamp));
   --drop: calc(var(--screen-top) + var(--header-height) / 2);
@@ -33,6 +37,7 @@
 .sheet {
   position: relative;
   padding: clamp(1.5rem, 5vw, 2.5rem);
+  border-radius: 0 0 var(--radius-s) var(--radius-s);
   background: var(--screen);
 }
 

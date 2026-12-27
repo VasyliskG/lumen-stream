@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { StudioVideo, VideoInput } from '../api/client.ts';
+import type { VideoInput } from '../api/client.ts';
 import { categoriesQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -8,7 +8,8 @@ import type { FieldErrors } from '../ui/Form.tsx';
 
 type VideoFieldsProps = {
   errors: FieldErrors<VideoInput>;
-  video?: StudioVideo;
+  /** What the fields have at first. */
+  video?: Partial<VideoInput>;
 };
 
 /** What the author writes about a video. */
@@ -51,7 +52,7 @@ export function VideoFields({ errors, video }: VideoFieldsProps) {
         label={t.common.tags}
         name="tags"
         hint={t.studio.tagsHint}
-        defaultValue={video?.tags.join(', ')}
+        defaultValue={video?.tags?.join(', ')}
         error={errors.tags}
       />
     </>

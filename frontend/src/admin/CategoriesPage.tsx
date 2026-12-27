@@ -8,9 +8,11 @@ import { DialogButton } from '../ui/DialogButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { characters, onlyErrors } from '../ui/validate.ts';
 import { useAccessErrors } from './access.ts';
+import { AdminTabs } from './AdminTabs.tsx';
 import { LoadError } from './LoadError.tsx';
 
 const maxName = 60;
@@ -27,20 +29,23 @@ export function CategoriesPage() {
   return (
     <>
       <title>{pageTitle(t.admin.categories)}</title>
-      <div className="page-head">
-        <h1>{t.admin.categories}</h1>
-        <DialogButton label={t.admin.addCategory} title={t.admin.newCategory} className="button">
-          {(close) => (
-            <AddCategory
-              onDone={(text) => {
-                setMessage(text);
-                close();
-              }}
-              onCancel={close}
-            />
-          )}
-        </DialogButton>
-      </div>
+      <PageHead
+        title={t.admin.categories}
+        actions={
+          <DialogButton label={t.admin.addCategory} title={t.admin.newCategory} className="button">
+            {(close) => (
+              <AddCategory
+                onDone={(text) => {
+                  setMessage(text);
+                  close();
+                }}
+                onCancel={close}
+              />
+            )}
+          </DialogButton>
+        }
+        tabs={<AdminTabs />}
+      />
       <p className="lead">{t.admin.categoriesLead}</p>
       <p role="status" className="queue-notice">
         {message}

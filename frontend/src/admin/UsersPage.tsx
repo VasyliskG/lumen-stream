@@ -3,7 +3,9 @@ import { useSearchParams } from 'react-router';
 import { adminUsersQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
 import { DataTable } from '../ui/DataTable.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { AdminTabs } from './AdminTabs.tsx';
 import { LoadError } from './LoadError.tsx';
 import { UserRow } from './UserRow.tsx';
 import { maxSearch } from './useUsers.ts';
@@ -19,9 +21,10 @@ export function UsersPage() {
   return (
     <>
       <title>{pageTitle(t.admin.users)}</title>
-      <h1>{t.admin.users}</h1>
+      <PageHead title={t.admin.users} tabs={<AdminTabs />} />
       <form
         role="search"
+        aria-label={t.admin.findUser}
         className="admin-search field"
         action={(data) => {
           const q = String(data.get('q') ?? '').trim();

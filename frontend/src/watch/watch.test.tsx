@@ -155,7 +155,7 @@ it('goes on playing when the language changes', async () => {
   const { actions } = await open();
   const player = FakeHls.last;
   const element = screen.getByLabelText(video.title, { selector: 'video' });
-  await actions.click(screen.getByRole('button', { name: 'English', hidden: true }));
+  await actions.click(screen.getByRole('button', { name: 'EN, English', hidden: true }));
   expect(await screen.findByText('1,234 views')).toBeInTheDocument();
   expect(screen.getByLabelText(video.title, { selector: 'video' })).toBe(element);
   expect(FakeHls.last).toBe(player);

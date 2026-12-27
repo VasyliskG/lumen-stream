@@ -21,14 +21,18 @@ export function titleFrom(file: File): string {
 export class Draft {
   readonly #queryClient: QueryClient;
   readonly #saved: Promise<void>;
+  #isOld: boolean;
   #release = () => {};
   #id: Promise<string | undefined> = Promise.resolve(undefined);
   #file: File | null = null;
   #sending = Promise.resolve();
   #isKept = false;
 
-  constructor(queryClient: QueryClient) {
+  /** `videoId` is a video that is left from another visit and has no file yet. */
+  constructor(queryClient: QueryClient, videoId?: string) {
     this.#queryClient = queryClient;
+    this.#isOld = Boolean(videoId);
+    this.#id = Promise.resolve(videoId);
     this.#saved = new Promise((resolve) => {
       this.#release = resolve;
     });
@@ -71,6 +75,7 @@ export class Draft {
         const id = await this.#id;
         if (id) uploads.cancel(id);
         this.#id = Promise.resolve(undefined);
+        this.#isOld = false;
       }
       throw error;
     }
@@ -82,8 +87,10 @@ export class Draft {
     this.#file = null;
     const id = await this.#id;
     if (!id) return;
-    this.#id = Promise.resolve(undefined);
     uploads.cancel(id);
+    // The author has seen it in the list and can delete it there.
+    if (this.#isOld) return;
+    this.#id = Promise.resolve(undefined);
     try {
       await unwrap(api.DELETE('/studio/videos/{videoId}', { params: { path: { videoId: id } } }));
     } catch {

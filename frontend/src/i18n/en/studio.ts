@@ -11,6 +11,9 @@ export const studio: Messages['studio'] = {
   noneWithStatus: 'There are no videos with this status.',
   empty:
     'Your videos will appear here. Add the first one: MP4, MOV, WebM or MKV up to 500 MB and 15 minutes.',
+  continue: 'Continue',
+  continueDraft: (title) => `Continue “${title}”`,
+  deleteOne: (title) => `Delete “${title}”`,
   created: (date) => `Created ${date}`,
   toList: 'Back to the videos',
 
@@ -32,10 +35,11 @@ export const studio: Messages['studio'] = {
     publication: 'Publication',
   },
   waiting: {
+    draft: 'The previous upload was interrupted. Choose the file again and check the description.',
     file: 'Choose a file: it will be uploaded while you fill in the description.',
     fileAndForm:
       'The file is being uploaded. Fill in the description meanwhile. Do not close this page, or you will have to start again.',
-    form: 'The file is on the server. Fill in the description and press “Upload” to start the processing.',
+    form: 'The file is on the server. Fill in the description and press “Send for processing” to start the processing.',
     processing:
       'The server prepares the video. You can close the tab, the status will change by itself.',
     check:
@@ -51,14 +55,14 @@ export const studio: Messages['studio'] = {
 
   // Upload
   newVideo: 'New video',
-  upload: 'Upload',
+  sendVideo: 'Send for processing',
   file: 'File',
   otherFile: 'Another file',
   uploadFile: 'Upload file',
   fileHint: 'MP4, MOV, WebM or MKV up to 500 MB and 15 minutes',
   fileDropHint: 'MP4, MOV, WebM or MKV up to 500 MB and 15 minutes. You can drop the file here.',
   rights: 'I have the rights to this video, or it has a free licence',
-  rightsRequired: 'Confirm the rights: the video cannot be uploaded without this',
+  rightsRequired: 'Confirm the rights: the video cannot be sent without this',
   fileRequired: 'Choose a video file',
   fileType: 'Only MP4, MOV, WebM and MKV files can be used',
   fileLarge: 'The file is too large: 500 MB at most',

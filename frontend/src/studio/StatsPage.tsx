@@ -4,6 +4,7 @@ import { channelStatsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { DailyChart } from './Charts.tsx';
 import { usePeriod } from './period.ts';
@@ -21,11 +22,11 @@ export function StatsPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(t.studio.stats.title)}</title>
-      <StudioTabs />
-      <div className="page-head">
-        <h1>{t.studio.stats.title}</h1>
-        {!isEmpty && <PeriodSelect />}
-      </div>
+      <PageHead
+        title={t.studio.stats.title}
+        actions={!isEmpty && <PeriodSelect />}
+        tabs={<StudioTabs />}
+      />
       {isPending && <p role="status">{t.studio.stats.loading}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
       {isEmpty && <EmptyState icon="video">{t.studio.stats.empty}</EmptyState>}

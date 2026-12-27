@@ -2,7 +2,10 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { subscriptionsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { Avatar } from '../ui/Avatar.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 
 /** Channels the signed-in user follows. */
@@ -13,19 +16,22 @@ export function SubscriptionsPage() {
   const channels = data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <title>{pageTitle(t.common.subscriptions)}</title>
-      <h1>{t.common.subscriptions}</h1>
+      <PageHead title={t.common.subscriptions} />
       {isPending && <p role="status">{t.social.loadingSubscriptions}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
-      {data && channels.length === 0 && <p className="lead">{t.social.noSubscriptions}</p>}
+      {data && channels.length === 0 && (
+        <EmptyState icon="subscriptions">{t.social.noSubscriptions}</EmptyState>
+      )}
       <ul className="subscriptions">
         {channels.map((channel) => (
           <li key={channel.id} className="subscription">
-            <Link to={`/channels/${channel.id}`} className="subscription-title">
-              {channel.title}
-            </Link>
-            <span className="subscription-handle">@{channel.handle}</span>
+            <Avatar name={channel.title} />
+            <div>
+              <Link to={`/channels/${channel.id}`}>{channel.title}</Link>
+              <p>@{channel.handle}</p>
+            </div>
           </li>
         ))}
       </ul>

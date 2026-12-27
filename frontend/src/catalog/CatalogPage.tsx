@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { catalogQuery, categoriesQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { useCurrentInView } from '../ui/useCurrentInView.ts';
 import { catalogUrl, isSort, readFilter, sorts, type CatalogFilter } from './filter.ts';
@@ -27,10 +28,7 @@ export function CatalogPage() {
   return (
     <main className="page page-catalog">
       <title>{pageTitle(name ?? t.catalog.heading)}</title>
-      <div className="page-head">
-        <h1>{name ?? t.catalog.heading}</h1>
-        <SortSelect filter={filter} />
-      </div>
+      <PageHead title={name ?? t.catalog.heading} actions={<SortSelect filter={filter} />} />
       <nav ref={row} className="categories" aria-label={t.catalog.categories}>
         <CategoryLink filter={filter} id={undefined} name={t.catalog.allCategories} />
         {categories.map((category) => (

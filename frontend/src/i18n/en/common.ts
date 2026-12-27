@@ -34,7 +34,6 @@ export const common: Messages['common'] = {
   edit: 'Edit',
   remove: 'Remove',
   delete: 'Delete',
-  keep: 'Keep',
   showMore: 'Show more',
   tryAgain: 'Try again',
   wait: 'Please wait…',
@@ -94,7 +93,9 @@ export const common: Messages['common'] = {
   // Error pages
   notFoundTitle: 'Page not found',
   notFoundHeading: 'There is no such page',
-  notFoundText: (link) => <>The address may have a mistake. {link('Go to the home page')}.</>,
+  notFoundText: 'The address may have a mistake, or the page has been deleted.',
+  goHome: 'Go to the home page',
+  goToCatalog: 'Open the catalog',
   errorTitle: 'Error',
   errorHeading: 'The page did not open',
   reload: 'Reload the page',

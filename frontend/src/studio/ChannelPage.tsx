@@ -10,6 +10,7 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { NameStatus } from '../ui/NameStatus.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { Preview } from './Preview.tsx';
 import { StudioTabs } from './StudioTabs.tsx';
@@ -27,8 +28,7 @@ export function ChannelPage() {
       <title>{pageTitle(t.studio.channel)}</title>
       {channelId ? (
         <>
-          <StudioTabs />
-          <h1>{t.studio.yourChannel}</h1>
+          <PageHead title={t.studio.yourChannel} tabs={<StudioTabs />} />
           {channel.isPending && <p role="status">{t.studio.loadingChannel}</p>}
           <div role="alert">
             {channel.error && <p className="form-error">{errorMessage(channel.error)(t)}</p>}
@@ -45,7 +45,7 @@ export function ChannelPage() {
         </>
       ) : (
         <>
-          <h1>{t.studio.newChannel}</h1>
+          <PageHead title={t.studio.newChannel} />
           <p className="lead">{t.studio.newChannelLead}</p>
           <ChannelForm />
         </>

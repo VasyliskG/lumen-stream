@@ -7,6 +7,7 @@ import { catalogUrl } from '../catalog/filter.ts';
 import { VideoGrid } from '../catalog/VideoGrid.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { siteName } from '../ui/title.ts';
 
 /** The home page: videos chosen for the user, or the popular ones for a guest. */
@@ -26,7 +27,7 @@ export function FeedPage() {
   return (
     <main className="page page-catalog">
       <title>{siteName}</title>
-      <h1>{t.catalog.feed}</h1>
+      <PageHead title={t.catalog.feed} />
       <VideoGrid
         list={list}
         note={({ id }) => {

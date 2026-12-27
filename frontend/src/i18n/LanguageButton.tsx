@@ -12,7 +12,7 @@ export function LanguageButton() {
       type="button"
       className="language-button"
       lang={other}
-      aria-label={name}
+      aria-label={`${shortName}, ${name}`}
       title={name}
       onClick={() => {
         showToast();

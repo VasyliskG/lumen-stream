@@ -6,6 +6,8 @@ type Props = {
   label: string;
   /** The label with the name of the object, for screen readers. */
   fullLabel?: string;
+  /** The button in the dialog, when the question makes a shorter label clear. */
+  confirmLabel?: string;
   question: string;
   text: string;
   isDanger?: boolean;
@@ -18,7 +20,7 @@ type Props = {
 
 /** A button that asks before it acts. */
 export function ConfirmButton(props: Props) {
-  const { label, fullLabel, question, text, isDanger = false, onConfirm, onDone } = props;
+  const { label, fullLabel, confirmLabel = label, question, text, isDanger, onConfirm } = props;
   const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -35,7 +37,7 @@ export function ConfirmButton(props: Props) {
       return;
     }
     dialog.current?.close();
-    if (problem === undefined) onDone?.();
+    if (problem === undefined) props.onDone?.();
   }
 
   return (
@@ -62,7 +64,7 @@ export function ConfirmButton(props: Props) {
             disabled={isPending}
             onClick={() => void confirm()}
           >
-            {label}
+            {confirmLabel}
           </button>
           <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
             {t.common.cancel}
