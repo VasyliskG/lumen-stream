@@ -4,16 +4,38 @@ The state of the platform before it is opened to the internet, by the [OWASP Top
 
 | Risk | What is done | Where | Checked | What is missing |
 | --- | --- | --- | --- | --- |
-| A01 Broken access control | Every route names who may use it. The owner is a condition of the SQL query, and foreign content looks like missing content: 404. Requests from other sites are refused. No feature opens an address from a user (SSRF) | `internal/httpapi/router.go`, `queries.sql` of the modules | `access_test.go`: the routes come from the code, a route without a row fails; `TestForeignContent`; `TestCrossOriginRequestIsRejected` | Administrators have no second factor |
+| A01 Broken access control | Every route names who may use it. The owner is a condition of the SQL query, and foreign content looks like missing content: 404. Requests from other sites are refused. No feature opens an address from a user (SSRF) | `internal/httpapi/router.go`, `queries.sql` of the modules | `access_test.go`: the routes come from the code, a route without a row fails; `TestForeignContent`; `TestCrossOriginRequestIsRejected`, `TestHeaderDoesNotOpenCrossOrigin` | Administrators have no second factor |
 | A02 Misconfiguration | Production refuses the passwords from the repository. Containers: no root, no capabilities, no new rights; `api` and `moderation` cannot change their files. The web server does not reach the database, and the worker does not reach the internet. The storage opens only S3, its administration servers listen inside the container | `internal/config`, `infra/compose.yaml`, `infra/k8s` | `scripts/check-stack.sh`, `infra/k8s/test/security.sh`, step "Production does not start…" | Without `APP_ENV=production` nothing is refused. Redis has no password, the network protects it. The storage also opens the port 18333 (gRPC of S3) to containers of its networks; by its source code, it obeys only callers inside the container |
 | A03 Software supply chain failures | govulncheck and Trivy on every change and once a week. Actions, tools and the storage image are pinned by hash | `.github/workflows/security.yml`, `infra/compose.yaml` | the workflow itself | Other base images are pinned by tag. Trivy reads the files of the repository, not the built images |
 | A04 Cryptographic failures | Passwords: Argon2id. Session tokens and API keys: 256 random bits, only SHA-256 is stored. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` in production. HSTS behind HTTPS | `internal/identity`, `moderation/internal/client`, `frontend/default.conf.template` | `TestRegisterLoginLogout`, `TestKeys`, step "Security headers" | HTTPS itself comes with the gateway. Files and backups are not encrypted on the disk. PostgreSQL, Redis and the storage talk without TLS inside one computer |
 | A05 Injection | SQL only with parameters (sqlc). React escapes texts, there is no raw HTML. CSP allows scripts only from files of the site. FFmpeg starts without a shell | `queries.sql`, `default.conf.template`, `internal/media` | CodeQL, step "Security headers"; by hand: a comment with `<img onerror>` stays text, an inline script does not run | |
 | A06 Insecure design | Limits for sign-in, sign-up, search, the catalog, likes, comments, reports, new videos. Content is hidden until it is checked. Nobody decides on their own content | `internal/ratelimit`, `internal/moderation` | `TestLoginFailures`, `TestListLimits`, `TestLikeLimit`, `TestModeratorDoesNotDecideOwnContent` | Sign-up tells that an email is taken |
-| A07 Authentication failures | The same answer and time for a wrong password and an unknown email. A block ends all sessions, also open streams. The address for the limits comes from the trusted proxy | `internal/identity`, `internal/httpapi/auth.go` | `TestLoginFailures`, `TestClientIP`, `TestStreamEndsWithSession`, step "A forged address…" | No confirmation of email, no reset of a password, no list of sessions, no check against leaked passwords. A session lives 30 days |
+| A07 Authentication failures | The same answer and time for a wrong password and an unknown email. A block ends all sessions, also open streams. The address for the limits comes from the trusted proxy. Applications get [the key of the session](#sessions-of-applications) | `internal/identity`, `internal/httpapi/auth.go` | `TestLoginFailures`, `TestTokenEnds`, `TestBrowserGetsNoToken`, `TestClientIP`, `TestStreamEndsWithSession`, step "A forged address…" | No confirmation of email, no reset of a password, no list of sessions, no check against leaked passwords. A session lives 30 days |
 | A08 Integrity failures | The lock files of dependencies are required in CI, models and tools are compared with SHA-256. The images are built from `main` only after the tests | `go.sum`, `pnpm-lock.yaml`, `scripts/install-tools.sh` | CI | Images are not signed |
 | A09 Logging and monitoring | Actions of moderators and administrators go to the audit log. Errors go to the log without details for the client | `internal/audit`, `httpapi/json.go` | `TestAuditLog`, `TestModerationSettingsWithoutAuditLog` | Failed sign-ins are only ordinary lines of the request log, without the address. There are no alerts |
 | A10 Mishandling of exceptional conditions | A panic gives a plain 500, an unknown error hides its text. While the moderation service is down, content stays hidden. A stream closes when it cannot prove the access. Without Redis every process counts sign-in and sign-up itself | `httpapi/json.go`, `internal/moderation`, `internal/ratelimit` | `TestRecovererReturns500`, `TestModerationServiceFailure`, `TestStreamEndsWithSession`, `TestSignInIsLimitedWithoutRedis` | Without Redis the other limits let everyone through, so that the site works |
+
+## Sessions of applications
+
+A mobile application keeps the key of its session itself, so `POST /api/v1/auth/token` returns the key in the body, and the application sends it as `Authorization: Bearer`. It is the same row in `sessions` as for a browser, not a JWT: after a sign-out or a block the next request gets 401.
+
+- A browser never gets a key in the body. This route answers 403 to a request with `Origin` or `Sec-Fetch-Site`: browsers add them themselves, and a script cannot remove them. So a foreign script on a page cannot read a key. The check protects browsers only: any other program can leave these headers out, but it needs the password anyway.
+- If a request has `Authorization`, only this header counts, even when it is wrong or has another scheme. The cookie is then neither used nor changed.
+- The check of requests from other sites comes before the session, so the header does not turn it off.
+- Both ways to sign in share the limits.
+- Sign-out ends only the session of the request. The name of the device is kept with the session.
+- Missing: the key lives 30 days and is not replaced earlier. The application must keep it in the secure storage of the phone.
+
+What an application can open:
+
+| Address | Form | Key |
+| --- | --- | --- |
+| `hls/master.m3u8` and the qualities inside it | the qualities are relative to the playlist | needed while the video is not published, for every playlist |
+| Segments, previews | absolute links with a signature | not needed |
+| Event streams | relative to the API | needed; the application needs a client of SSE that can send headers |
+
+- The absolute links start with `PUBLIC_URL`, so the phone must be able to open this address; `localhost` does not work there.
+- Players can send their headers with segments too, so the key also reaches the storage on the same address. SeaweedFS accepts a signed link with such a header (`TestPhonePlaysVideo`). Amazon S3 refuses a request with both, so with another storage the web server has to remove the header.
 
 ## Uploads and FFmpeg
 

@@ -92,6 +92,7 @@ func NewRouter(deps Deps) http.Handler {
 
 	mux.HandleFunc("POST /api/v1/auth/register", s.register)
 	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.HandleFunc("POST /api/v1/auth/token", s.createToken)
 	mux.HandleFunc("POST /api/v1/auth/logout", s.signedIn(s.logout))
 	mux.HandleFunc("GET /api/v1/me", s.signedIn(s.getMe))
 	mux.HandleFunc("PUT /api/v1/me/categories", s.signedIn(s.setMyCategories))

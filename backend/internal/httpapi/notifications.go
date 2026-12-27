@@ -181,11 +181,7 @@ func (s *server) serveStream(w http.ResponseWriter, r *http.Request, stream *not
 func (s *server) mayContinue(r *http.Request, check func(*http.Request) error) bool {
 	ctx, cancel := context.WithTimeout(r.Context(), streamWriteTimeout)
 	defer cancel()
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return false
-	}
-	user, err := s.Identity.Authenticate(ctx, cookie.Value)
+	user, err := s.authenticate(r.WithContext(ctx))
 	if err != nil {
 		return false
 	}

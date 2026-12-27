@@ -34,6 +34,7 @@ tags:
   description: Administration
 security:
 - session: []
+- token: []
 paths:
   /auth/register:
     post:
@@ -90,12 +91,44 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /auth/token:
+    post:
+      operationId: createToken
+      tags:
+      - auth
+      summary: Sign in from an application
+      description: Opens the same session as `login`, but returns its key instead of a cookie. The application keeps the
+        key and sends it as a Bearer key in `Authorization`. The limits are shared with `login`. Requests from browsers get 403,
+        so that no script can read a key.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceCredentials'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /auth/logout:
     post:
       operationId: logout
       tags:
       - auth
       summary: Sign out
+      description: Ends only the session of this request.
       responses:
         '204':
           description: Done
@@ -180,6 +213,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: channelId
         in: path
@@ -242,6 +276,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: channelId
         in: path
@@ -376,6 +411,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: q
         in: query
@@ -426,6 +462,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: videoId
         in: path
@@ -450,10 +487,12 @@ paths:
       summary: HLS playlist with signed segment URLs
       description: The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone;
         the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is
-        requested again.
+        requested again. An application sends its key with every playlist of an unpublished video. Addresses of
+        qualities are relative, links to segments are absolute and need no key.
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: playlist
         in: path
@@ -871,6 +910,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: videoId
         in: path
@@ -1076,6 +1116,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: playlistId
         in: path
@@ -1266,6 +1307,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
@@ -1289,6 +1331,7 @@ paths:
       security:
       - {}
       - session: []
+      - token: []
       parameters:
       - name: videoId
         in: path
@@ -2179,6 +2222,12 @@ components:
       type: apiKey
       in: cookie
       name: session
+      description: Browsers. Set by `login` and `register`.
+    token:
+      type: http
+      scheme: bearer
+      description: Applications. The key comes from `createToken`. A request with an `Authorization` header never uses
+        the cookie, even if the key is wrong.
   parameters:
     StatsDays:
       name: days
@@ -2395,6 +2444,41 @@ components:
       required:
       - email
       - password
+    DeviceCredentials:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Tells the sessions of one user apart
+          example: Pixel 9
+      required:
+      - email
+      - password
+      - deviceName
+    DeviceSession:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Key of the session. It is shown once and must be kept in the secure storage of the device.
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: '#/components/schemas/User'
+      required:
+      - token
+      - expiresAt
+      - user
     ReasonCode:
       type: string
       description: A reason that the platform has chosen itself. The client has its text in every language.

@@ -33,6 +33,7 @@ const (
 	minPasswordLength  = 10
 	maxPasswordLength  = 128
 	maxFavourites      = 10
+	maxDeviceLength    = 100
 	sessionTokenLength = 32
 )
 
@@ -90,7 +91,7 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 		if err := q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, RoleCode: string(RoleViewer)}); err != nil {
 			return fmt.Errorf("add role: %w", err)
 		}
-		if session, err = createSession(ctx, q, id); err != nil {
+		if session, err = createSession(ctx, q, id, nil); err != nil {
 			return err
 		}
 		user, err = getUser(ctx, q, id)
@@ -102,17 +103,34 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 	return user, session, nil
 }
 
+// Credentials are the input of Login.
+type Credentials struct {
+	Email    string
+	Password string
+	// DeviceName is set by applications, a browser has none.
+	DeviceName *string
+}
+
 // Login checks the credentials and opens a session.
-func (s *Service) Login(ctx context.Context, email, password string) (User, Session, error) {
-	cred, err := s.q.GetCredentials(ctx, strings.TrimSpace(email))
+func (s *Service) Login(ctx context.Context, in Credentials) (User, Session, error) {
+	if in.DeviceName != nil {
+		name := strings.TrimSpace(*in.DeviceName)
+		in.DeviceName = &name
+		var check validation.Checker
+		check.Line("deviceName", name, 1, maxDeviceLength)
+		if err := check.Err(); err != nil {
+			return User{}, Session{}, err
+		}
+	}
+	cred, err := s.q.GetCredentials(ctx, strings.TrimSpace(in.Email))
 	if errors.Is(err, pgx.ErrNoRows) {
-		_, _ = verifyPassword(password, s.decoy)
+		_, _ = verifyPassword(in.Password, s.decoy)
 		return User{}, Session{}, ErrInvalidCredentials
 	}
 	if err != nil {
 		return User{}, Session{}, fmt.Errorf("find credentials: %w", err)
 	}
-	ok, err := verifyPassword(password, cred.PasswordHash)
+	ok, err := verifyPassword(in.Password, cred.PasswordHash)
 	if err != nil {
 		return User{}, Session{}, fmt.Errorf("user %s: %w", cred.ID, err)
 	}
@@ -126,7 +144,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (User, Sess
 	if err := s.q.DeleteExpiredSessions(ctx, cred.ID); err != nil {
 		return User{}, Session{}, fmt.Errorf("delete expired sessions: %w", err)
 	}
-	session, err := createSession(ctx, s.q, cred.ID)
+	session, err := createSession(ctx, s.q, cred.ID, in.DeviceName)
 	if err != nil {
 		return User{}, Session{}, err
 	}
@@ -352,7 +370,7 @@ func (s *Service) inTx(ctx context.Context, fn func(*identitydb.Queries) error) 
 	})
 }
 
-func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID) (Session, error) {
+func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID, deviceName *string) (Session, error) {
 	raw := make([]byte, sessionTokenLength)
 	_, _ = rand.Read(raw) // crypto/rand.Read never fails
 	session := Session{
@@ -360,7 +378,7 @@ func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID)
 		ExpiresAt: time.Now().Add(SessionTTL),
 	}
 	err := q.CreateSession(ctx, identitydb.CreateSessionParams{
-		TokenHash: hashToken(session.Token), UserID: userID, ExpiresAt: session.ExpiresAt,
+		TokenHash: hashToken(session.Token), UserID: userID, ExpiresAt: session.ExpiresAt, DeviceName: deviceName,
 	})
 	if err != nil {
 		return Session{}, fmt.Errorf("create session: %w", err)

@@ -66,33 +66,78 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	ip := s.clientIP(r)
-	emailKey := ip + " " + strings.ToLower(strings.TrimSpace(in.Email))
-	if !s.allow(w, r, loginIPLimit, ip) || !s.allow(w, r, loginEmailLimit, emailKey) {
+	user, session, ok := s.signIn(w, r, identity.Credentials{Email: in.Email, Password: in.Password})
+	if !ok {
 		return
-	}
-	user, session, err := s.Identity.Login(r.Context(), in.Email, in.Password)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if err := s.Limiter.Reset(r.Context(), loginEmailLimit, emailKey); err != nil {
-		s.Logger.Warn("rate limiter is unavailable", "error", err)
 	}
 	s.setSessionCookie(w, session)
 	writeJSON(w, http.StatusOK, newUserBody(user))
 }
 
-func (s *server) logout(w http.ResponseWriter, r *http.Request) {
-	cookie, err := r.Cookie(sessionCookie)
-	if err == nil {
-		err = s.Identity.Logout(r.Context(), cookie.Value)
+type tokenBody struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expiresAt"`
+	User      userBody  `json:"user"`
+}
+
+// createToken signs in an application that keeps the key of the session itself.
+func (s *server) createToken(w http.ResponseWriter, r *http.Request) {
+	if fromBrowser(r) {
+		writeError(w, http.StatusForbidden, "browsers sign in with a cookie")
+		return
 	}
+	var in struct {
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		DeviceName string `json:"deviceName"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	user, session, ok := s.signIn(w, r, identity.Credentials{
+		Email: in.Email, Password: in.Password, DeviceName: &in.DeviceName,
+	})
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, tokenBody{Token: session.Token, ExpiresAt: session.ExpiresAt, User: newUserBody(user)})
+}
+
+// fromBrowser reports whether a page has sent the request. A browser adds Origin to
+// every POST, and Sec-Fetch-Site over HTTPS, and no script can remove them. So a
+// script on a page cannot get a key that it would be able to read.
+func fromBrowser(r *http.Request) bool {
+	return r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != ""
+}
+
+// signIn opens a session under the limits that all ways to sign in share. When it
+// returns false, the error response is already written.
+func (s *server) signIn(w http.ResponseWriter, r *http.Request, in identity.Credentials) (identity.User, identity.Session, bool) {
+	ip := s.clientIP(r)
+	emailKey := ip + " " + strings.ToLower(strings.TrimSpace(in.Email))
+	if !s.allow(w, r, loginIPLimit, ip) || !s.allow(w, r, loginEmailLimit, emailKey) {
+		return identity.User{}, identity.Session{}, false
+	}
+	user, session, err := s.Identity.Login(r.Context(), in)
 	if err != nil {
+		s.fail(w, r, err)
+		return identity.User{}, identity.Session{}, false
+	}
+	if err := s.Limiter.Reset(r.Context(), loginEmailLimit, emailKey); err != nil {
+		s.Logger.Warn("rate limiter is unavailable", "error", err)
+	}
+	return user, session, true
+}
+
+func (s *server) logout(w http.ResponseWriter, r *http.Request) {
+	key, inCookie := sessionKey(r)
+	if err := s.Identity.Logout(r.Context(), key); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	http.SetCookie(w, s.cookie("", -1))
+	if inCookie {
+		http.SetCookie(w, s.cookie("", -1))
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -146,17 +191,39 @@ func currentUser(ctx context.Context) identity.User {
 	return user
 }
 
+// sessionKey returns the key of the session, or an empty string. The Authorization
+// header decides even when it is wrong: with a fallback to the cookie, a request
+// could act for another user than its sender expects.
+func sessionKey(r *http.Request) (key string, inCookie bool) {
+	if header := r.Header.Values("Authorization"); len(header) > 0 {
+		scheme, key, _ := strings.Cut(header[0], " ")
+		if !strings.EqualFold(scheme, "Bearer") {
+			return "", false
+		}
+		return key, false
+	}
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return "", false
+	}
+	return cookie.Value, true
+}
+
+// authenticate returns the user of the request, or ErrNoSession.
+func (s *server) authenticate(r *http.Request) (identity.User, error) {
+	key, _ := sessionKey(r)
+	if key == "" {
+		return identity.User{}, identity.ErrNoSession
+	}
+	return s.Identity.Authenticate(r.Context(), key)
+}
+
 // signedIn lets only requests with an active session through.
 func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookie)
+		user, err := s.authenticate(r)
 		if err != nil {
-			s.fail(w, r, identity.ErrNoSession)
-			return
-		}
-		user, err := s.Identity.Authenticate(r.Context(), cookie.Value)
-		if err != nil {
-			if errors.Is(err, identity.ErrNoSession) {
+			if _, inCookie := sessionKey(r); inCookie && errors.Is(err, identity.ErrNoSession) {
 				http.SetCookie(w, s.cookie("", -1))
 			}
 			s.fail(w, r, err)
@@ -169,12 +236,7 @@ func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 // maybeSignedIn adds the user to the request if there is an active session.
 func (s *server) maybeSignedIn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cookie, err := r.Cookie(sessionCookie)
-		if err != nil {
-			next(w, r)
-			return
-		}
-		user, err := s.Identity.Authenticate(r.Context(), cookie.Value)
+		user, err := s.authenticate(r)
 		switch {
 		case errors.Is(err, identity.ErrNoSession):
 			next(w, r)
