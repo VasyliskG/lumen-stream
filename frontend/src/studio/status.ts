@@ -37,3 +37,10 @@ export function canWatch(status: VideoStatus): boolean {
 export function needsFile(status: VideoStatus): boolean {
   return status === 'awaiting_upload' || status === 'failed';
 }
+
+/** What the author waits for. A stopped video has a reason instead. */
+export function waitingHint(t: Messages, status: VideoStatus): string | undefined {
+  if (status === 'uploaded' || status === 'processing') return t.studio.waiting.processing;
+  if (status === 'moderation' || status === 'review') return t.studio.waiting.check;
+  return undefined;
+}

@@ -161,8 +161,8 @@ describe('name of the channel', () => {
 });
 
 describe('new video', () => {
-  async function fill(actions: ReturnType<typeof openPage>['actions']) {
-    await actions.upload(await screen.findByLabelText('Файл'), file());
+  async function fill(actions: ReturnType<typeof openPage>['actions'], withFile = true) {
+    if (withFile) await actions.upload(await screen.findByLabelText('Файл'), file());
     await screen.findByRole('option', { name: 'Подорожі' });
     await actions.selectOptions(screen.getByLabelText('Категорія'), 'Подорожі');
     await actions.type(screen.getByLabelText('Теги'), 'Гори, гори, Карпати,');
@@ -170,34 +170,30 @@ describe('new video', () => {
     await actions.click(screen.getByRole('button', { name: 'Завантажити' }));
   }
 
-  it('is sent to the storage and queued for processing', async () => {
+  const draft = {
+    ...me,
+    'GET /categories': { status: 200, body: categories },
+    'POST /studio/videos': { status: 201, body: video },
+    [`POST /studio/videos/${videoId}/upload`]: {
+      status: 200,
+      body: { url: 'http://site/media/signed', expiresAt: '2026-12-24T10:00:00Z' },
+    },
+  };
+  const complete = `POST /studio/videos/${videoId}/upload/complete`;
+
+  it('is sent while the author writes and processed after the form', async () => {
     let status: StudioVideo['status'] = 'awaiting_upload';
     const calls = mockServer({
-      ...me,
-      'GET /categories': { status: 200, body: categories },
-      'POST /studio/videos': { status: 201, body: video },
+      ...draft,
       'GET /studio/videos': () => list({ ...video, status }),
-      [`POST /studio/videos/${videoId}/upload`]: {
-        status: 200,
-        body: { url: 'http://site/media/signed', expiresAt: '2026-12-24T10:00:00Z' },
-      },
-      [`POST /studio/videos/${videoId}/upload/complete`]: () => {
+      [`PUT /studio/videos/${videoId}`]: { status: 200, body: video },
+      [complete]: () => {
         status = 'uploaded';
         return { status: 202, body: { ...video, status } };
       },
     });
     const { actions, location } = openPage('/studio/new');
-    await fill(actions);
-
-    await waitFor(() => expect(location()).toBe('/studio'));
-    expect(calls).toContainEqual({
-      key: 'POST /studio/videos',
-      body: { title: 'goverla 2026', description: '', categoryId: 7, tags: ['гори', 'карпати'] },
-    });
-    expect(calls).toContainEqual({
-      key: `POST /studio/videos/${videoId}/upload`,
-      body: { contentType: 'video/mp4', sizeBytes: 2 << 20 },
-    });
+    await actions.upload(await screen.findByLabelText('Файл'), file());
 
     const progress = await screen.findByRole('progressbar');
     await waitFor(() => expect(FakeRequest.last?.url).toBe('http://site/media/signed'));
@@ -205,11 +201,59 @@ describe('new video', () => {
     FakeRequest.last.upload.onprogress?.({ loaded: 1 << 20 });
     await waitFor(() => expect(progress).toHaveValue(0.5));
     expect(screen.getByText('1 МБ із 2 МБ')).toBeInTheDocument();
-
     FakeRequest.last.finish(200);
-    const videos = within(screen.getByRole('list'));
+    expect(await screen.findByText('Файл завантажено')).toBeInTheDocument();
+    // Without the words of the author the video must not get to the site.
+    expect(calls.some((call) => call.key === complete)).toBe(false);
+
+    await fill(actions, false);
+    await waitFor(() => expect(location()).toBe('/studio'));
+    expect(calls).toContainEqual({
+      key: `PUT /studio/videos/${videoId}`,
+      body: { title: 'goverla 2026', description: '', categoryId: 7, tags: ['гори', 'карпати'] },
+    });
+    const videos = within(await screen.findByRole('list'));
     expect(await videos.findByText('У черзі на обробку')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(calls.filter((call) => call.key === 'POST /studio/videos')).toHaveLength(1);
+    expect(calls.some((call) => call.key.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('is deleted when the author leaves the form', async () => {
+    const calls = mockServer({
+      ...draft,
+      'GET /studio/videos': list(),
+      [`DELETE /studio/videos/${videoId}`]: { status: 204 },
+    });
+    const { actions } = openPage('/studio/new');
+    await actions.upload(await screen.findByLabelText('Файл'), file());
+    await screen.findByRole('progressbar');
+    await actions.click(screen.getByRole('link', { name: 'Скасувати' }));
+    await waitFor(() =>
+      expect(calls.map((call) => call.key)).toContain(`DELETE /studio/videos/${videoId}`),
+    );
+    expect(uploads.get(videoId)).toBeUndefined();
+  });
+
+  it('is created with the form when it could not be created earlier', async () => {
+    let attempts = 0;
+    const calls = mockServer({
+      ...draft,
+      'GET /studio/videos': list(video),
+      'POST /studio/videos': () =>
+        ++attempts === 1
+          ? { status: 500, body: { error: 'internal error' } }
+          : { status: 201, body: video },
+      [complete]: { status: 202, body: video },
+    });
+    const { actions, location } = openPage('/studio/new');
+    await fill(actions);
+    await waitFor(() => expect(location()).toBe('/studio'));
+    expect(calls).toContainEqual({
+      key: 'POST /studio/videos',
+      body: { title: 'goverla 2026', description: '', categoryId: 7, tags: ['гори', 'карпати'] },
+    });
+    await waitFor(() => expect(uploads.get(videoId)).toBeDefined());
   });
 
   it('is not created without a file, a category and the rights', async () => {
@@ -308,6 +352,9 @@ describe('own video', () => {
 
     expect(await screen.findByText('Збережено')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Говерла взимку' })).toBeInTheDocument();
+    const preview = within(screen.getByRole('complementary', { name: 'Як це побачать інші' }));
+    expect(preview.getByText('Говерла взимку')).toBeInTheDocument();
+    expect(preview.getByText('#гори')).toBeInTheDocument();
     expect(screen.getByText('На перевірці')).toBeInTheDocument();
     expect(calls).toContainEqual({
       key: `PUT ${path}`,
@@ -355,6 +402,22 @@ it('filters the list by status', async () => {
   const { actions, location } = openPage('/studio');
   await actions.selectOptions(await screen.findByLabelText('Стан'), 'Опубліковано');
   expect(location()).toBe('/studio?status=published');
+});
+
+it('offers an appeal beside the reason in the list', async () => {
+  mockServer({
+    ...me,
+    'GET /studio/videos': list({ ...video, status: 'rejected', reason: 'Реклама казино' }),
+    [`GET /rejections/video/${videoId}`]: {
+      status: 200,
+      body: { reason: 'Реклама казино', appeal: null },
+    },
+  });
+  openPage('/studio');
+  const row = within(await screen.findByRole('listitem'));
+  expect(row.getByText('Відхилено')).toBeVisible();
+  expect(row.getByText('Реклама казино')).toBeVisible();
+  expect(await row.findByRole('button', { name: 'Оскаржити рішення' })).toBeVisible();
 });
 
 it('formats and parses', () => {

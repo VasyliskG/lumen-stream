@@ -31,16 +31,14 @@ type Total = {
 export function Totals({ items }: { items: Total[] }) {
   const t = useMessages();
 
-  function comparison({ now, before, isShare }: Total): string {
-    if (now === null) return t.studio.stats.fewViewers;
-    if (before === null) return '';
-    if (isShare) return t.studio.stats.before(t.format.percent(before));
-    if (before === 0) return t.studio.stats.before(t.format.number(before));
-    const change = (now - before) / before;
-    return t.studio.stats.beforeWithChange(
-      t.format.number(before),
-      (change > 0 ? '+' : '') + t.format.percent(change),
-    );
+  const show = (value: number, isShare?: boolean) =>
+    isShare ? t.format.percent(value) : t.format.number(value);
+
+  function change({ now, before, isShare }: Total): string | undefined {
+    // A share of a share would confuse, and nothing can be compared with zero.
+    if (isShare || now === null || !before) return undefined;
+    const part = (now - before) / before;
+    return (part > 0 ? '+' : '') + t.format.percent(part);
   }
 
   return (
@@ -49,13 +47,14 @@ export function Totals({ items }: { items: Total[] }) {
         <div key={item.name}>
           <dt>{item.name}</dt>
           <dd className="total-value">
-            {item.now === null
-              ? '—'
-              : item.isShare
-                ? t.format.percent(item.now)
-                : t.format.number(item.now)}
+            {item.now === null ? '—' : show(item.now, item.isShare)}{' '}
+            {change(item) && <span className="total-change">{change(item)}</span>}
           </dd>
-          <dd className="total-before">{comparison(item)}</dd>
+          <dd className="total-before">
+            {item.now === null
+              ? t.studio.stats.fewViewers
+              : item.before !== null && t.studio.stats.before(show(item.before, item.isShare))}
+          </dd>
         </div>
       ))}
     </dl>
@@ -66,8 +65,8 @@ export function Totals({ items }: { items: Total[] }) {
 export function HowCounted({ allTime, children }: { allTime: string; children?: ReactNode }) {
   const t = useMessages();
   return (
-    <section className="stats-section">
-      <h2>{t.studio.stats.howCounted}</h2>
+    <details className="stats">
+      <summary>{t.studio.stats.howCounted}</summary>
       <ul className="stats-rules">
         <li>{allTime}</li>
         <li>{t.studio.stats.signedInOnly}</li>
@@ -77,6 +76,6 @@ export function HowCounted({ allTime, children }: { allTime: string; children?: 
         {children}
         <li>{t.studio.stats.privacyRule}</li>
       </ul>
-    </section>
+    </details>
   );
 }

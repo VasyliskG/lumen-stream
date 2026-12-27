@@ -1,15 +1,18 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useState, type ChangeEvent } from 'react';
+import { useNavigate } from 'react-router';
 import { api, ApiError, unwrap, type Channel, type ChannelInput } from '../api/client.ts';
 import { channelQuery, meQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { AppealBox } from '../social/AppealBox.tsx';
+import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, TextAreaField } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
 import { NameStatus } from '../ui/NameStatus.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { Preview } from './Preview.tsx';
+import { StudioTabs } from './StudioTabs.tsx';
 import { validateChannel } from './validation.ts';
 
 /** Creates the channel of a new author or changes the existing one. */
@@ -20,13 +23,11 @@ export function ChannelPage() {
   const channel = useQuery({ ...channelQuery(channelId ?? ''), enabled: Boolean(channelId) });
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <title>{pageTitle(t.studio.channel)}</title>
       {channelId ? (
         <>
-          <p>
-            <Link to="/studio">{t.studio.toList}</Link>
-          </p>
+          <StudioTabs />
           <h1>{t.studio.yourChannel}</h1>
           {channel.isPending && <p role="status">{t.studio.loadingChannel}</p>}
           <div role="alert">
@@ -38,7 +39,7 @@ export function ChannelPage() {
               {channel.data.check?.status === 'rejected' && (
                 <AppealBox contentType="channel" contentId={channel.data.id} />
               )}
-              <ChannelForm channel={channel.data} />
+              <ChannelEditor channel={channel.data} />
             </>
           )}
         </>
@@ -51,6 +52,45 @@ export function ChannelPage() {
       )}
     </main>
   );
+}
+
+function ChannelEditor({ channel }: { channel: Channel }) {
+  const t = useMessages();
+  const [typed, setTyped] = useState<ChannelInput>(channel);
+
+  function read({ target }: ChangeEvent<HTMLElement>) {
+    const form = target.closest('form');
+    if (form) setTyped(readChannel(new FormData(form)));
+  }
+
+  return (
+    <div className="beside">
+      <div onChange={read}>
+        <ChannelForm channel={channel} />
+      </div>
+      <Preview>
+        <div className="channel-head">
+          <Avatar name={typed.title} isLarge />
+          <div className="channel-name">
+            <p className="preview-name">{typed.title || t.studio.noTitle}</p>
+            <p className="channel-facts">
+              <span>@{typed.handle}</span>
+              <span>{t.catalog.subscribers(channel.subscriberCount)}</span>
+            </p>
+          </div>
+        </div>
+        {typed.description && <p className="preview-text">{typed.description}</p>}
+      </Preview>
+    </div>
+  );
+}
+
+function readChannel(data: FormData): ChannelInput {
+  return {
+    title: String(data.get('title')).trim(),
+    handle: String(data.get('handle')).trim().toLowerCase(),
+    description: String(data.get('description')).trim(),
+  };
 }
 
 function ChannelForm({ channel }: { channel?: Channel }) {
@@ -83,11 +123,7 @@ function ChannelForm({ channel }: { channel?: Channel }) {
   return (
     <Form<ChannelInput>
       submitLabel={channel ? t.common.saveChanges : t.studio.createChannel}
-      read={(data) => ({
-        title: String(data.get('title')).trim(),
-        handle: String(data.get('handle')).trim().toLowerCase(),
-        description: String(data.get('description')).trim(),
-      })}
+      read={readChannel}
       validate={validateChannel}
       onSubmit={save}
       actions={<span role="status">{saved && t.common.saved}</span>}

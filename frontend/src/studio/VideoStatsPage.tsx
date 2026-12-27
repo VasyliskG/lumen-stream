@@ -1,14 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { ApiError } from '../api/client.ts';
-import { videoStatsQuery } from '../api/queries.ts';
+import { studioVideoQuery, videoStatsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { DailyChart, RetentionChart } from './Charts.tsx';
 import { usePeriod } from './period.ts';
 import { HowCounted, PeriodSelect, Totals } from './StatsParts.tsx';
+import { VideoHead } from './VideoHead.tsx';
 
 /** How one video is watched and where viewers leave it. */
 export function VideoStatsPage() {
@@ -16,6 +19,8 @@ export function VideoStatsPage() {
   const { videoId = '' } = useParams();
   const [days] = usePeriod();
   const { data, error, isPending } = useQuery(videoStatsQuery(videoId, days));
+  // Only for the picture beside the curve, so the page does not wait for it.
+  const { data: video } = useQuery(studioVideoQuery(videoId));
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   const title = data ? t.studio.stats.ofVideo(data.title) : t.studio.stats.title;
@@ -24,15 +29,11 @@ export function VideoStatsPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(title)}</title>
-      <p className="page-actions">
-        <Link to={`/studio/videos/${videoId}`}>{t.studio.stats.toVideo}</Link>
-        <Link to={`/studio/stats?days=${days}`}>{t.studio.stats.ofChannel}</Link>
-      </p>
-      <h1 className="stats-title">{title}</h1>
+      <VideoHead videoId={videoId} title={data?.title ?? t.common.video} hasStats />
       {!isEmpty && <PeriodSelect />}
       {isPending && <p role="status">{t.studio.stats.loading}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
-      {isEmpty && <p className="lead">{t.studio.stats.empty}</p>}
+      {isEmpty && <EmptyState icon="video">{t.studio.stats.empty}</EmptyState>}
       {data && !isEmpty && (
         <>
           <Totals
@@ -62,24 +63,25 @@ export function VideoStatsPage() {
               },
             ]}
           />
+          <DailyChart days={data.daily} />
           <section className="stats-section">
             <h2>{t.studio.stats.retention}</h2>
             {data.retention ? (
               <>
                 <p>{t.studio.stats.retentionLead}</p>
-                <RetentionChart points={data.retention} />
-                <ul className="stats-rules">
-                  {t.studio.stats.retentionRules.map((rule) => (
-                    <li key={rule}>{rule}</li>
-                  ))}
-                </ul>
+                <div className="retention">
+                  {video && <Thumbnail video={video} />}
+                  <RetentionChart points={data.retention} />
+                </div>
               </>
             ) : (
               <p>{t.studio.stats.retentionFew}</p>
             )}
           </section>
-          <DailyChart days={data.daily} />
-          <HowCounted allTime={t.studio.stats.allTimeVideo(t.common.views(data.viewCount))} />
+          <HowCounted allTime={t.studio.stats.allTimeVideo(t.common.views(data.viewCount))}>
+            {data.retention &&
+              t.studio.stats.retentionRules.map((rule) => <li key={rule}>{rule}</li>)}
+          </HowCounted>
         </>
       )}
     </main>

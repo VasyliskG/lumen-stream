@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, ApiError, unwrap, type StudioVideo, type VideoInput } from '../api/client.ts';
 import { studioKey, studioVideoQuery } from '../api/queries.ts';
@@ -11,13 +11,15 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import { pageTitle } from '../ui/title.ts';
-import { canWatch, needsFile } from './status.ts';
-import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { canWatch, needsFile, waitingHint } from './status.ts';
 import { UploadProgress } from './UploadProgress.tsx';
 import { acceptedFiles, checkFile, uploads, useUpload } from './uploads.ts';
 import { validateVideo } from './validation.ts';
 import { VideoFields } from './VideoFields.tsx';
+import { VideoHead } from './VideoHead.tsx';
 import { readVideo, videoFailure } from './videoInput.ts';
+import { VideoPath } from './VideoPath.tsx';
+import { VideoPreview } from './VideoPreview.tsx';
 import { VideoStatus } from './VideoStatus.tsx';
 
 export function EditVideoPage() {
@@ -35,11 +37,13 @@ export function EditVideoPage() {
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
-    <main className="page">
+    <main className="page page-wide">
       <title>{pageTitle(video?.title ?? t.common.video)}</title>
-      <p>
-        <Link to="/studio">{t.studio.toList}</Link>
-      </p>
+      {!video && (
+        <p>
+          <Link to="/studio">{t.studio.toList}</Link>
+        </p>
+      )}
       {isPending && <p role="status">{t.common.loadingVideo}</p>}
       <div role="alert">
         {error && !video && <p className="form-error">{errorMessage(error)(t)}</p>}
@@ -53,6 +57,8 @@ function Editor({ video }: { video: StudioVideo }) {
   const t = useMessages();
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState(false);
+  const [typed, setTyped] = useState<VideoInput>(video);
+  const upload = useUpload(video.id);
 
   async function save(body: VideoInput): Promise<FormFailure<VideoInput> | undefined> {
     setSaved(false);
@@ -71,46 +77,47 @@ function Editor({ video }: { video: StudioVideo }) {
 
   return (
     <>
-      <h1>{video.title}</h1>
-      <div className="video video-single">
-        <Thumbnail video={video} />
-        <div className="video-text">
-          <div role="status">
-            <VideoStatus video={video} />
-          </div>
-          {video.status === 'rejected' && <AppealBox contentType="video" contentId={video.id} />}
-          <UploadProgress videoId={video.id} />
-          {canWatch(video.status) && (
-            <p>
-              <Link to={`/videos/${video.id}`}>{t.studio.watch}</Link>
-            </p>
-          )}
-          {canWatch(video.status) && (
-            <p>
-              <Link to={`/studio/videos/${video.id}/stats`}>{t.studio.stats.title}</Link>
-            </p>
-          )}
+      <VideoHead videoId={video.id} title={video.title} hasStats={canWatch(video.status)} />
+      <div className="studio-state">
+        <div role="status">
+          <VideoStatus video={video} />
         </div>
+        {video.status === 'rejected' && <AppealBox contentType="video" contentId={video.id} />}
+        <UploadProgress videoId={video.id} />
+        {canWatch(video.status) && <Link to={`/videos/${video.id}`}>{t.studio.watch}</Link>}
       </div>
+      {video.status !== 'published' && (
+        <VideoPath status={video.status} hint={upload ? undefined : waitingHint(t, video.status)} />
+      )}
       <NewFile video={video} />
 
-      <Form<VideoInput>
-        submitLabel={t.common.saveChanges}
-        read={readVideo}
-        validate={validateVideo}
-        onSubmit={save}
-        actions={<span role="status">{saved && t.common.saved}</span>}
-      >
-        {(errors) => (
-          <>
-            <VideoFields errors={errors} video={video} />
-            {canWatch(video.status) && <p className="field-hint">{t.studio.checkedAgain}</p>}
-          </>
-        )}
-      </Form>
+      <div className="beside">
+        <div onChange={(event) => setTyped(readForm(event) ?? typed)}>
+          <Form<VideoInput>
+            submitLabel={t.common.saveChanges}
+            read={readVideo}
+            validate={validateVideo}
+            onSubmit={save}
+            actions={<span role="status">{saved && t.common.saved}</span>}
+          >
+            {(errors) => (
+              <>
+                <VideoFields errors={errors} video={video} />
+                {canWatch(video.status) && <p className="field-hint">{t.studio.checkedAgain}</p>}
+              </>
+            )}
+          </Form>
+        </div>
+        <VideoPreview video={video} input={typed} />
+      </div>
       <DeleteVideo video={video} />
     </>
   );
+}
+
+function readForm({ target }: ChangeEvent<HTMLElement>): VideoInput | undefined {
+  const form = target.closest('form');
+  return form ? readVideo(new FormData(form)) : undefined;
 }
 
 /** Sends the first file or a replacement after a failure. */

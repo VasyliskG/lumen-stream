@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DayViews } from '../api/client.ts';
 import { timezone } from '../api/queries.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
+import { axisMarks, everyNth } from './axis.ts';
 
 const author = {
   ...user,
@@ -62,14 +63,17 @@ describe('statistics of the channel', () => {
     const { actions, location } = openPage('/studio/stats?days=7');
 
     await screen.findByRole('heading', { name: 'Перегляди за днями' });
-    expect(total('Перегляди')).toEqual(['12', 'раніше 8 (+50%)']);
-    expect(total('Хвилини перегляду')).toEqual(['34', '']);
-    expect(total('Нові підписники')).toEqual(['2', 'раніше 0']);
+    expect(total('Перегляди')).toEqual(['12 +50%', 'раніше 8']);
+    expect(total('Хвилини перегляду')).toEqual(['34 ', '']);
+    expect(total('Нові підписники')).toEqual(['2 ', 'раніше 0']);
     expect(screen.getByRole('img', { name: /Усього 12, найбільше за день — 7/ })).toBeVisible();
     const table = screen.getByRole('table', { name: 'Перегляди за днями', hidden: true });
     expect(rows(table)).toHaveLength(7);
     expect(rows(table)[0]).toBe('19 груд. 2026 р.0');
-    expect(screen.getByText(/лише глядачі, які ввійшли/)).toBeVisible();
+    const rule = screen.getByText(/лише глядачі, які ввійшли/);
+    expect(rule).not.toBeVisible();
+    await actions.click(screen.getByText('Як це пораховано'));
+    expect(rule).toBeVisible();
     expect(screen.getByRole('link', { name: 'Похід на Говерлу' })).toHaveAttribute(
       'href',
       `/studio/videos/${videoId}/stats?days=7`,
@@ -103,13 +107,15 @@ describe('statistics of the channel', () => {
 
 describe('statistics of a video', () => {
   const key = `GET /studio/videos/${videoId}/stats`;
+  // The picture beside the curve is optional.
+  const ownVideo = { [`GET /studio/videos/${videoId}`]: { status: 404, body: { error: '' } } };
 
   it('shows how far the views have reached', async () => {
-    mockServer({ ...me, [key]: { status: 200, body: videoStats } });
+    mockServer({ ...me, ...ownVideo, [key]: { status: 200, body: videoStats } });
     openPage(`/studio/videos/${videoId}/stats`, 'en');
 
-    await screen.findByRole('heading', { name: 'Statistics: Похід на Говерлу' });
-    expect(total('Watched on average')).toEqual(['36%', '']);
+    await screen.findByRole('heading', { name: 'Похід на Говерлу' });
+    expect(total('Watched on average')).toEqual(['36% ', '']);
     expect(screen.getByRole('img', { name: /25% of views reached the end/ })).toBeVisible();
     const table = screen.getByRole('table', { name: 'Audience retention', hidden: true });
     expect(rows(table)).toEqual(['0:00100%', '0:1050%', '0:1425%']);
@@ -119,18 +125,31 @@ describe('statistics of a video', () => {
     const current = { ...videoStats.current, viewers: 2, watchedMinutes: null, averageShare: null };
     mockServer({
       ...me,
+      ...ownVideo,
       [key]: { status: 200, body: { ...videoStats, current, retention: null } },
     });
     openPage(`/studio/videos/${videoId}/stats`);
 
     await screen.findByText(/Крива з’явиться/);
-    expect(total('Хвилини перегляду')).toEqual(['—', 'Видно від 5 глядачів']);
+    expect(total('Хвилини перегляду')).toEqual(['— ', 'Видно від 5 глядачів']);
     expect(screen.queryByRole('img', { name: /Лінія утримання/ })).not.toBeInTheDocument();
   });
 
   it('does not exist for others', async () => {
-    mockServer({ ...me, [key]: { status: 404, body: { error: 'statistics not found' } } });
+    mockServer({
+      ...me,
+      ...ownVideo,
+      [key]: { status: 404, body: { error: 'statistics not found' } },
+    });
     openPage(`/studio/videos/${videoId}/stats`);
     await screen.findByRole('heading', { name: 'Такої сторінки немає' });
   });
+});
+
+it('puts round marks on the axes', () => {
+  expect(axisMarks(1)).toEqual([0, 1]);
+  expect(axisMarks(7)).toEqual([0, 2, 4, 6, 8]);
+  expect(axisMarks(1240)).toEqual([0, 500, 1000, 1500]);
+  expect(everyNth(7)).toEqual([0, 2, 4, 6]);
+  expect(everyNth(90)).toEqual([20, 43, 66, 89]);
 });
