@@ -209,6 +209,7 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | --- | --- | --- |
 | `MODERATION_ADDR` | `:8090` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
+| `PREPARE_ON_START` | `true` | `false` leaves the database, the migrations and the bucket to the command `moderation prepare`, which runs once before several copies start |
 | `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
 | `REDIS_URL` | required | Redis connection string |
