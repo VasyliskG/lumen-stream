@@ -1,4 +1,5 @@
 // Command receval measures a recommendation method on a MovieLens archive.
+// "receval texts" and "receval cold" are about films without likes.
 // The protocol is described in experiments/recommendations/README.md.
 package main
 
@@ -65,6 +66,14 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "texts":
+			return runTexts(args[1:], stderr)
+		case "cold":
+			return runCold(args[1:], stdout, stderr)
+		}
+	}
 	names := strings.Join(slices.Sorted(maps.Keys(methods)), ", ")
 	flags := flag.NewFlagSet("receval", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -198,7 +207,7 @@ func load(name string, validation, byDate bool) (dataset, [][]int32, *split, err
 		return dataset{}, nil, nil, err
 	}
 	defer func() { _ = files.Close() }()
-	catalog, err := files.readCatalog()
+	catalog, _, err := files.readFilms()
 	if err != nil {
 		return dataset{}, nil, nil, err
 	}
@@ -220,7 +229,7 @@ func load(name string, validation, byDate bool) (dataset, [][]int32, *split, err
 	return dataset{File: filepath.Base(name), SHA256: sum, Items: len(catalog)}, genres, parts, nil
 }
 
-func writeJSON(name string, result report) error {
+func writeJSON(name string, result any) error {
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return err

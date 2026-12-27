@@ -1,0 +1,200 @@
+question	method	model	neighbours	share	weight	ndcg
+order	random		0	0	0	0.00067
+order	genres-topics		0	0	0	0.00506
+order	tags-topics		0	0	0	0.07803
+order	genres		1	0	0	0.00897
+order	genres		3	0	0	0.01675
+order	genres		5	0	0	0.01481
+order	genres		10	0	0	0.01324
+order	genres		30	0	0	0.01085
+order	genres		100	0	0	0.01127
+order	genres		300	0	0	0.00966
+order	genres		1000	0	0	0.00811
+order	genres+words		1	0	0	0.02808
+order	genres+words		3	0	0	0.03021
+order	genres+words		5	0	0	0.02682
+order	genres+words		10	0	0	0.02280
+order	genres+words		30	0	0	0.01876
+order	genres+words		100	0	0	0.01435
+order	genres+words		300	0	0	0.01146
+order	genres+words		1000	0	0	0.00875
+order	tags		1	0	0	0.07731
+order	tags		3	0	0	0.07741
+order	tags		5	0	0	0.07675
+order	tags		10	0	0	0.07227
+order	tags		30	0	0	0.06426
+order	tags		100	0	0	0.05077
+order	tags		300	0	0	0.03423
+order	tags		1000	0	0	0.04184
+order	embeddings	intfloat/multilingual-e5-small float32	1	0	0	0.04527
+order	embeddings	intfloat/multilingual-e5-small float32	3	0	0	0.04969
+order	embeddings	intfloat/multilingual-e5-small float32	5	0	0	0.04621
+order	embeddings	intfloat/multilingual-e5-small float32	10	0	0	0.04082
+order	embeddings	intfloat/multilingual-e5-small float32	30	0	0	0.03377
+order	embeddings	intfloat/multilingual-e5-small float32	100	0	0	0.02970
+order	embeddings	intfloat/multilingual-e5-small float32	300	0	0	0.02439
+order	embeddings	intfloat/multilingual-e5-small float32	1000	0	0	0.02356
+order	embeddings	intfloat/multilingual-e5-small int8	1	0	0	0.04478
+order	embeddings	intfloat/multilingual-e5-small int8	3	0	0	0.04404
+order	embeddings	intfloat/multilingual-e5-small int8	5	0	0	0.04364
+order	embeddings	intfloat/multilingual-e5-small int8	10	0	0	0.03701
+order	embeddings	intfloat/multilingual-e5-small int8	30	0	0	0.02883
+order	embeddings	intfloat/multilingual-e5-small int8	100	0	0	0.02552
+order	embeddings	intfloat/multilingual-e5-small int8	300	0	0	0.02015
+order	embeddings	intfloat/multilingual-e5-small int8	1000	0	0	0.02023
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	1	0	0	0.03097
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	3	0	0	0.02850
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	5	0	0	0.02967
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	10	0	0	0.03084
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	30	0	0	0.02397
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	100	0	0	0.02265
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	300	0	0	0.02198
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 float32	1000	0	0	0.02217
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	1	0	0	0.03100
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	3	0	0	0.02999
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	5	0	0	0.03219
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	10	0	0	0.03131
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	30	0	0	0.02405
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	100	0	0	0.02333
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	300	0	0	0.02397
+order	embeddings	sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 int8	1000	0	0	0.02263
+order	embeddings-title	intfloat/multilingual-e5-small float32	1	0	0	0.02691
+order	embeddings-title	intfloat/multilingual-e5-small float32	3	0	0	0.03433
+order	embeddings-title	intfloat/multilingual-e5-small float32	5	0	0	0.03037
+order	embeddings-title	intfloat/multilingual-e5-small float32	10	0	0	0.02534
+order	embeddings-title	intfloat/multilingual-e5-small float32	30	0	0	0.02296
+order	embeddings-title	intfloat/multilingual-e5-small float32	100	0	0	0.02192
+order	embeddings-title	intfloat/multilingual-e5-small float32	300	0	0	0.02059
+order	embeddings-title	intfloat/multilingual-e5-small float32	1000	0	0	0.02109
+order	embeddings-year	intfloat/multilingual-e5-small float32	1	0	0	0.05106
+order	embeddings-year	intfloat/multilingual-e5-small float32	3	0	0	0.05146
+order	embeddings-year	intfloat/multilingual-e5-small float32	5	0	0	0.05112
+order	embeddings-year	intfloat/multilingual-e5-small float32	10	0	0	0.04913
+order	embeddings-year	intfloat/multilingual-e5-small float32	30	0	0	0.04389
+order	embeddings-year	intfloat/multilingual-e5-small float32	100	0	0	0.03623
+order	embeddings-year	intfloat/multilingual-e5-small float32	300	0	0	0.03447
+order	embeddings-year	intfloat/multilingual-e5-small float32	1000	0	0	0.03244
+order	embeddings-tags	intfloat/multilingual-e5-small float32	1	0	0	0.06641
+order	embeddings-tags	intfloat/multilingual-e5-small float32	3	0	0	0.07024
+order	embeddings-tags	intfloat/multilingual-e5-small float32	5	0	0	0.06595
+order	embeddings-tags	intfloat/multilingual-e5-small float32	10	0	0	0.06335
+order	embeddings-tags	intfloat/multilingual-e5-small float32	30	0	0	0.06052
+order	embeddings-tags	intfloat/multilingual-e5-small float32	100	0	0	0.05712
+order	embeddings-tags	intfloat/multilingual-e5-small float32	300	0	0	0.05454
+order	embeddings-tags	intfloat/multilingual-e5-small float32	1000	0	0	0.05606
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1	0.1	0	0.03306
+order	genres+embeddings	intfloat/multilingual-e5-small float32	3	0.1	0	0.02897
+order	genres+embeddings	intfloat/multilingual-e5-small float32	5	0.1	0	0.02625
+order	genres+embeddings	intfloat/multilingual-e5-small float32	10	0.1	0	0.01886
+order	genres+embeddings	intfloat/multilingual-e5-small float32	30	0.1	0	0.01487
+order	genres+embeddings	intfloat/multilingual-e5-small float32	100	0.1	0	0.01395
+order	genres+embeddings	intfloat/multilingual-e5-small float32	300	0.1	0	0.01225
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1000	0.1	0	0.00984
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1	0.3	0	0.03356
+order	genres+embeddings	intfloat/multilingual-e5-small float32	3	0.3	0	0.03019
+order	genres+embeddings	intfloat/multilingual-e5-small float32	5	0.3	0	0.02713
+order	genres+embeddings	intfloat/multilingual-e5-small float32	10	0.3	0	0.02079
+order	genres+embeddings	intfloat/multilingual-e5-small float32	30	0.3	0	0.01651
+order	genres+embeddings	intfloat/multilingual-e5-small float32	100	0.3	0	0.01780
+order	genres+embeddings	intfloat/multilingual-e5-small float32	300	0.3	0	0.01475
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1000	0.3	0	0.01253
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1	0.5	0	0.03572
+order	genres+embeddings	intfloat/multilingual-e5-small float32	3	0.5	0	0.03339
+order	genres+embeddings	intfloat/multilingual-e5-small float32	5	0.5	0	0.03066
+order	genres+embeddings	intfloat/multilingual-e5-small float32	10	0.5	0	0.02548
+order	genres+embeddings	intfloat/multilingual-e5-small float32	30	0.5	0	0.02262
+order	genres+embeddings	intfloat/multilingual-e5-small float32	100	0.5	0	0.02142
+order	genres+embeddings	intfloat/multilingual-e5-small float32	300	0.5	0	0.01737
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1000	0.5	0	0.01474
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1	0.7	0	0.04138
+order	genres+embeddings	intfloat/multilingual-e5-small float32	3	0.7	0	0.03943
+order	genres+embeddings	intfloat/multilingual-e5-small float32	5	0.7	0	0.03787
+order	genres+embeddings	intfloat/multilingual-e5-small float32	10	0.7	0	0.03328
+order	genres+embeddings	intfloat/multilingual-e5-small float32	30	0.7	0	0.02725
+order	genres+embeddings	intfloat/multilingual-e5-small float32	100	0.7	0	0.02295
+order	genres+embeddings	intfloat/multilingual-e5-small float32	300	0.7	0	0.02112
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1000	0.7	0	0.01864
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1	0.9	0	0.04392
+order	genres+embeddings	intfloat/multilingual-e5-small float32	3	0.9	0	0.04859
+order	genres+embeddings	intfloat/multilingual-e5-small float32	5	0.9	0	0.04310
+order	genres+embeddings	intfloat/multilingual-e5-small float32	10	0.9	0	0.03957
+order	genres+embeddings	intfloat/multilingual-e5-small float32	30	0.9	0	0.03232
+order	genres+embeddings	intfloat/multilingual-e5-small float32	100	0.9	0	0.02741
+order	genres+embeddings	intfloat/multilingual-e5-small float32	300	0.9	0	0.02336
+order	genres+embeddings	intfloat/multilingual-e5-small float32	1000	0.9	0	0.02209
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1	0.1	0	0.07581
+order	tags+embeddings	intfloat/multilingual-e5-small float32	3	0.1	0	0.07235
+order	tags+embeddings	intfloat/multilingual-e5-small float32	5	0.1	0	0.07214
+order	tags+embeddings	intfloat/multilingual-e5-small float32	10	0.1	0	0.06732
+order	tags+embeddings	intfloat/multilingual-e5-small float32	30	0.1	0	0.05667
+order	tags+embeddings	intfloat/multilingual-e5-small float32	100	0.1	0	0.04434
+order	tags+embeddings	intfloat/multilingual-e5-small float32	300	0.1	0	0.03209
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1000	0.1	0	0.03283
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1	0.3	0	0.06688
+order	tags+embeddings	intfloat/multilingual-e5-small float32	3	0.3	0	0.06537
+order	tags+embeddings	intfloat/multilingual-e5-small float32	5	0.3	0	0.06445
+order	tags+embeddings	intfloat/multilingual-e5-small float32	10	0.3	0	0.05730
+order	tags+embeddings	intfloat/multilingual-e5-small float32	30	0.3	0	0.04788
+order	tags+embeddings	intfloat/multilingual-e5-small float32	100	0.3	0	0.03821
+order	tags+embeddings	intfloat/multilingual-e5-small float32	300	0.3	0	0.03176
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1000	0.3	0	0.02985
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1	0.5	0	0.05893
+order	tags+embeddings	intfloat/multilingual-e5-small float32	3	0.5	0	0.05944
+order	tags+embeddings	intfloat/multilingual-e5-small float32	5	0.5	0	0.05609
+order	tags+embeddings	intfloat/multilingual-e5-small float32	10	0.5	0	0.05228
+order	tags+embeddings	intfloat/multilingual-e5-small float32	30	0.5	0	0.04326
+order	tags+embeddings	intfloat/multilingual-e5-small float32	100	0.5	0	0.03573
+order	tags+embeddings	intfloat/multilingual-e5-small float32	300	0.5	0	0.03096
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1000	0.5	0	0.02906
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1	0.7	0	0.05309
+order	tags+embeddings	intfloat/multilingual-e5-small float32	3	0.7	0	0.05855
+order	tags+embeddings	intfloat/multilingual-e5-small float32	5	0.7	0	0.05244
+order	tags+embeddings	intfloat/multilingual-e5-small float32	10	0.7	0	0.04664
+order	tags+embeddings	intfloat/multilingual-e5-small float32	30	0.7	0	0.03944
+order	tags+embeddings	intfloat/multilingual-e5-small float32	100	0.7	0	0.03235
+order	tags+embeddings	intfloat/multilingual-e5-small float32	300	0.7	0	0.02815
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1000	0.7	0	0.02722
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1	0.9	0	0.04795
+order	tags+embeddings	intfloat/multilingual-e5-small float32	3	0.9	0	0.05301
+order	tags+embeddings	intfloat/multilingual-e5-small float32	5	0.9	0	0.04841
+order	tags+embeddings	intfloat/multilingual-e5-small float32	10	0.9	0	0.04252
+order	tags+embeddings	intfloat/multilingual-e5-small float32	30	0.9	0	0.03488
+order	tags+embeddings	intfloat/multilingual-e5-small float32	100	0.9	0	0.03061
+order	tags+embeddings	intfloat/multilingual-e5-small float32	300	0.9	0	0.02574
+order	tags+embeddings	intfloat/multilingual-e5-small float32	1000	0.9	0	0.02476
+catalog	genres		0	0	0.02	0.12468
+catalog	genres		0	0	0.05	0.12574
+catalog	genres		0	0	0.1	0.12495
+catalog	genres		0	0	0.2	0.11719
+catalog	genres		0	0	0.4	0.09120
+catalog	genres		0	0	0.6	0.06083
+catalog	genres+words		0	0	0.02	0.12392
+catalog	genres+words		0	0	0.05	0.12472
+catalog	genres+words		0	0	0.1	0.12551
+catalog	genres+words		0	0	0.2	0.12443
+catalog	genres+words		0	0	0.4	0.11099
+catalog	genres+words		0	0	0.6	0.08280
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.02	0.12411
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.05	0.12518
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.1	0.12622
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.2	0.12615
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.4	0.11296
+catalog	embeddings	intfloat/multilingual-e5-small float32	0	0	0.6	0.07874
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.02	0.12418
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.05	0.12529
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.1	0.12645
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.2	0.12614
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.4	0.11247
+catalog	genres+embeddings	intfloat/multilingual-e5-small float32	0	0.9	0.6	0.07737
+catalog	tags		0	0	0.02	0.12376
+catalog	tags		0	0	0.05	0.12447
+catalog	tags		0	0	0.1	0.12549
+catalog	tags		0	0	0.2	0.12740
+catalog	tags		0	0	0.4	0.12915
+catalog	tags		0	0	0.6	0.12345
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.02	0.12382
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.05	0.12455
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.1	0.12565
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.2	0.12761
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.4	0.12917
+catalog	tags+embeddings	intfloat/multilingual-e5-small float32	0	0.1	0.6	0.12201
