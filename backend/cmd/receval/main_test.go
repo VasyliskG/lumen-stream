@@ -22,6 +22,10 @@ const (
 )
 
 func writeArchive(t *testing.T, movies, ratings string) string {
+	return writeFiles(t, map[string]string{"ml-test/movies.csv": movies, "ml-test/ratings.csv": ratings})
+}
+
+func writeFiles(t *testing.T, files map[string]string) string {
 	t.Helper()
 	name := filepath.Join(t.TempDir(), "ml-test.zip")
 	file, err := os.Create(name)
@@ -29,7 +33,7 @@ func writeArchive(t *testing.T, movies, ratings string) string {
 		t.Fatal(err)
 	}
 	archive := zip.NewWriter(file)
-	for entry, text := range map[string]string{"ml-test/movies.csv": movies, "ml-test/ratings.csv": ratings} {
+	for entry, text := range files {
 		w, err := archive.Create(entry)
 		if err != nil {
 			t.Fatal(err)

@@ -80,7 +80,7 @@ The whole run on an Intel Core Ultra 7 255H (virtual machine, 8 virtual cores):
 
 ALS is better in this experiment, and the difference is clear on both splits. The platform still uses `item-based-content`, for reasons that these metrics do not show:
 
-- A young site has few likes, and most videos have none. ALS knows nothing about a video without likes, while tags and the category work from the first hour. The experiment does not measure this: MovieLens has many ratings.
+- A young site has few likes, and most videos have none. ALS knows nothing about a video without likes, while tags and the category work from the first hour. The table above does not show this, because MovieLens has many ratings; [films without likes](#films-without-likes) are measured separately.
 - The same table of neighbours gives both the feed and the block "similar videos", and every recommendation has a reason that can be shown and checked.
 - The similarities are counted every hour in one thread next to the conversion of videos. The training of ALS with the chosen parameters takes 140 times longer.
 
@@ -198,6 +198,100 @@ First regularization and weight were chosen together with 64 factors and 10 step
 
 The platform uses other values, 30 neighbours, shrinkage 20 and weight 0.3, see `backend/internal/recommendation/updater.go`. They are **not** measured by this experiment: a young site has a few viewers per video, so common viewers are mostly chance, and tags tell more than twenty genres. They were chosen by looking at the lists of the demo videos and should be measured again when there are real views.
 
+## Films without likes
+
+A new video has no likes, so only its description can help. Are vectors of a language model better for this than genres and tags? The vectors come from [`experiments/embeddings`](../embeddings/README.md), the evaluation is `receval cold`.
+
+**Yes against genres, no against tags. The platform does not need the model now**: it has tags, and the vectors add nothing to them. The costs and the conclusion are [there](../embeddings/README.md).
+
+The data and the boundaries of the users are the same as above. One film of ten, 8724 of 87,585, is **new**: it was chosen by a fixed hash, and all its 1,505,436 positives were taken out of the training, so no method knows them, also not popularity and ALS. A new film that the user rated before the boundary is still not recommended.
+
+### In which order to show new films
+
+Only new films are candidates, and only new films of the test count as hits. 123,134 users have such a film; the other 75,845 are left out.
+
+| Method | Precision@10 | Recall@10 | NDCG@10 |
+| --- | --- | --- | --- |
+| `random` | 0.0003 | 0.0011 | 0.0006 (0.0006-0.0007) |
+| `genres-topics` | 0.0013 | 0.0056 | 0.0029 (0.0028-0.0031) |
+| `genres` | 0.0033 | 0.0111 | 0.0075 (0.0072-0.0077) |
+| `genres+words` | 0.0078 | 0.0343 | 0.0220 (0.0215-0.0226) |
+| `embeddings` | **0.0141** | **0.0597** | **0.0405** (0.0397-0.0412) |
+| `genres+embeddings` | 0.0137 | 0.0586 | 0.0394 (0.0387-0.0401) |
+
+With the tags of MovieLens, which have **a hint from the future**: viewers write them after they have seen the film, often years later, and popular films have more of them.
+
+| Method | Precision@10 | Recall@10 | NDCG@10 |
+| --- | --- | --- | --- |
+| `tags-topics` | 0.0284 | 0.1325 | 0.0904 (0.0892-0.0915) |
+| `tags` | 0.0315 | **0.1378** | **0.0966** (0.0954-0.0977) |
+| `tags+embeddings` | 0.0309 | 0.1305 | 0.0934 (0.0923-0.0945) |
+| `embeddings-tags` | **0.0324** | 0.1299 | 0.0920 (0.0909-0.0931) |
+
+| Difference of NDCG@10 on the same users | |
+| --- | --- |
+| `embeddings` - `genres` | +0.0330 (0.0323 to 0.0337) |
+| `embeddings` - `genres+words` | +0.0185 (0.0178 to 0.0191) |
+| `genres+embeddings` - `embeddings` | -0.0011 (-0.0014 to -0.0007) |
+| `tags` - `genres` | +0.0891 (0.0879 to 0.0902) |
+| `tags+embeddings` - `tags` | -0.0032 (-0.0039 to -0.0024) |
+| `embeddings-tags` - `tags` | -0.0045 (-0.0055 to -0.0035) |
+
+- The vectors are five times better than the genres. A part of this, 44 %, comes also from equal words in the titles, without any model. The best number of neighbours is only 3, so what helps is mostly one very close film, for example another part of a series.
+- Without the genres in the text the vectors have 0.0237. With the year they have 0.0465, but videos of the platform have no year of release in the title.
+- The formula that orders new videos on the platform, `genres-topics`, is the weakest one after chance when it has only genres. With tags it is close to the best.
+
+### Do new films get into the common list
+
+The whole catalog is the list of candidates, for all 198,979 users. The content is blended with common viewers.
+
+| Method | NDCG@10 | Difference from `item-based-content` | New films in 10,000 lists |
+| --- | --- | --- | --- |
+| `popular-recent` | 0.0910 | | 0 |
+| `item-based-content` | 0.1242 | | 0 |
+| the same with the parameters of the platform | 0.1031 | -0.0211 (-0.0217 to -0.0205) | 0.8 |
+| with `genres` | 0.1242 | +0.0000 (-0.0001 to 0.0001) | 0 |
+| with `genres+words` | 0.1243 | +0.0001 (-0.0000 to 0.0003) | 0 |
+| with `embeddings` | 0.1242 | +0.0000 (-0.0002 to 0.0002) | 0.1 |
+| with `genres+embeddings` | 0.1246 | +0.0005 (0.0003 to 0.0007) | 0.1 |
+| with `tags` (hint) | 0.1280 | +0.0038 (0.0035 to 0.0041) | 1.9 |
+| with `tags+embeddings` (hint) | 0.1280 | +0.0039 (0.0036 to 0.0042) | 4.4 |
+| `als` | **0.1484** | +0.0242 (0.0237 to 0.0248) | 0 |
+
+- **No method brings new films into the ten.** Films with many common viewers always have a higher sum. So a new video needs an own place in the feed, which the platform has, and better content alone does not replace it.
+- ALS never recommends a new film, as expected: the film has no vector. It is still the best for all the others.
+- `item-based-content` and `genres` are the same method, once from the code of the platform and once from this experiment. The difference comes only from the order of equal films.
+
+### Methods
+
+- `genres-topics`, `tags-topics`: how the feed orders new videos. Every genre weighs as much as the number of liked films that have it, and a film gets the sum.
+- `genres`, `genres+words`, `tags`: the Jaccard index between a liked and a new film. Every liked film adds its similarity to its nearest new films. Words are those of the title; tags are the 15 most frequent ones of the film, the limit of one video on the platform, together with the genres.
+- `embeddings`: the same sum with the cosine of two vectors. The text is "title. genres"; the title has no year, because MovieLens adds it and authors of videos do not. The mean of all vectors is subtracted first, and a negative cosine counts as 0.
+- `genres+embeddings`, `tags+embeddings`: `(1 - share) * Jaccard + share * cosine`.
+- `embeddings-tags`: vectors of a text that also has the tags.
+- In the whole catalog the content takes the place of the genres in the [formula of similarity](#similarity).
+- Equal films are ordered by chance, for every user and every film in another way. The numbers of MovieLens grow with time, so an order by number would be a hint.
+
+### Choice of parameters for new films
+
+All choices were made on the validation part with **other** new films, those of the next value of the hash. [`results/tuning-cold.tsv`](results/tuning-cold.tsv) has every try. The test was run once, after the choice; the result is [`results/cold.json`](results/cold.json).
+
+| Parameter | Tried | Chosen |
+| --- | --- | --- |
+| Model | e5 and MiniLM, float32 and int8 | e5 float32 |
+| Neighbours | 1, 3, 5, 10, 30, 100, 300, 1000 | 3, for `tags+embeddings` 1 |
+| Share of the vectors | 0.1, 0.3, 0.5, 0.7, 0.9 | with genres 0.9, with tags 0.1 |
+| Weight next to common viewers | 0.02, 0.05, 0.1, 0.2, 0.4, 0.6 | genres 0.05; words and vectors 0.1; tags 0.4 |
+
+Both shares are at the edge of the grid, so a blend tries to become its better part alone. After the first run of the grid three things were changed, still on the validation part: fewer than 10 neighbours were added, `genres+words` was added, and equal neighbours got an own order for every film, which made `genres` better.
+
+### Limits of this comparison
+
+- **Tags are too good here.** Authors of videos write tags before anyone has seen the video, and some write none. How much of the advantage is left on the platform is not known.
+- MovieLens has titles of films, mostly English and often known to the model from its training. Titles of videos in Ukrainian are longer and less famous, and descriptions are not in this data at all. The [demo videos](../embeddings/README.md#demo-videos-by-eye) are only a look by eye.
+- The new films are a random part of the catalog, not the newest ones. So a "new" film can be old and famous.
+- The interval shows the chance in the choice of users, not of the new films. There is one set of them: on the validation part, with other films, `genres` has 0.0168 and `embeddings` 0.0497.
+
 ## How to repeat
 
 Linux with Go, 250 MB of disk and 4 GB of free memory. From the root of the repository:
@@ -208,6 +302,10 @@ experiments/recommendations/scripts/test.sh       # all methods, both splits: ab
 git diff --exit-code experiments/recommendations/results       # nothing changed
 experiments/recommendations/scripts/tune.sh       # the choice of parameters, about 7 minutes and 5 GB of memory
 experiments/recommendations/scripts/tune-als.sh   # the same for ALS, about 2 hours and 4 GB of memory
+
+experiments/embeddings/scripts/vectors.sh         # films without likes: the vectors, about 20 minutes, needs Docker
+experiments/recommendations/scripts/cold.sh tune  # the choice of parameters, 23 minutes
+experiments/recommendations/scripts/cold.sh test  # the test, 40 minutes (most of it is ALS) and 5 GB of memory
 ```
 
 `test.sh popular item-based` measures only the named methods. For one run:

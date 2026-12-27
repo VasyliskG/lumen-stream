@@ -26,6 +26,9 @@ type split struct {
 	// date is a common boundary for all users in Unix seconds. Without it every
 	// user has an own one.
 	date int64
+	// newFilms marks the films whose positives the methods must not know, by
+	// item. Without it there are none.
+	newFilms []bool
 
 	train []recommendation.Event
 	cases []testCase
@@ -48,6 +51,8 @@ type splitStats struct {
 	DroppedUsers  int `json:"droppedUsers"`
 	TrainPositive int `json:"trainPositives"`
 	TestPositive  int `json:"testPositives"`
+	// NewPositive are the positives of new films that the training part lost.
+	NewPositive int `json:"-"`
 	// TiedUsers have the last item before the boundary and the first one after
 	// it at the same second, so the order of these two is not known.
 	TiedUsers int `json:"usersWithTieAtBoundary"`
@@ -66,7 +71,11 @@ func (s *split) add(user int64, ratings []rating) {
 	before, after := ratings[:boundary], ratings[boundary:]
 
 	for _, r := range before {
-		if r.positive {
+		switch {
+		case !r.positive:
+		case s.isNew(r.item):
+			s.stats.NewPositive++
+		default:
 			s.train = append(s.train, recommendation.Event{User: number, Item: r.item, Time: r.time})
 			s.stats.TrainPositive++
 		}
@@ -91,8 +100,9 @@ func (s *split) add(user int64, ratings []rating) {
 		Seen: make([]int32, 0, len(before)),
 	}}
 	for _, r := range before {
+		// A new film that the user has already rated is still not recommended.
 		test.query.Seen = append(test.query.Seen, r.item)
-		if r.positive {
+		if r.positive && !s.isNew(r.item) {
 			test.query.Liked = append(test.query.Liked, r.item)
 		}
 	}
@@ -106,6 +116,10 @@ func (s *split) add(user int64, ratings []rating) {
 	slices.Sort(test.query.Liked)
 	slices.Sort(test.relevant)
 	s.cases = append(s.cases, test)
+}
+
+func (s *split) isNew(item int32) bool {
+	return s.newFilms != nil && s.newFilms[item]
 }
 
 // boundary returns the index of the first rating of the test and whether the

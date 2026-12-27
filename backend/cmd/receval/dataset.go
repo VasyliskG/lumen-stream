@@ -32,6 +32,7 @@ type rating struct {
 // film is one line of movies.csv. The genres are numbers in no special order.
 type film struct {
 	id     int64
+	title  string
 	genres []int32
 }
 
@@ -55,14 +56,15 @@ func (a archive) open(name string) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("the archive has no %s", name)
 }
 
-// readCatalog returns the films in the order of their identifiers.
-func (a archive) readCatalog() ([]film, error) {
+// readFilms returns the films in the order of their identifiers and the names of
+// the genres by number.
+func (a archive) readFilms() ([]film, []string, error) {
 	file, err := a.open("movies.csv")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer func() { _ = file.Close() }()
-	return readCatalog(file)
+	return readFilms(file)
 }
 
 // readRatings calls handle for every user, see the function with this name.
@@ -75,16 +77,20 @@ func (a archive) readRatings(catalog []film, handle func(user int64, ratings []r
 	return readRatings(file, catalog, handle)
 }
 
-func readCatalog(r io.Reader) ([]film, error) {
-	var catalog []film
+func readFilms(r io.Reader) ([]film, []string, error) {
+	var (
+		catalog []film
+		names   []string
+	)
 	numbers := map[string]int32{}
 	err := readCSV(r, []string{"movieId", "title", "genres"}, func(record []string) error {
 		id, err := strconv.ParseInt(record[0], 10, 64)
-		f := film{id: id}
+		f := film{id: id, title: strings.Clone(record[1])}
 		if record[2] != noGenres {
 			for name := range strings.SplitSeq(record[2], "|") {
 				if _, known := numbers[name]; !known {
-					numbers[strings.Clone(name)] = int32(len(numbers)) //nolint:gosec // there are about twenty genres
+					names = append(names, strings.Clone(name))
+					numbers[names[len(names)-1]] = int32(len(numbers)) //nolint:gosec // there are about twenty genres
 				}
 				f.genres = append(f.genres, numbers[name])
 			}
@@ -93,15 +99,15 @@ func readCatalog(r io.Reader) ([]film, error) {
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("movies.csv: %w", err)
+		return nil, nil, fmt.Errorf("movies.csv: %w", err)
 	}
 	slices.SortFunc(catalog, func(a, b film) int { return cmp.Compare(a.id, b.id) })
 	for i := 1; i < len(catalog); i++ {
 		if catalog[i-1].id == catalog[i].id {
-			return nil, errors.New("movies.csv: a movie is listed twice")
+			return nil, nil, errors.New("movies.csv: a movie is listed twice")
 		}
 	}
-	return catalog, nil
+	return catalog, names, nil
 }
 
 // readRatings calls handle once for every user. The slice is valid only during
