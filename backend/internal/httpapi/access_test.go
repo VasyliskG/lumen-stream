@@ -79,6 +79,7 @@ var access = map[string][]string{
 	"GET /api/v1/version":        everyone,
 	"POST /api/v1/auth/register": everyone,
 	"POST /api/v1/auth/login":    everyone,
+	"POST /api/v1/auth/token":    everyone,
 	"POST /api/v1/auth/logout":   users,
 	"GET /api/v1/me":             users,
 	"PUT /api/v1/me/categories":  users,
@@ -184,37 +185,46 @@ func TestAccessOfEveryRoute(t *testing.T) {
 	clients["author"], _ = app.author(t)
 	clients["moderator"], _ = app.moderator(t)
 	clients["admin"], _ = app.admin(t)
-	// The browser of a blocked user still has the cookie.
+	// The browser and the application of a blocked user still have their keys.
 	blocked := clients["blocked"].register(newEmail())
+	phones := map[string]*client{"guest": app.client(t)}
+	for _, who := range everyone[1:] {
+		phones[who] = app.phone(t, clients[who])
+	}
 	clients["admin"].want(http.StatusOK, "PATCH", "/admin/users/"+blocked.ID.String(), object{"isBlocked": true}, nil)
 
 	values := map[string]string{"contentType": "video", "playlist": "master.m3u8", "categoryId": "30000"}
-	for _, route := range routes {
-		for _, who := range everyone {
-			c := *clients[who]
-			method, path := fill(route, values)
-			if route == "GET /healthz" {
-				c.url = app.url
-			}
-			if route == "POST /api/v1/auth/logout" && slices.Contains(users, who) {
-				c = *app.viewer(t) // the others still need their sessions
-			}
-			// An empty body stops the allowed requests that would change something.
-			var answer errorBody
-			resp := c.do(method, path, nil, nil)
-			if resp.StatusCode == http.StatusForbidden {
-				c.do(method, path, nil, &answer)
-			}
-			noSession := resp.StatusCode == http.StatusUnauthorized
-			noRole := answer.Error == "not enough permissions"
+	for way, clients := range map[string]map[string]*client{"cookie": clients, "key": phones} {
+		for _, route := range routes {
+			for _, who := range everyone {
+				c := *clients[who]
+				method, path := fill(route, values)
+				if route == "GET /healthz" {
+					c.url = app.url
+				}
+				if route == "POST /api/v1/auth/logout" && slices.Contains(users, who) {
+					c = *app.viewer(t) // the others still need their sessions
+					if way == "key" {
+						c = *app.phone(t, &c)
+					}
+				}
+				// An empty body stops the allowed requests that would change something.
+				var answer errorBody
+				resp := c.do(method, path, nil, nil)
+				if resp.StatusCode == http.StatusForbidden {
+					c.do(method, path, nil, &answer)
+				}
+				noSession := resp.StatusCode == http.StatusUnauthorized
+				noRole := answer.Error == "not enough permissions"
 
-			switch isAllowed := slices.Contains(access[route], who); {
-			case isAllowed && (noSession || noRole):
-				t.Errorf("%s: %s is refused with %d, want access", route, who, resp.StatusCode)
-			case !isAllowed && slices.Contains(users, who) && !noRole:
-				t.Errorf("%s: %s gets %d, want 403", route, who, resp.StatusCode)
-			case !isAllowed && !slices.Contains(users, who) && !noSession:
-				t.Errorf("%s: %s gets %d, want 401", route, who, resp.StatusCode)
+				switch isAllowed := slices.Contains(access[route], who); {
+				case isAllowed && (noSession || noRole):
+					t.Errorf("%s: %s with a %s is refused with %d, want access", route, who, way, resp.StatusCode)
+				case !isAllowed && slices.Contains(users, who) && !noRole:
+					t.Errorf("%s: %s with a %s gets %d, want 403", route, who, way, resp.StatusCode)
+				case !isAllowed && !slices.Contains(users, who) && !noSession:
+					t.Errorf("%s: %s with a %s gets %d, want 401", route, who, way, resp.StatusCode)
+				}
 			}
 		}
 	}

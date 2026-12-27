@@ -41,6 +41,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/token': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign in from an application
+     * @description Opens the same session as `login`, but returns its key instead of a cookie. The application keeps the key and sends it as a Bearer key in `Authorization`. The limits are shared with `login`. Requests from browsers get 403, so that no script can read a key.
+     */
+    post: operations['createToken'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/logout': {
     parameters: {
       query?: never;
@@ -50,7 +70,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Sign out */
+    /**
+     * Sign out
+     * @description Ends only the session of this request.
+     */
     post: operations['logout'];
     delete?: never;
     options?: never;
@@ -268,7 +291,7 @@ export interface paths {
     };
     /**
      * HLS playlist with signed segment URLs
-     * @description The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone; the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is requested again.
+     * @description The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone; the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is requested again. An application sends its key with every playlist of an unpublished video. Addresses of qualities are relative, links to segments are absolute and need no key.
      */
     get: operations['getHlsPlaylist'];
     put?: never;
@@ -1191,6 +1214,23 @@ export interface components {
       email: string;
       password: string;
     };
+    DeviceCredentials: {
+      /** Format: email */
+      email: string;
+      password: string;
+      /**
+       * @description Tells the sessions of one user apart
+       * @example Pixel 9
+       */
+      deviceName: string;
+    };
+    DeviceSession: {
+      /** @description Key of the session. It is shown once and must be kept in the secure storage of the device. */
+      token: string;
+      /** Format: date-time */
+      expiresAt: string;
+      user: components['schemas']['User'];
+    };
     /**
      * @description A reason that the platform has chosen itself. The client has its text in every language.
      * @enum {string}
@@ -1880,6 +1920,34 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['User'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  createToken: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['DeviceCredentials'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DeviceSession'];
         };
       };
       400: components['responses']['BadRequest'];

@@ -142,7 +142,7 @@ make grant-role EMAIL=me@example.com ROLE=admin                                 
 docker compose -f infra/compose.yaml exec api /api grant-role me@example.com admin   # Docker stack
 ```
 
-Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` cookie, and the database keeps only their hashes. Cross-origin requests that change data are rejected, and sign-in attempts are limited per address.
+Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` cookie, and the database keeps only their hashes. Applications without cookies get the token from `POST /api/v1/auth/token` and send it as `Authorization: Bearer`; browsers cannot use this route, see [`docs/security.md`](docs/security.md#sessions-of-applications). Cross-origin requests that change data are rejected, and sign-in attempts are limited per address.
 
 ### Administration
 

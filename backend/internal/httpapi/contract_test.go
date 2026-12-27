@@ -210,6 +210,43 @@ func TestContractHasEveryRoute(t *testing.T) {
 	}
 }
 
+// The contract must say who may call a route without a session, and that every
+// session works both with a cookie and with a key.
+func TestContractSecurity(t *testing.T) {
+	c, err := loadContract()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range routesFromCode(t) {
+		path, method, ok := operation(pattern)
+		if !ok {
+			continue
+		}
+		found, _ := c.at("paths", path, method)
+		ways, own := found["security"].([]any)
+		if !own {
+			ways, _ = c.doc["security"].([]any)
+		}
+		names := []string{}
+		for _, way := range ways {
+			way, _ := way.(map[string]any)
+			if len(way) == 0 {
+				names = append(names, "guest")
+			}
+			for name := range way {
+				names = append(names, name)
+			}
+		}
+		if slices.Contains(names, "session") != slices.Contains(names, "token") {
+			t.Errorf("%s: the ways to sign in are %v, want both session and token", pattern, names)
+		}
+		forGuests := len(names) == 0 || slices.Contains(names, "guest")
+		if forGuests != slices.Contains(access[pattern], "guest") {
+			t.Errorf("%s: the contract and the table of access disagree about guests", pattern)
+		}
+	}
+}
+
 // The check itself must not pass everything.
 func TestContractCheckFindsMistakes(t *testing.T) {
 	c, err := loadContract()

@@ -92,17 +92,24 @@ func (q *Queries) CountCategories(ctx context.Context, ids []int16) (int64, erro
 }
 
 const createSession = `-- name: CreateSession :exec
-INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)
+INSERT INTO sessions (token_hash, user_id, expires_at, device_name)
+VALUES ($1, $2, $3, $4)
 `
 
 type CreateSessionParams struct {
-	TokenHash []byte
-	UserID    uuid.UUID
-	ExpiresAt time.Time
+	TokenHash  []byte
+	UserID     uuid.UUID
+	ExpiresAt  time.Time
+	DeviceName *string
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.Exec(ctx, createSession, arg.TokenHash, arg.UserID, arg.ExpiresAt)
+	_, err := q.db.Exec(ctx, createSession,
+		arg.TokenHash,
+		arg.UserID,
+		arg.ExpiresAt,
+		arg.DeviceName,
+	)
 	return err
 }
 
