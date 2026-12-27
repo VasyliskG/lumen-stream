@@ -42,3 +42,23 @@ func TestOpenCreatesDatabaseOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Copies that do not prepare the database must not create an empty one either.
+func TestConnectChangesNothing(t *testing.T) {
+	url := testenv.DatabaseURL(t)
+	ctx := context.Background()
+
+	if pool, err := database.Connect(ctx, url); err == nil {
+		pool.Close()
+		t.Fatal("a missing database: error = nil, want an error")
+	}
+	pool, err := database.Open(ctx, url, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	if pool, err = database.Connect(ctx, url); err != nil {
+		t.Fatalf("a prepared database: %v", err)
+	}
+	pool.Close()
+}

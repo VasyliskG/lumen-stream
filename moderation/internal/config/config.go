@@ -27,6 +27,10 @@ type Config struct {
 	ShutdownTimeout time.Duration
 	// DatabaseURL is the PostgreSQL connection string of the service's own database.
 	DatabaseURL string
+	// PrepareOnStart makes the process create the database and the bucket
+	// and apply the migrations itself. With several
+	// copies the command "prepare" does it once before they start.
+	PrepareOnStart bool
 	// RedisURL is the Redis connection string.
 	RedisURL string
 	// Storage keeps the images that clients send.
@@ -57,6 +61,7 @@ func Load() (Config, error) {
 		Env:             getEnv("APP_ENV", "development"),
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		PrepareOnStart:  true,
 		RedisURL:        os.Getenv("REDIS_URL"),
 		Storage: storage.Config{
 			Endpoint:  os.Getenv("S3_ENDPOINT"),
@@ -76,6 +81,14 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("MODERATION_SHUTDOWN_TIMEOUT_SECONDS must be a positive integer, got %q", raw)
 		}
 		cfg.ShutdownTimeout = time.Duration(secs) * time.Second
+	}
+
+	if raw := os.Getenv("PREPARE_ON_START"); raw != "" {
+		prepare, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("PREPARE_ON_START must be true or false, got %q", raw)
+		}
+		cfg.PrepareOnStart = prepare
 	}
 
 	if raw := os.Getenv("MODERATION_SKIP_IMAGES"); raw != "" {

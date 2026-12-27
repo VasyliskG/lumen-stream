@@ -1,8 +1,10 @@
 // Command moderation runs the content moderation service.
 //
 // Without arguments it creates the database if needed, applies pending
-// migrations and starts the server.
+// migrations and starts the server. With PREPARE_ON_START=false it only starts
+// the server.
 //
+//	moderation prepare                               create the database and the bucket, apply migrations
 //	moderation healthcheck                            probe the running server (container health check)
 //	moderation create-client <name> --scopes <list>   register a client and print its first key
 package main
@@ -24,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/analysis"
@@ -41,7 +44,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
 
-const usage = "usage: moderation [healthcheck | create-client <name> --scopes check,review,configure,admin [--requests-per-minute 60]]"
+const usage = "usage: moderation [prepare | healthcheck | create-client <name> --scopes check,review,configure,admin [--requests-per-minute 60]]"
 
 const (
 	// analysisTimeout leaves time to store the result before clients give up
@@ -74,6 +77,8 @@ func dispatch(args []string) error {
 	switch {
 	case len(args) == 0:
 		return serve(ctx, cfg)
+	case args[0] == "prepare" && len(args) == 1:
+		return prepare(ctx, cfg)
 	case args[0] == "healthcheck" && len(args) == 1:
 		return healthcheck(cfg.Addr)
 	case args[0] == "create-client" && len(args) > 1:
@@ -97,7 +102,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 
-	pool, err := database.Open(ctx, cfg.DatabaseURL, logger)
+	pool, err := openDatabase(ctx, cfg, logger)
 	if err != nil {
 		return err
 	}
@@ -114,8 +119,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	if err := waitForBucket(ctx, files, logger); err != nil {
-		return err
+	if cfg.PrepareOnStart {
+		if err := waitForBucket(ctx, files, logger); err != nil {
+			return err
+		}
 	}
 	if cfg.SkipImages {
 		logger.Warn("MODERATION_SKIP_IMAGES is on: images pass without a check")
@@ -141,6 +148,32 @@ func serve(ctx context.Context, cfg config.Config) error {
 		}),
 		Limiter: ratelimit.New(rdb),
 	}), cfg.ShutdownTimeout)
+}
+
+func openDatabase(ctx context.Context, cfg config.Config, logger *slog.Logger) (*pgxpool.Pool, error) {
+	if cfg.PrepareOnStart {
+		return database.Open(ctx, cfg.DatabaseURL, logger)
+	}
+	return database.Connect(ctx, cfg.DatabaseURL)
+}
+
+// prepare does what has to happen once before new copies of the server start.
+func prepare(ctx context.Context, cfg config.Config) error {
+	logger := cfg.Logger()
+	pool, err := database.Open(ctx, cfg.DatabaseURL, logger)
+	if err != nil {
+		return err
+	}
+	pool.Close()
+	files, err := storage.New(cfg.Storage)
+	if err != nil {
+		return err
+	}
+	if err := waitForBucket(ctx, files, logger); err != nil {
+		return err
+	}
+	logger.Info("the database and the bucket are ready", "version", version)
+	return nil
 }
 
 // loadAnalyzers returns the analyzers that the settings turn on. New analyzers
@@ -244,7 +277,7 @@ func createClient(ctx context.Context, cfg config.Config, name string, scopes []
 	if perMinute < 1 || perMinute > 10000 {
 		return errors.New("--requests-per-minute must be between 1 and 10000")
 	}
-	pool, err := database.Open(ctx, cfg.DatabaseURL, slog.New(slog.DiscardHandler))
+	pool, err := openDatabase(ctx, cfg, slog.New(slog.DiscardHandler))
 	if err != nil {
 		return err
 	}

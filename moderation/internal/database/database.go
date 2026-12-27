@@ -25,6 +25,19 @@ const (
 	foreignKeyViolation = "23503"
 )
 
+// Connect opens a database that is ready already and checks that it answers.
+func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect to database: %w", err)
+	}
+	return pool, nil
+}
+
 // Open connects to PostgreSQL, creates the database if it is missing and
 // applies the migrations.
 func Open(ctx context.Context, url string, logger *slog.Logger) (*pgxpool.Pool, error) {
