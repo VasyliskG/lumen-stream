@@ -37,6 +37,7 @@ type Storage struct {
 	client *minio.Client
 	public *minio.Client
 	bucket string
+	region string
 }
 
 // New checks the settings. It does not connect to the storage.
@@ -49,7 +50,7 @@ func New(cfg Config) (*Storage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("S3 public URL: %w", err)
 	}
-	return &Storage{client: client, public: public, bucket: cfg.Bucket}, nil
+	return &Storage{client: client, public: public, bucket: cfg.Bucket, region: cfg.Region}, nil
 }
 
 func newClient(address string, cfg Config) (*minio.Client, error) {
@@ -66,6 +67,21 @@ func newClient(address string, cfg Config) (*minio.Client, error) {
 		Region:       cfg.Region,
 		BucketLookup: minio.BucketLookupPath,
 	})
+}
+
+// EnsureBucket creates the bucket if it is missing.
+func (s *Storage) EnsureBucket(ctx context.Context) error {
+	exists, err := s.client.BucketExists(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("find bucket %s: %w", s.bucket, err)
+	}
+	if exists {
+		return nil
+	}
+	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: s.region}); err != nil {
+		return fmt.Errorf("create bucket %s: %w", s.bucket, err)
+	}
+	return nil
 }
 
 // UploadURL signs a single PUT request. The type and the exact size are signed
