@@ -1,0 +1,4 @@
+# Downloaded libraries, models and vectors
+/lib/
+/data/
+/embeddings
