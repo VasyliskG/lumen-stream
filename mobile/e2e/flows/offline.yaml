@@ -1,0 +1,7 @@
+appId: ua.lumenstream.dev
+---
+- launchApp
+- extendedWaitUntil:
+    visible: Немає зв.язку із сервером.*
+    timeout: 60000
+- takeScreenshot: 9-offline

@@ -1,0 +1,16 @@
+# Comes back to the application and goes on from the history.
+appId: ua.lumenstream.dev
+---
+- launchApp:
+    stopApp: false
+- pressKey: Back
+- tapOn: Історія
+- extendedWaitUntil:
+    visible: Aurora.*Зупинка на.*
+    timeout: 30000
+- takeScreenshot: 4-history
+- tapOn: 'Aurora: .*'
+- extendedWaitUntil:
+    visible: .*Подобається · 1.*
+    timeout: 30000
+- pressKey: Back

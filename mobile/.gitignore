@@ -1,0 +1,8 @@
+# Made by "expo prebuild" from app.config.ts
+/android/
+/ios/
+.expo/
+expo-env.d.ts
+*.apk
+*.keystore
+*.jks

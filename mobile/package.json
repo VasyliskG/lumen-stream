@@ -1,0 +1,62 @@
+{
+  "name": "lumen-stream-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "main": "index.ts",
+  "scripts": {
+    "start": "expo start",
+    "android": "APP_VARIANT=development expo run:android",
+    "types": "openapi-typescript ../api/platform.yaml -o src/api/platform.ts && prettier --write src/api/platform.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "knip": "knip",
+    "typecheck": "tsc -p tsconfig.check.json --noEmit",
+    "test": "jest"
+  },
+  "dependencies": {
+    "@formatjs/intl-locale": "^5.6.1",
+    "@formatjs/intl-pluralrules": "^8.0.0",
+    "@formatjs/intl-relativetimeformat": "^13.0.7",
+    "@tanstack/react-query": "^5.109.0",
+    "expo": "58.1.5",
+    "expo-build-properties": "~58.0.12",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-image": "~58.0.19",
+    "expo-linking": "~58.0.18",
+    "expo-localization": "~58.0.5",
+    "expo-router": "~58.1.2",
+    "expo-secure-store": "~58.0.4",
+    "expo-status-bar": "~58.0.6",
+    "expo-system-ui": "~58.0.7",
+    "expo-video": "~58.0.14",
+    "openapi-fetch": "^0.17.0",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.31.0",
+    "react-native-svg": "15.16.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@react-native/jest-preset": "0.88.2",
+    "@testing-library/react-native": "^14.1.1",
+    "@types/jest": "30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "~19.3.4",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.18",
+    "knip": "^6.59.0",
+    "openapi-typescript": "^7.13.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  }
+}

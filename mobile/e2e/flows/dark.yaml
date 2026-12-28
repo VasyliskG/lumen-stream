@@ -1,0 +1,18 @@
+# The other theme and language and a large text, all from the settings of the phone.
+appId: ua.lumenstream.dev
+---
+- launchApp
+- extendedWaitUntil:
+    visible: .*Небо зблизька.*
+    timeout: 30000
+- takeScreenshot: 5-home-dark-english
+# The home page has only the videos that the viewer has not seen yet.
+- tapOn: Catalog
+- scrollUntilVisible:
+    element: 'Aurora: .*'
+- tapOn: 'Aurora: .*'
+- extendedWaitUntil:
+    visible: .*Like · 1.*
+    timeout: 30000
+- takeScreenshot: 6-video-dark-english
+- pressKey: Back

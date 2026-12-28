@@ -1,0 +1,8 @@
+# A moderator has hidden the video after the list was loaded.
+appId: ua.lumenstream.dev
+---
+- tapOn: 'Aurora: .*'
+- extendedWaitUntil:
+    visible: Відео недоступне
+    timeout: 30000
+- takeScreenshot: 8-video-hidden
