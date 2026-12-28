@@ -34,14 +34,13 @@ const draw = (source: string) =>
     ...['-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov', 'pipe:1'],
   );
 
-async function publish(token: string, title: string, source: string) {
+async function publish(token: string, title: string, file: Buffer) {
   const { id } = await call<{ id: string }>(
     'POST',
     '/studio/videos',
     { title, description: 'Відео для перевірки застосунку.', categoryId: 1, tags: ['тест'] },
     token,
   );
-  const file = draw(source);
   const { url } = await call<{ url: string }>(
     'POST',
     `/studio/videos/${id}/upload`,
@@ -69,6 +68,14 @@ async function publish(token: string, title: string, source: string) {
   throw new Error(`${title} is not published`);
 }
 
+const size = 'size=1280x720:rate=25';
+// Before the requests: Node waits for FFmpeg, and meanwhile the server closes connections.
+const videos = [
+  ['Aurora: північне сяйво', draw(`gradients=${size}:speed=0.02:c0=0x0b3d2e:c1=0x39d98a`)],
+  ['Глибина фрактала', draw(`mandelbrot=${size}`)],
+  ['Кольорові смуги', draw(`testsrc2=${size}`)],
+] as const;
+
 const author = await signUp('mobile-author@example.com', 'Олена');
 await call(
   'POST',
@@ -76,10 +83,5 @@ await call(
   { handle: 'mobile-tests', title: 'Небо зблизька', description: '' },
   author,
 );
-const size = 'size=1280x720:rate=25';
-await Promise.all([
-  publish(author, 'Aurora: північне сяйво', `gradients=${size}:speed=0.02:c0=0x0b3d2e:c1=0x39d98a`),
-  publish(author, 'Глибина фрактала', `mandelbrot=${size}`),
-  publish(author, 'Кольорові смуги', `testsrc2=${size}`),
-]);
+await Promise.all(videos.map(([title, file]) => publish(author, title, file)));
 await signUp('mobile-viewer@example.com', 'Іван');
