@@ -40,7 +40,7 @@ export const darkColors: Colors = {
   chosen: '#36417a',
 };
 
-/** The colours of the theme that is chosen in the settings of the phone. */
+/** The colours of the theme that is chosen in the application or in the phone. */
 export const useColors = (): Colors => (useColorScheme() === 'dark' ? darkColors : lightColors);
 
 export const space = { xs: 4, s: 8, m: 16, l: 24, xl: 32 };

@@ -73,6 +73,7 @@ flow hidden
 
 adb reverse --remove tcp:3100
 flow offline
+flow settings
 
 # The key of the session is in no log and in no file that can be read without the phone.
 if adb logcat -d | grep -F 'Bearer '; then

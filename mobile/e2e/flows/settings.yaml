@@ -1,0 +1,19 @@
+# The language and the theme that are chosen in the application stay after a restart.
+appId: ua.lumenstream.dev
+---
+- launchApp
+- tapOn: Акаунт
+- scrollUntilVisible:
+    element: 'Мова: English'
+- tapOn: 'Мова: English'
+- tapOn: 'Theme: Dark'
+- extendedWaitUntil:
+    visible: Language and theme
+    timeout: 10000
+- takeScreenshot: 10-settings-dark-english
+- launchApp
+- tapOn: Account
+- extendedWaitUntil:
+    visible: Language and theme
+    timeout: 10000
+- takeScreenshot: 11-settings-after-restart

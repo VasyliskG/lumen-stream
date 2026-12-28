@@ -339,7 +339,7 @@ They need only Docker, Go and Node.js with pnpm. The tests start their own stack
 
 ### Mobile application
 
-`mobile/` is an application for viewers on Android: sign in, recommendations, search, watching with the position shared with the site, likes, subscriptions, comments, history and own playlists. It uses the same API types, TanStack Query and `openapi-fetch` as the site, and takes its texts from `frontend/src/i18n`; the texts of the application only are in `mobile/src/i18n`. The language, the theme and the size of the text follow the phone.
+`mobile/` is an application for viewers on Android: sign in, recommendations, search, watching with the position shared with the site, likes, subscriptions, comments, history and own playlists. It uses the same API types, TanStack Query and `openapi-fetch` as the site, and takes its texts from `frontend/src/i18n`; the texts of the application only are in `mobile/src/i18n`. The language and the theme follow the phone until the user chooses others in the account tab, and the size of the text always follows it.
 
 There are two versions, which can be installed side by side:
 

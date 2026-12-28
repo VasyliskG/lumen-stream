@@ -6,6 +6,7 @@ import { useMessages } from '../../i18n/messages.ts';
 import { signOut } from '../../session/signIn.ts';
 import { SignInPrompt } from '../../session/SignInPrompt.tsx';
 import { useSession } from '../../session/session.ts';
+import { SettingsSection } from '../../settings/SettingsSection.tsx';
 import { Button } from '../../ui/Button.tsx';
 import { errorMessage } from '../../ui/errorMessage.ts';
 import { Failure, Loading } from '../../ui/States.tsx';
@@ -46,6 +47,7 @@ export default function AccountScreen() {
           {errorMessage(leave.error)(t)}
         </Txt>
       )}
+      <SettingsSection />
       <View>
         <Txt kind="heading">{t.mobile.server}</Txt>
         <Txt tone="muted">{server}</Txt>

@@ -1,5 +1,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
+import * as SecureStore from 'expo-secure-store';
+import { Appearance } from 'react-native';
+import { en } from '../i18n/en.ts';
 import { uk } from '../i18n/uk.ts';
 import { closeSession, getSession, openSession, setServer } from '../session/session.ts';
 import { players } from './player.tsx';
@@ -179,4 +182,38 @@ test('a new address is checked without the key of the present server', async () 
   expect(check).toMatchObject({ authorization: null });
   // The refusal of another server does not end the session either.
   expect(getSession()).toMatchObject({ server, token: 'key-1', hasEnded: false });
+});
+
+test('a guest chooses the language and the theme, and can follow the phone again', async () => {
+  const setColorScheme = jest.spyOn(Appearance, 'setColorScheme');
+  fakeServer(videoRoutes);
+  await open('/account');
+  const choose = async (name: string) =>
+    fireEvent.press(await screen.findByRole('radio', { name }));
+
+  await choose(`${uk.mobile.language}: English`);
+  expect(await screen.findByText(en.mobile.guest)).toBeOnTheScreen();
+  expect(SecureStore.getItem('language')).toBe('en');
+  await choose(`${en.common.theme}: ${en.common.themes.dark}`);
+  expect(setColorScheme).toHaveBeenLastCalledWith('dark');
+  expect(SecureStore.getItem('theme')).toBe('dark');
+
+  await choose(`${en.common.theme}: ${en.common.themes.system}`);
+  expect(setColorScheme).toHaveBeenLastCalledWith('auto');
+  await choose(`${en.mobile.language}: ${en.common.themes.system}`);
+  expect(await screen.findByText(uk.mobile.guest)).toBeOnTheScreen();
+  expect(SecureStore.getItem('language')).toBeNull();
+  expect(SecureStore.getItem('theme')).toBeNull();
+});
+
+test('the saved theme is applied after a restart', () => {
+  jest.isolateModules(() => {
+    // A new start of the application: its modules, with the storage, are new too.
+    const storage = jest.requireMock<typeof SecureStore>('expo-secure-store');
+    const phone = jest.requireActual<{ Appearance: typeof Appearance }>('react-native');
+    const setColorScheme = jest.spyOn(phone.Appearance, 'setColorScheme');
+    storage.setItem('theme', 'dark');
+    jest.requireActual('../settings/settings.ts');
+    expect(setColorScheme.mock.calls).toEqual([['dark']]);
+  });
 });

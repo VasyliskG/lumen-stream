@@ -13,6 +13,9 @@ export const uk = {
     serverSignsOut: 'Після зміни адреси потрібно буде ввійти ще раз.',
     connect: 'Під’єднатися',
     changeServer: 'Змінити адресу',
+    language: 'Мова',
+    // Every language is written in itself.
+    languages: { uk: 'Українська', en: 'English' },
 
     actionFailed: 'Не вдалося виконати дію. Спробуйте ще раз.',
     accountCreated: 'Акаунт створено. Увійдіть у нього.',

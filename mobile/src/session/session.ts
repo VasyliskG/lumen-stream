@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
-import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
+import { read, write } from '../storage.ts';
 
 type Session = {
   /** The address of the platform without a path, or null until the user enters it. */
@@ -23,24 +23,6 @@ export const isDevelopment = settings.isDevelopment === true;
 
 let session = load();
 const listeners = new Set<() => void>();
-
-function read(key: string): string | null {
-  try {
-    return SecureStore.getItem(key);
-  } catch {
-    return null; // for example, the phone was restored from a copy without its keys
-  }
-}
-
-/** The phone encrypts the value. If it cannot, the value works until the application stops. */
-function write(key: string, value: string | null) {
-  const saved = value === null ? SecureStore.deleteItemAsync(key) : save(key, value);
-  saved.catch(() => undefined);
-}
-
-async function save(key: string, value: string) {
-  SecureStore.setItem(key, value);
-}
 
 function load(): Session {
   const server = read(serverKey) ?? settings.serverUrl ?? null;

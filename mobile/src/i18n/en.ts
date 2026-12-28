@@ -13,6 +13,9 @@ export const en: Messages = {
     serverSignsOut: 'After a change of the address you will have to sign in again.',
     connect: 'Connect',
     changeServer: 'Change the address',
+    language: 'Language',
+    // Every language is written in itself.
+    languages: { uk: 'Українська', en: 'English' },
 
     actionFailed: 'It did not work. Try again.',
     accountCreated: 'The account is ready. Sign in to it.',
