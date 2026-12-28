@@ -115,6 +115,8 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments", s.maybeSignedIn(s.listComments))
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/comments", s.signedIn(s.addComment))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/stream", s.signedIn(s.streamComments))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/{commentId}", s.maybeSignedIn(s.getComment))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/{commentId}/replies", s.maybeSignedIn(s.listReplies))
 	mux.HandleFunc("PUT /api/v1/comments/{commentId}", s.signedIn(s.updateComment))
 	mux.HandleFunc("DELETE /api/v1/comments/{commentId}", s.signedIn(s.deleteComment))
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/watch-events", s.signedIn(s.addWatchEvent))

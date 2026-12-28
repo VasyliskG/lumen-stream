@@ -126,8 +126,8 @@ func authorKind(event outbox.VideoStatusEvent) (kind Kind, change string) {
 	return "", ""
 }
 
-// HandleComment tells the author of a comment that it is rejected, or the author
-// of the video about a new published comment.
+// HandleComment tells the author of a comment that it is rejected. About a new
+// published one it tells the author of the video and the user who is answered.
 func (n *Notifier) HandleComment(ctx context.Context, raw json.RawMessage) error {
 	var event outbox.CommentCheckedEvent
 	if err := json.Unmarshal(raw, &event); err != nil {
@@ -144,17 +144,34 @@ func (n *Notifier) HandleComment(ctx context.Context, raw json.RawMessage) error
 		return fmt.Errorf("get comment: %w", err)
 	}
 
-	// An edited comment that is published again is not new.
-	kind, receiver, key := KindNewComment, users.VideoOwnerID, fmt.Sprintf("%s:%s", KindNewComment, event.CommentID)
 	page := signal{Event: Event{Name: eventComment, VideoID: users.VideoID}}
 	if !event.IsPublished {
-		kind, receiver = KindCommentRejected, users.AuthorID
-		key = fmt.Sprintf("%s:%s:%d", kind, event.CommentID, event.ContentVersion)
 		// Others must not learn about it even from an empty signal.
 		page.UserIDs = []uuid.UUID{users.AuthorID}
+		key := fmt.Sprintf("%s:%s:%d", KindCommentRejected, event.CommentID, event.ContentVersion)
+		if err := n.notifyAboutComment(ctx, KindCommentRejected, users.AuthorID, key, users.VideoID, event); err != nil {
+			return err
+		}
+		return n.signals.send(ctx, page)
 	}
-	if !event.IsPublished || users.AuthorID != users.VideoOwnerID {
-		if err := n.notifyAboutComment(ctx, kind, receiver, key, users.VideoID, event); err != nil {
+
+	// An edited comment that is published again is not new, so the keys have no
+	// version. The author of the video has the same key for both kinds and gets
+	// one notification, even if the answered comment is deleted between two tries.
+	answered := users.AnsweredUserID
+	if answered != nil && *answered != users.AuthorID && *answered != users.VideoOwnerID {
+		key := fmt.Sprintf("%s:%s", KindCommentReply, event.CommentID)
+		if err := n.notifyAboutComment(ctx, KindCommentReply, *answered, key, users.VideoID, event); err != nil {
+			return err
+		}
+	}
+	if users.AuthorID != users.VideoOwnerID {
+		kind := KindNewComment
+		if answered != nil && *answered == users.VideoOwnerID {
+			kind = KindCommentReply
+		}
+		key := fmt.Sprintf("%s:%s", KindNewComment, event.CommentID)
+		if err := n.notifyAboutComment(ctx, kind, users.VideoOwnerID, key, users.VideoID, event); err != nil {
 			return err
 		}
 	}

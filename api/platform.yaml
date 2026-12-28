@@ -905,8 +905,10 @@ paths:
       operationId: listComments
       tags:
       - engagement
-      summary: Published comments
-      description: Authors also see their own unpublished comments.
+      summary: Published comments of the first level, newest first
+      description: Authors also see their own unpublished comments. A comment that is deleted or hidden stays in the list
+        with `isDeleted` while it has replies that the user may see. The replies are in
+        `/videos/{videoId}/comments/{commentId}/replies`.
       security:
       - {}
       - session: []
@@ -935,8 +937,9 @@ paths:
       operationId: addComment
       tags:
       - engagement
-      summary: Add a comment
-      description: The comment becomes visible to others after the content check.
+      summary: Add a comment or a reply
+      description: The comment becomes visible to others after the content check. Only a published comment of the same
+        video can be answered, otherwise the answer is 404. A reply to a reply goes to the same thread.
       parameters:
       - name: videoId
         in: path
@@ -949,7 +952,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/CommentInput'
+              $ref: '#/components/schemas/NewCommentInput'
       responses:
         '202':
           description: Accepted for checking
@@ -970,7 +973,7 @@ paths:
       operationId: streamComments
       tags:
       - engagement
-      summary: Signals about new comments of a video
+      summary: Signals about new comments and replies of a video
       description: 'Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected.
         The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in
         `/notifications/stream`. A user can have 3 such streams.'
@@ -996,6 +999,76 @@ paths:
           $ref: '#/components/responses/TooManyStreams'
         '503':
           $ref: '#/components/responses/Stopping'
+  /videos/{videoId}/comments/{commentId}:
+    get:
+      operationId: getComment
+      tags:
+      - engagement
+      summary: One comment of the first level
+      description: The same as in the list of comments. For a reply the answer is 404.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/comments/{commentId}/replies:
+    get:
+      operationId: listReplies
+      tags:
+      - engagement
+      summary: Published replies of a thread, oldest first
+      description: Authors also see their own unpublished replies.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /comments/{commentId}:
     put:
       operationId: updateComment
@@ -1035,6 +1108,7 @@ paths:
       tags:
       - engagement
       summary: Delete own comment
+      description: The replies of other users stay.
       parameters:
       - name: commentId
         in: path
@@ -2860,14 +2934,34 @@ components:
           maxLength: 2000
       required:
       - body
+    NewCommentInput:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        replyToId:
+          type: string
+          format: uuid
+          description: The comment or the reply that is answered
+      required:
+      - body
     Comment:
       type: object
       properties:
         id:
           type: string
           format: uuid
+        threadId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: For a reply, the comment of the first level above it
         author:
           type: object
+          description: With `isDeleted` the name is empty and the identifier has only zeros
           properties:
             id:
               type: string
@@ -2881,6 +2975,21 @@ components:
           type: string
         status:
           $ref: '#/components/schemas/CommentStatus'
+        isDeleted:
+          type: boolean
+          description: The comment is deleted or hidden, and only its replies are left. It has no text and no author.
+        replyToName:
+          type:
+          - string
+          - 'null'
+          description: The author of the answered reply. Null in an answer to the first comment of the thread, or when
+            the answered reply is not available.
+        replyCount:
+          type: integer
+          description: Number of published replies; 0 for a reply
+        hasOwnHiddenReplies:
+          type: boolean
+          description: The user has replies in this thread that others do not see
         createdAt:
           type: string
           format: date-time
@@ -2889,9 +2998,14 @@ components:
           format: date-time
       required:
       - id
+      - threadId
       - author
       - body
       - status
+      - isDeleted
+      - replyToName
+      - replyCount
+      - hasOwnHiddenReplies
       - createdAt
       - updatedAt
     PlaylistInput:
@@ -2960,6 +3074,7 @@ components:
           - comment_rejected
           - new_video
           - new_comment
+          - comment_reply
           - channel_rejected
           - playlist_rejected
           - appeal_approved
@@ -2998,6 +3113,17 @@ components:
           type:
           - string
           - 'null'
+        commentId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        threadId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Only for a reply, the comment of the first level above it
         commentAuthor:
           type:
           - string
@@ -3027,6 +3153,8 @@ components:
       - videoId
       - videoTitle
       - channelTitle
+      - commentId
+      - threadId
       - commentAuthor
       - commentBody
       - playlistTitle

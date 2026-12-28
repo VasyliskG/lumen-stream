@@ -34,6 +34,7 @@ const (
 	KindCommentRejected Kind = "comment_rejected"
 	KindNewVideo        Kind = "new_video"
 	KindNewComment      Kind = "new_comment"
+	KindCommentReply    Kind = "comment_reply"
 
 	KindChannelRejected  Kind = "channel_rejected"
 	KindPlaylistRejected Kind = "playlist_rejected"
@@ -50,6 +51,8 @@ type Notification struct {
 	VideoID       *uuid.UUID
 	VideoTitle    *string
 	ChannelTitle  *string
+	CommentID     *uuid.UUID
+	ThreadID      *uuid.UUID // only for a reply: the first comment of its thread
 	CommentAuthor *string
 	CommentBody   *string
 	PlaylistTitle *string // only while the playlist has the title that was rejected
@@ -89,6 +92,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, before *page.Posit
 	for _, r := range rows {
 		items = append(items, Notification{
 			ID: r.ID, Kind: Kind(r.Kind), VideoID: r.VideoID, VideoTitle: r.VideoTitle, ChannelTitle: r.ChannelTitle,
+			CommentID: r.CommentID, ThreadID: r.ThreadID,
 			CommentAuthor: r.CommentAuthor, CommentBody: optional(r.CommentBody),
 			PlaylistTitle: optional(r.PlaylistTitle), Reason: optional(r.Reason),
 			AppealAbout: optional(r.AppealAbout),

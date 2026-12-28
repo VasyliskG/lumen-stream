@@ -36,7 +36,7 @@ func newCommentEnv(t *testing.T) *commentEnv {
 
 func (e *commentEnv) add(body string) uuid.UUID {
 	e.t.Helper()
-	c, err := e.comments.Add(e.ctx, e.author, e.video, body)
+	c, err := e.comments.Add(e.ctx, e.author, e.video, body, nil)
 	if err != nil {
 		e.t.Fatal(err)
 	}

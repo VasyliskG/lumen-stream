@@ -20,18 +20,24 @@ type commentAuthorBody struct {
 }
 
 type commentBody struct {
-	ID        uuid.UUID         `json:"id"`
-	Author    commentAuthorBody `json:"author"`
-	Body      string            `json:"body"`
-	Status    comment.Status    `json:"status"`
-	CreatedAt time.Time         `json:"createdAt"`
-	UpdatedAt time.Time         `json:"updatedAt"`
+	ID                  uuid.UUID         `json:"id"`
+	ThreadID            *uuid.UUID        `json:"threadId"`
+	Author              commentAuthorBody `json:"author"`
+	Body                string            `json:"body"`
+	Status              comment.Status    `json:"status"`
+	IsDeleted           bool              `json:"isDeleted"`
+	ReplyToName         *string           `json:"replyToName"`
+	ReplyCount          int64             `json:"replyCount"`
+	HasOwnHiddenReplies bool              `json:"hasOwnHiddenReplies"`
+	CreatedAt           time.Time         `json:"createdAt"`
+	UpdatedAt           time.Time         `json:"updatedAt"`
 }
 
 func newCommentBody(c comment.Comment) commentBody {
 	return commentBody{
-		ID: c.ID, Author: commentAuthorBody(c.Author), Body: c.Body, Status: c.Status,
-		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ID: c.ID, ThreadID: c.ThreadID, Author: commentAuthorBody(c.Author), Body: c.Body, Status: c.Status,
+		IsDeleted: c.IsDeleted, ReplyToName: c.ReplyToName, ReplyCount: c.ReplyCount,
+		HasOwnHiddenReplies: c.HasOwnHiddenReplies, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
@@ -56,16 +62,57 @@ func (s *server) listComments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newPageBody(comments, next, newCommentBody))
 }
 
+func (s *server) getComment(w http.ResponseWriter, r *http.Request) {
+	videoID, ok := pathID(w, r, "videoId")
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "commentId")
+	if !ok {
+		return
+	}
+	found, err := s.Comments.Get(r.Context(), currentViewer(r), videoID, id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newCommentBody(found))
+}
+
+func (s *server) listReplies(w http.ResponseWriter, r *http.Request) {
+	videoID, ok := pathID(w, r, "videoId")
+	if !ok {
+		return
+	}
+	id, ok := pathID(w, r, "commentId")
+	if !ok {
+		return
+	}
+	after, limit, ok := readPage(w, r)
+	if !ok {
+		return
+	}
+	replies, next, err := s.Comments.ListReplies(r.Context(), currentViewer(r), videoID, id, after, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newPageBody(replies, next, newCommentBody))
+}
+
 func (s *server) addComment(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "videoId")
 	if !ok {
 		return
 	}
-	var in commentInput
+	var in struct {
+		commentInput
+		ReplyToID *uuid.UUID `json:"replyToId"`
+	}
 	if !readJSON(w, r, &in) || !s.allow(w, r, commentLimit, currentUser(r.Context()).ID.String()) {
 		return
 	}
-	created, err := s.Comments.Add(r.Context(), currentViewer(r), id, in.Body)
+	created, err := s.Comments.Add(r.Context(), currentViewer(r), id, in.Body, in.ReplyToID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

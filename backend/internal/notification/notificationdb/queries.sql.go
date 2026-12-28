@@ -165,23 +165,31 @@ func (q *Queries) GetChannelOwner(ctx context.Context, id uuid.UUID) (uuid.UUID,
 }
 
 const getCommentUsers = `-- name: GetCommentUsers :one
-SELECT c.video_id, c.author_id, h.owner_id AS video_owner_id
+SELECT c.video_id, c.author_id, h.owner_id AS video_owner_id, t.author_id AS answered_user_id
 FROM comments c
 JOIN videos v ON v.id = c.video_id
 JOIN channels h ON h.id = v.channel_id
-WHERE c.id = $1
+LEFT JOIN comments t ON t.id = c.reply_to_id AND t.status <> 'deleted'
+WHERE c.id = $1 AND c.status <> 'deleted'
 `
 
 type GetCommentUsersRow struct {
-	VideoID      uuid.UUID
-	AuthorID     uuid.UUID
-	VideoOwnerID uuid.UUID
+	VideoID        uuid.UUID
+	AuthorID       uuid.UUID
+	VideoOwnerID   uuid.UUID
+	AnsweredUserID *uuid.UUID
 }
 
+// Nobody gets news about an answer to a comment that is deleted.
 func (q *Queries) GetCommentUsers(ctx context.Context, id uuid.UUID) (GetCommentUsersRow, error) {
 	row := q.db.QueryRow(ctx, getCommentUsers, id)
 	var i GetCommentUsersRow
-	err := row.Scan(&i.VideoID, &i.AuthorID, &i.VideoOwnerID)
+	err := row.Scan(
+		&i.VideoID,
+		&i.AuthorID,
+		&i.VideoOwnerID,
+		&i.AnsweredUserID,
+	)
 	return i, err
 }
 
@@ -237,8 +245,8 @@ func (q *Queries) ListNewVideoRecipients(ctx context.Context, videoID uuid.UUID)
 const listNotifications = `-- name: ListNotifications :many
 SELECT n.id, n.kind, n.read_at, n.created_at,
        v.id AS video_id, v.title AS video_title, h.title AS channel_title,
-       u.display_name AS comment_author,
-       COALESCE(CASE WHEN n.kind = 'new_comment' OR c.content_version = (n.payload->>'contentVersion')::integer
+       u.display_name AS comment_author, c.id AS comment_id, c.parent_id AS thread_id,
+       COALESCE(CASE WHEN n.kind IN ('new_comment', 'comment_reply') OR c.content_version = (n.payload->>'contentVersion')::integer
             THEN left(c.body, $1::integer) END, '')::text AS comment_body,
        COALESCE(CASE n.kind
            WHEN 'appeal_approved' THEN (SELECT r.reason FROM review_cases r WHERE r.id = (n.payload->>'appealId')::uuid)
@@ -270,7 +278,7 @@ LEFT JOIN videos v ON v.id = (n.payload->>'videoId')::uuid
          OR EXISTS (SELECT 1 FROM channels o WHERE o.id = v.channel_id AND o.owner_id = n.user_id))
 LEFT JOIN channels h ON h.id = v.channel_id
 LEFT JOIN comments c ON c.id = (n.payload->>'commentId')::uuid
-    AND (c.status = 'published' OR c.author_id = n.user_id)
+    AND (c.status = 'published' OR (c.author_id = n.user_id AND c.status <> 'deleted'))
 LEFT JOIN users u ON u.id = c.author_id
 LEFT JOIN playlists p ON p.id = (n.payload->>'playlistId')::uuid AND p.owner_id = n.user_id
 WHERE n.user_id = $2
@@ -297,6 +305,8 @@ type ListNotificationsRow struct {
 	VideoTitle    *string
 	ChannelTitle  *string
 	CommentAuthor *string
+	CommentID     *uuid.UUID
+	ThreadID      *uuid.UUID
 	CommentBody   string
 	Reason        string
 	PlaylistTitle string
@@ -329,6 +339,8 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 			&i.VideoTitle,
 			&i.ChannelTitle,
 			&i.CommentAuthor,
+			&i.CommentID,
+			&i.ThreadID,
 			&i.CommentBody,
 			&i.Reason,
 			&i.PlaylistTitle,

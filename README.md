@@ -387,6 +387,8 @@ Then the worker sends the title, description, tags and frames to the moderation 
 
 Comments go the same way: a new or edited comment is visible only to its author until the service allows it.
 
+A published comment can be answered. Threads have one level: a reply to a reply goes to the same thread and starts with the name of the answered user. The list of comments has only the first level with the number of published replies, and the replies are a separate list, the oldest first. A comment that is deleted, rejected or checked again after a change looks the same to others: while it has replies, an empty "deleted" comment holds them. The text of a deleted comment is erased, and the empty row goes away with its last reply.
+
 The title and description of a channel and the title of a public playlist are checked too. The owner sees a new name at once with its status, everyone else sees the last approved one. A channel that was never approved is shown as `@handle`, and a public playlist answers 404 until its title is approved. Private playlists are not checked.
 
 A Redis Stream keeps a limited number of events, so a long outage or a restart of Redis without its data can lose some of them. At the start and every five minutes the worker compares the waiting videos, comments and names with the events that are still queued and repeats only the missing ones. While the moderation service is down, the queued events are not repeated, so the queue does not grow.
@@ -430,7 +432,7 @@ The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and
 
 ### Notifications and live updates
 
-The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment, the answer to an appeal and a new comment under a video, for subscribers about the first publication of a video. They are deleted after 90 days.
+The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment, the answer to an appeal and a new comment under a video, for a user whose comment is answered, for subscribers about the first publication of a video. An author of a video who is also the answered user gets one notification. They are deleted after 90 days.
 
 Open pages learn about changes from server-sent events. The worker sends a signal through Redis Pub/Sub, every API server passes it to its streams, and the page reads the data again from the ordinary API. A signal has only the kind of the change and the identifier of the video, so a lost one costs nothing but time: after a new connection the page reads everything again, and without a stream it asks the server from time to time.
 

@@ -17,6 +17,7 @@ export type Channel = components['schemas']['Channel'];
 export type ChannelInput = components['schemas']['ChannelInput'];
 export type Comment = components['schemas']['Comment'];
 export type CommentInput = components['schemas']['CommentInput'];
+export type CommentPage = components['schemas']['CommentPage'];
 export type ContentType = components['schemas']['ContentType'];
 export type FeedItem = components['schemas']['FeedItem'];
 export type HistoryItem = components['schemas']['HistoryItem'];

@@ -29,4 +29,8 @@ export const notifications = {
     author
       ? `${author} коментує ваше відео${quoted(title)}`
       : `Новий коментар під вашим відео${quoted(title)}`,
+  commentReply: (title: string | null, author: string | null) =>
+    author
+      ? `${author} відповідає на ваш коментар під відео${quoted(title)}`
+      : `Нова відповідь на ваш коментар під відео${quoted(title)}`,
 };
