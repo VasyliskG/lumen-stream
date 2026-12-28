@@ -23,6 +23,14 @@ flow() {
 sql() { ../../tests/scripts/stack.sh compose exec -T postgres psql -qAt -U lumen -d lumen -c "$1"; }
 language() { adb shell cmd locale set-app-locales "$app" --locales "$1"; }
 
+# What the phone saw, for the case that a flow fails.
+finish() {
+  adb logcat -d >"$shots/phone.log" || true
+  adb exec-out screencap -p >"$shots/last.png" || true
+  grep -E 'ReactNativeJS|AndroidRuntime|FATAL' "$shots/phone.log" | tail -60 || true
+}
+trap finish EXIT
+
 node seed.ts
 adb reverse tcp:3100 tcp:3100
 adb install -r "$apk"
