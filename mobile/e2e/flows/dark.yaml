@@ -5,8 +5,9 @@ appId: ua.lumenstream.dev
 - extendedWaitUntil:
     visible: .*Небо зблизька.*
     timeout: 30000
-- assertVisible: Catalog
 - takeScreenshot: 5-home-dark-english
+# The home page has only the videos that the viewer has not seen yet.
+- tapOn: Catalog
 - scrollUntilVisible:
     element: 'Aurora: .*'
 - tapOn: 'Aurora: .*'
