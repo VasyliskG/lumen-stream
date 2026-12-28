@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('location', { ...window.location, reload });
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -45,11 +46,21 @@ it('reloads an old tab once and then shows the error', async () => {
   expect(reload).toHaveBeenCalledTimes(1);
 });
 
-it('may reload again after a page has opened', async () => {
+it('does not reload again and again when only the frame of the page opens', async () => {
   open(missing);
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
-  open(() => Promise.resolve({ Page: () => 'Студія' }));
-  await screen.findByText('Студія');
+  open(() => Promise.resolve({ Page: () => 'Адміністрування' }));
+  await screen.findByText('Адміністрування');
+  open(missing);
+  expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it('may reload again after the next update', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  open(missing);
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  vi.setSystemTime(Date.now() + 61_000);
   open(missing);
   await waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
 });

@@ -1,6 +1,9 @@
 import type { ComponentType } from 'react';
 
-const storageKey = 'reloaded';
+const storageKey = 'reloadedAt';
+/** The next update may come while the tab is still open. A page that has opened proves
+ * nothing: the frame of a section may load while the page inside it never does. */
+const pause = 60_000;
 
 /** The code of a page did not come. */
 export class PageNotLoaded extends Error {}
@@ -15,33 +18,21 @@ export function lazyPage<Name extends string>(
 ) {
   return {
     Component: async () => {
-      let page;
       try {
-        page = await load();
+        return (await load())[name];
       } catch (cause) {
         throw new PageNotLoaded(name, { cause });
       }
-      rememberReload(false); // the next update may come while the tab is still open
-      return page[name];
     },
   };
 }
 
-/** False after a reload that has not helped, and when the browser forbids the storage. */
+/** False right after a reload that has not helped, and when the browser forbids the storage. */
 export function mayReload(): boolean {
   try {
-    return sessionStorage.getItem(storageKey) === null;
+    return Date.now() - Number(sessionStorage.getItem(storageKey)) > pause;
   } catch {
     return false;
-  }
-}
-
-function rememberReload(isDone: boolean) {
-  try {
-    if (isDone) sessionStorage.setItem(storageKey, 'yes');
-    else sessionStorage.removeItem(storageKey);
-  } catch {
-    // Without the storage the page is never reloaded, see mayReload.
   }
 }
 
@@ -49,7 +40,7 @@ function rememberReload(isDone: boolean) {
 export async function reloadOnce(): Promise<boolean> {
   const answer = await fetch('/', { cache: 'no-store' }).catch(() => undefined);
   if (!answer?.ok) return false;
-  rememberReload(true);
+  sessionStorage.setItem(storageKey, String(Date.now()));
   window.location.reload();
   return true;
 }
