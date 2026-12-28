@@ -7,7 +7,7 @@ import type { ExpoConfig } from 'expo/config';
 const isDevelopment = process.env.APP_VARIANT === 'development';
 
 /** The address that the application starts with. Without it the application asks for one. */
-const serverUrl = process.env.LUMEN_SERVER_URL || null;
+const serverUrl = process.env.LUMEN_SERVER_URL;
 if (serverUrl && !isDevelopment && !serverUrl.startsWith('https://')) {
   throw new Error('LUMEN_SERVER_URL must start with https:// outside of the development version');
 }
@@ -42,7 +42,8 @@ const config: ExpoConfig = {
     ['expo-video', { supportsBackgroundPlayback: false, supportsPictureInPicture: false }],
     ['expo-build-properties', { android: { usesCleartextTraffic: isDevelopment } }],
   ],
-  extra: { isDevelopment, serverUrl },
+  // Expo turns an empty value into {}, which looks like an address.
+  extra: { isDevelopment, ...(serverUrl && { serverUrl }) },
 };
 
 export default config;

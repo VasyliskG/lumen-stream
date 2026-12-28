@@ -16,7 +16,7 @@ const tokenKey = 'session';
 
 const settings = (Constants.expoConfig?.extra ?? {}) as {
   isDevelopment?: boolean;
-  serverUrl?: string | null;
+  serverUrl?: string;
 };
 /** Only this version may use HTTP without encryption. */
 export const isDevelopment = settings.isDevelopment === true;

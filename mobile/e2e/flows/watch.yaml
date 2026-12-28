@@ -1,8 +1,7 @@
 # The address, signing in, search, watching and a like. Ends outside of the application.
 appId: ua.lumenstream.dev
 ---
-- launchApp:
-    clearState: true
+- launchApp
 - tapOn:
     id: server
 - eraseText

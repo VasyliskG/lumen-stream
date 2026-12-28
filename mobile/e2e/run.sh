@@ -34,6 +34,7 @@ trap finish EXIT
 node seed.ts
 adb reverse tcp:3100 tcp:3100
 adb install -r "$apk"
+adb shell pm clear "$app" # also forgets the language, so it goes first
 language uk-UA
 
 flow watch
