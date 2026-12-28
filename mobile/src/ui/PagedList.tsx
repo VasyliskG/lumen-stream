@@ -12,11 +12,13 @@ type Props<Item> = {
   loadingLabel: string;
   empty: ReactElement;
   header?: ReactElement;
+  /** For a page without the tabs: the height of the buttons of the system. */
+  bottomInset?: number;
 };
 
 /** A list that loads by pages: the next one comes when the user gets near the end. */
 export function PagedList<Item>(props: Props<Item>) {
-  const { list, keyOf, renderItem, loadingLabel, empty, header } = props;
+  const { list, keyOf, renderItem, loadingLabel, empty, header, bottomInset = 0 } = props;
   const colors = useColors();
   const [isPulled, setPulled] = useState(false);
   const { data, error, isPending, isFetchingNextPage, isFetchNextPageError, hasNextPage } = list;
@@ -51,7 +53,7 @@ export function PagedList<Item>(props: Props<Item>) {
           {isFetchingNextPage && <ActivityIndicator color={colors.action} />}
         </View>
       }
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: space.m + bottomInset }]}
       keyboardShouldPersistTaps="handled"
       refreshing={isPulled}
       onRefresh={() => void refresh()}

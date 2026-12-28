@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { FlatList, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hasStatus } from '../../api/client.ts';
 import { playlistQuery } from '../../api/queries.ts';
 import { useMessages } from '../../i18n/messages.ts';
@@ -15,6 +16,7 @@ export default function PlaylistScreen() {
   const { playlistId } = useLocalSearchParams<{ playlistId: string }>();
   const { data: playlist, error, refetch } = useQuery(playlistQuery(playlistId));
   const progress = useProgress();
+  const { bottom } = useSafeAreaInsets();
 
   if (hasStatus(error, 404) || hasStatus(error, 400)) return <Empty text={t.mobile.playlistGone} />;
   if (!playlist && error) return <Failure error={error} onRetry={() => void refetch()} />;
@@ -23,7 +25,7 @@ export default function PlaylistScreen() {
     <FlatList
       data={playlist.videos}
       keyExtractor={({ id }) => id}
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, { paddingBottom: space.m + bottom }]}
       ListHeaderComponent={
         <View style={styles.head}>
           <Txt kind="title">{playlist.title}</Txt>

@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { hasStatus, type Video } from '../../api/client.ts';
 import { commentsQuery, videoQuery } from '../../api/queries.ts';
 import { CommentForm } from '../../comments/CommentForm.tsx';
@@ -45,6 +46,7 @@ export default function VideoScreen() {
 function Watch({ video, onProblem }: { video: Video; onProblem: () => void }) {
   const t = useMessages();
   const colors = useColors();
+  const { bottom } = useSafeAreaInsets();
   const comments = useInfiniteQuery(commentsQuery(video.id));
 
   const about = (
@@ -96,6 +98,7 @@ function Watch({ video, onProblem }: { video: Video; onProblem: () => void }) {
         loadingLabel={t.social.loadingComments}
         empty={<Empty text={t.social.noComments} />}
         header={about}
+        bottomInset={bottom}
       />
     </KeyboardAvoidingView>
   );
