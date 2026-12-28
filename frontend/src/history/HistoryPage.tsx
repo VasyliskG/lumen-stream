@@ -1,13 +1,16 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError, unwrap, type HistoryItem } from '../api/client.ts';
 import { historyQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
+import { ConfirmButton } from '../ui/ConfirmButton.tsx';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { PageHead } from '../ui/PageHead.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
-import { pageTitle } from '../ui/title.ts';
+import { focusTitle, pageTitle } from '../ui/title.ts';
+import { watchedPart } from './watchedPart.ts';
 
 /** Videos the signed-in user has watched, with the moment to continue from. */
 export function HistoryPage() {
@@ -15,22 +18,32 @@ export function HistoryPage() {
   const { data, error, isPending, hasNextPage, isFetchingNextPage, fetchNextPage } =
     useInfiniteQuery(historyQuery);
   const items = data?.pages.flatMap((page) => page.items) ?? [];
+  // The newest come first, so the days are in the right order too.
+  const days = new Map<string, HistoryItem[]>();
+  for (const item of items) {
+    const day = t.format.calendarDay(item.watchedAt);
+    days.set(day, [...(days.get(day) ?? []), item]);
+  }
 
   return (
     <main className="page page-wide">
       <title>{pageTitle(t.common.history)}</title>
-      <div className="page-head">
-        <h1>{t.common.history}</h1>
-        {items.length > 0 && <ClearHistory />}
-      </div>
+      <PageHead title={t.common.history} actions={items.length > 0 && <ClearHistory />} />
       {isPending && <p role="status">{t.history.loading}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
-      {data && items.length === 0 && !hasNextPage && <p className="lead">{t.history.empty}</p>}
-      <ul className="videos">
-        {items.map((item) => (
-          <HistoryRow key={item.video.id} item={item} />
-        ))}
-      </ul>
+      {data && items.length === 0 && !hasNextPage && (
+        <EmptyState icon="history">{t.history.empty}</EmptyState>
+      )}
+      {[...days].map(([day, watched]) => (
+        <section key={day} className="day" aria-label={day}>
+          <h2>{day}</h2>
+          <ul className="videos">
+            {watched.map((item) => (
+              <HistoryRow key={item.video.id} item={item} />
+            ))}
+          </ul>
+        </section>
+      ))}
       {hasNextPage && (
         <button
           type="button"
@@ -67,18 +80,20 @@ function HistoryRow({ item }: { item: HistoryItem }) {
 
   return (
     <li className="video">
-      <Thumbnail video={video} />
+      <Thumbnail video={video} progress={isFinished ? 1 : watchedPart(item)} />
       <div className="video-text">
-        <h2>
+        <h3>
           <Link to={`/videos/${video.id}`}>{video.title}</Link>
-        </h2>
+        </h3>
         <p>
           <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>
         </p>
-        <p>
-          {isFinished ? t.history.finished : t.history.stoppedAt(t.format.duration(positionMs))}
+        <p className="video-date">
+          <span>
+            {isFinished ? t.history.finished : t.history.stoppedAt(t.format.duration(positionMs))}
+          </span>
+          <time dateTime={watchedAt}>{t.format.time(watchedAt)}</time>
         </p>
-        <p className="video-date">{t.format.date(watchedAt)}</p>
         <div>
           <button
             type="button"
@@ -100,47 +115,28 @@ function HistoryRow({ item }: { item: HistoryItem }) {
 
 function ClearHistory() {
   const t = useMessages();
-  const dialog = useRef<HTMLDialogElement>(null);
   const forget = useForget();
   const { recover401 } = useSignInRedirect();
-  const clear = useMutation({
-    mutationFn: () => unwrap(api.DELETE('/history')),
-    onSuccess: () => forget(),
-    onError: (error) => {
-      recover401(error);
-    },
-  });
-
   return (
-    <>
-      <button
-        type="button"
-        className="link-button danger"
-        onClick={() => dialog.current?.showModal()}
-      >
-        {t.history.clear}
-      </button>
-      <dialog ref={dialog} className="dialog" aria-labelledby="clear-title">
-        <h2 id="clear-title">{t.history.clearQuestion}</h2>
-        <p>{t.history.clearText}</p>
-        <div role="alert">
-          {clear.error && <p className="form-error">{errorMessage(clear.error)(t)}</p>}
-        </div>
-        <div className="form-actions">
-          <button
-            type="button"
-            className="button button-danger"
-            disabled={clear.isPending}
-            onClick={() => clear.mutate()}
-          >
-            {t.history.clearConfirm}
-          </button>
-          <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
-            {t.common.keep}
-          </button>
-        </div>
-      </dialog>
-    </>
+    <ConfirmButton
+      label={t.history.clear}
+      confirmLabel={t.history.clearConfirm}
+      question={t.history.clearQuestion}
+      text={t.history.clearText}
+      isDanger
+      onConfirm={async () => {
+        try {
+          await unwrap(api.DELETE('/history'));
+        } catch (error) {
+          return recover401(error) ? null : errorMessage(error);
+        }
+        return undefined;
+      }}
+      onDone={() => {
+        focusTitle();
+        void forget();
+      }}
+    />
   );
 }
 

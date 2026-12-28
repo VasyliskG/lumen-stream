@@ -6,12 +6,16 @@ import { useMessages } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { useSignInRedirect } from '../social/signIn.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Icon } from '../ui/Icon.tsx';
 import { NameStatus } from '../ui/NameStatus.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { watchUrl } from '../watch/watchUrl.ts';
 import { playlistFacts } from './playlistInput.ts';
+import { useDragOrder } from './useDragOrder.ts';
 
 export function PlaylistPage() {
   const t = useMessages();
@@ -43,6 +47,8 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
   const changedId = change.variables?.videoId;
   const failure = change.error && <p className="form-error">{changeError(change.error)(t)}</p>;
 
+  const { list, start, styleOf, dragged } = useDragOrder(move);
+
   // The next change starts from the saved order, so it waits for the previous one.
   function apply(next: Change) {
     if (!change.isPending) change.mutate(next);
@@ -61,12 +67,10 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
 
   return (
     <>
-      {isOwner && (
-        <p>
-          <Link to="/playlists">{t.playlists.mine}</Link>
-        </p>
-      )}
-      <h1 className="playlist-title">{playlist.title}</h1>
+      <PageHead
+        title={playlist.title}
+        back={isOwner ? { to: '/playlists', text: t.playlists.mine } : undefined}
+      />
       <p className="playlist-facts">{playlistFacts(t, playlist)}</p>
       <NameStatus
         check={playlist.check}
@@ -75,11 +79,30 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
       {/* The video of a failed change may be gone from the list. */}
       <div role="alert">{!videos.some(({ id }) => id === changedId) && failure}</div>
       {videos.length === 0 && (
-        <p className="lead">{isOwner ? t.playlists.emptyOwn : t.playlists.empty}</p>
+        <EmptyState icon="playlists">
+          {isOwner ? t.playlists.emptyOwn : t.playlists.empty}
+        </EmptyState>
       )}
-      <ol className="videos">
+      <ol ref={list} className={`videos${dragged === undefined ? '' : ' videos-moving'}`}>
         {videos.map((video, i) => (
-          <li key={video.id} className="video">
+          <li
+            key={video.id}
+            className={`video${isOwner ? ' video-movable' : ''}${i === dragged ? ' video-dragged' : ''}`}
+            style={styleOf(i)}
+          >
+            {isOwner && (
+              // Only for a pointer: the buttons of the row do the same from the keyboard.
+              <span
+                className="drag-handle"
+                title={t.playlists.drag}
+                aria-hidden="true"
+                onPointerDown={(event) => {
+                  if (!change.isPending) start(event, i);
+                }}
+              >
+                <Icon name="drag" />
+              </span>
+            )}
             <Thumbnail video={video} />
             <div className="video-text">
               <h2>

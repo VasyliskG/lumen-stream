@@ -6,8 +6,10 @@ import type { Text } from '../i18n/messages.ts';
 import { Cell, DataTable } from '../ui/DataTable.tsx';
 import { DialogButton } from '../ui/DialogButton.tsx';
 import { Form } from '../ui/Form.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { useAccessErrors } from './access.ts';
+import { AdminTabs } from './AdminTabs.tsx';
 import { ClientFormFields } from './ClientFormFields.tsx';
 import {
   clientError,
@@ -28,22 +30,25 @@ export function ClientsPage() {
   return (
     <>
       <title>{pageTitle(t.admin.clients)}</title>
-      <div className="page-head">
-        <h1>{t.admin.clients}</h1>
-        {clients && (
-          <DialogButton label={t.admin.addClient} title={t.admin.newClient} className="button">
-            {(close) => (
-              <AddClient
-                onDone={(text) => {
-                  setMessage(text);
-                  close();
-                }}
-                onCancel={close}
-              />
-            )}
-          </DialogButton>
-        )}
-      </div>
+      <PageHead
+        title={t.admin.clients}
+        actions={
+          clients && (
+            <DialogButton label={t.admin.addClient} title={t.admin.newClient} className="button">
+              {(close) => (
+                <AddClient
+                  onDone={(text) => {
+                    setMessage(text);
+                    close();
+                  }}
+                  onCancel={close}
+                />
+              )}
+            </DialogButton>
+          )
+        }
+        tabs={<AdminTabs />}
+      />
       <p className="lead">{t.admin.clientsLead}</p>
       {isPending && <p role="status">{t.admin.loadingClients}</p>}
       <LoadError error={error} describe={clientError} />

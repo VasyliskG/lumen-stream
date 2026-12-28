@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Playlist, PlaylistDetails, Video, VideoCard } from '../api/client.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
@@ -51,10 +51,6 @@ const titles = () => screen.getAllByRole('heading', { level: 2 }).map((h) => h.t
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
-  // jsdom has no modal dialogs.
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -80,19 +76,20 @@ it('creates, changes and deletes a playlist', async () => {
 
   await screen.findByText('У вас ще немає плейлистів.');
   await actions.click(screen.getByRole('button', { name: 'Створити плейлист' }));
+  await actions.click(screen.getByRole('button', { name: 'Створити' }));
   expect(screen.getByText('Вкажіть назву')).toBeInTheDocument();
   await actions.type(screen.getByLabelText('Назва плейлиста'), ' Гори ');
-  await actions.click(screen.getByRole('button', { name: 'Створити плейлист' }));
+  await actions.click(screen.getByRole('button', { name: 'Створити' }));
 
   expect(await screen.findByRole('link', { name: 'Гори' })).toHaveAttribute(
     'href',
     '/playlists/p1',
   );
   expect(screen.getByText('Приватний · 0 відео')).toBeInTheDocument();
-  expect(screen.getByLabelText('Назва плейлиста')).toHaveValue('');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
   await actions.click(screen.getByRole('button', { name: 'Змінити «Гори»' }));
-  const row = within(screen.getByRole('listitem'));
+  const row = within(screen.getByRole('dialog', { name: 'Змінити «Гори»' }));
   await actions.click(row.getByRole('checkbox'));
   await actions.click(row.getByRole('button', { name: 'Зберегти' }));
   expect(await screen.findByText('Публічний · 0 відео')).toBeInTheDocument();
@@ -147,7 +144,8 @@ it('explains the limit of playlists', async () => {
     'POST /playlists': { status: 409, body: { error: 'too many' } },
   });
   const { actions } = openPage('/playlists');
-  await actions.type(await screen.findByLabelText('Назва плейлиста'), 'Гори{Enter}');
+  await actions.click(await screen.findByRole('button', { name: 'Створити плейлист' }));
+  await actions.type(screen.getByLabelText('Назва плейлиста'), 'Гори{Enter}');
   expect(await screen.findByText(/У вас уже 200 плейлистів/)).toBeInTheDocument();
 });
 
@@ -190,6 +188,71 @@ it('moves and removes videos from the keyboard', async () => {
   await actions.click(screen.getByRole('button', { name: 'Прибрати «Петрос» з плейлиста' }));
   await waitFor(() => expect(titles()).toEqual(['Говерла', 'Синевир']));
   expect(screen.getByText('Публічний · 2 відео')).toBeInTheDocument();
+});
+
+it('moves a video with a pointer', async () => {
+  const calls = mockServer({
+    'GET /me': me,
+    'GET /playlists/p1': { status: 200, body: details() },
+    'PUT /playlists/p1/videos': saved,
+  });
+  const { actions } = openPage('/playlists/p1');
+  await screen.findByRole('heading', { name: 'Гори' });
+  const rows = screen.getAllByRole('listitem').filter((row) => row.closest('ol'));
+  // jsdom has no layout: three rows of 100 pixels in the middle of the window.
+  rows.forEach((row, i) => {
+    row.getBoundingClientRect = () => new DOMRect(0, 200 + i * 100, 300, 100);
+  });
+  const handle = rows[0]?.querySelector('.drag-handle');
+  if (!handle) throw new Error('The row has no handle');
+  const press = (y: number) => fireEvent.pointerDown(handle, { button: 0, clientY: y });
+  const move = (y: number) => fireEvent.pointerMove(window, { clientY: y });
+  const orders = () => calls.filter(({ key }) => key.startsWith('PUT')).map((call) => call.body);
+
+  // Escape leaves everything as it was.
+  press(250);
+  move(460);
+  await waitFor(() => expect(rows[2]).toHaveStyle({ transform: 'translateY(-100px)' }));
+  await actions.keyboard('{Escape}');
+  fireEvent.pointerUp(window);
+  expect(rows[2]).not.toHaveAttribute('style', expect.stringContaining('transform'));
+  expect(orders()).toEqual([]);
+
+  press(250);
+  move(380);
+  await waitFor(() => expect(rows[1]).toHaveStyle({ transform: 'translateY(-100px)' }));
+  fireEvent.pointerUp(window);
+  await waitFor(() => expect(titles()).toEqual(['Петрос', 'Говерла', 'Синевир']));
+  expect(orders()).toEqual([{ videoIds: ['v2', 'v1', 'v3'] }]);
+});
+
+it('takes the cover from the first video of a playlist on the screen', async () => {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly onChange: (entries: object[]) => void) {}
+      observe = () => this.onChange([{ isIntersecting: true }]);
+      disconnect = vi.fn();
+    },
+  );
+  const calls = mockServer({
+    'GET /me': me,
+    'GET /playlists': {
+      status: 200,
+      body: [list('p1', 'Гори', { itemCount: 3 }), list('p2', 'Порожній')],
+    },
+    'GET /playlists/p1': {
+      status: 200,
+      body: details({ videos: [{ ...card('v1', 'Говерла'), thumbnailUrl: '/media/v1.jpg?a=1' }] }),
+    },
+  });
+  openPage('/playlists');
+  const link = await screen.findByRole('link', { name: 'Гори' });
+  await waitFor(() =>
+    expect(link.closest('li')?.querySelector('img')).toHaveAttribute('src', '/media/v1.jpg?a=1'),
+  );
+  // An empty playlist has nothing to ask for.
+  expect(calls.some(({ key }) => key === 'GET /playlists/p2')).toBe(false);
 });
 
 it('takes a move back and loads the list again when it has changed', async () => {

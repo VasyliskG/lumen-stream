@@ -7,6 +7,7 @@ import { DataTable } from '../ui/DataTable.tsx';
 import { DialogButton } from '../ui/DialogButton.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Field, SelectField } from '../ui/Field.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { ModerationNav } from './ModerationNav.tsx';
 import { RuleForm } from './RuleForm.tsx';
@@ -23,8 +24,7 @@ export function RulesPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(t.moderation.rulesTitle)}</title>
-      <h1>{t.moderation.rulesAndThresholds}</h1>
-      <ModerationNav />
+      <PageHead title={t.moderation.rulesAndThresholds} tabs={<ModerationNav />} />
       <p className="lead">{t.moderation.rulesLead}</p>
       <Rules />
       <Thresholds />

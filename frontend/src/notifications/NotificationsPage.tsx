@@ -6,7 +6,10 @@ import { notificationsQuery, unreadQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { labelOf, type Messages } from '../i18n/messages.ts';
 import { useVisible } from '../live/useLive.ts';
+import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { Icon, type IconName } from '../ui/Icon.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { reasonText } from '../ui/reasonText.ts';
 import { pageTitle } from '../ui/title.ts';
 
@@ -19,12 +22,12 @@ export function NotificationsPage() {
   useReading(items);
 
   return (
-    <main className="page">
+    <main className="page page-wide">
       <title>{pageTitle(t.notifications.title)}</title>
-      <h1>{t.notifications.title}</h1>
+      <PageHead title={t.notifications.title} />
       {isPending && <p role="status">{t.notifications.loading}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>
-      {data && items.length === 0 && <p className="lead">{t.notifications.empty}</p>}
+      {data && items.length === 0 && <EmptyState icon="bell">{t.notifications.empty}</EmptyState>}
       <ul className="notifications">
         {items.map((item) => (
           <NotificationRow key={item.id} item={item} />
@@ -86,19 +89,41 @@ function NotificationRow({ item }: { item: Notification }) {
 
   return (
     <li className={`notification${readAt ? '' : ' notification-new'}`}>
-      <p className="notification-text">
-        {!readAt && <span className="visually-hidden">{t.notifications.isNew} </span>}
-        {page ? <Link to={page}>{text}</Link> : text}
-      </p>
-      {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
-      {explanation && <p>{explanation}</p>}
-      <p className="notification-facts">
-        <span>{t.format.date(createdAt)}</span>
-        {!page && <span>{t.notifications.unavailable}</span>}
-      </p>
+      <span className={`notification-icon${isBad(kind) ? ' danger' : ''}`}>
+        <Icon name={icons[kind]} />
+      </span>
+      <div>
+        <p className="notification-text">
+          {!readAt && <span className="visually-hidden">{t.notifications.isNew} </span>}
+          {page ? <Link to={page}>{text}</Link> : text}
+        </p>
+        {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
+        {explanation && <p>{explanation}</p>}
+        <p className="notification-facts">
+          <time dateTime={createdAt} title={t.format.dateTime(createdAt)}>
+            {t.format.ago(createdAt)}
+          </time>
+          {!page && <span>{t.notifications.unavailable}</span>}
+        </p>
+      </div>
     </li>
   );
 }
+
+const icons: Record<Notification['kind'], IconName> = {
+  video_published: 'done',
+  video_rejected: 'blocked',
+  video_failed: 'warning',
+  comment_rejected: 'blocked',
+  new_video: 'video',
+  new_comment: 'comment',
+  channel_rejected: 'blocked',
+  playlist_rejected: 'blocked',
+  appeal_approved: 'appeal',
+  appeal_rejected: 'appeal',
+};
+
+const isBad = (kind: Notification['kind']) => /_(rejected|failed)$/.test(kind);
 
 /** Where the news can be seen or fixed. Nothing if the video is not available. */
 function pageOf({ kind, payload: { videoId, appealAbout } }: Notification): string | undefined {

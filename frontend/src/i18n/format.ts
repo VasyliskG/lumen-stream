@@ -7,6 +7,10 @@ const agoUnits: [Intl.RelativeTimeFormatUnit, number][] = [
   ['hour', 60],
 ];
 
+/** Counts days of the calendar where the user is, a day with a change of the clock too. */
+const dayNumber = (date: Date) =>
+  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+
 /** Dates and numbers in the way that is usual for the language. */
 export function createFormat(language: string) {
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 4 });
@@ -21,6 +25,13 @@ export function createFormat(language: string) {
   const day = new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' });
   const dateTime = new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' });
 
+  const time = new Intl.DateTimeFormat(language, { timeStyle: 'short' });
+  const fullDay = new Intl.DateTimeFormat(language, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  const nearDay = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
   const ago = new Intl.RelativeTimeFormat(language);
   return {
     number: (n: number) => number.format(n),
@@ -30,6 +41,19 @@ export function createFormat(language: string) {
     /** A date without the year, for the axis of a chart. */
     day: (iso: string) => day.format(new Date(iso)),
     dateTime: (iso: string) => dateTime.format(new Date(iso)),
+    time: (iso: string) => time.format(new Date(iso)),
+    /** The heading of a day: "Today", "Yesterday", "Friday, December 25" or a date with the year. */
+    calendarDay(iso: string) {
+      const day = new Date(iso);
+      const now = new Date();
+      const daysAgo = dayNumber(now) - dayNumber(day);
+      const isThisYear = day.getFullYear() === now.getFullYear();
+      const text =
+        daysAgo === 0 || daysAgo === 1
+          ? nearDay.format(-daysAgo, 'day')
+          : (isThisYear ? fullDay : date).format(day);
+      return text.charAt(0).toLocaleUpperCase(language) + text.slice(1);
+    },
     /** "3 days ago". Only whole units count, and the last minute is a minute too. */
     ago(iso: string) {
       const minutes = Math.max(1, Math.floor((Date.now() - Date.parse(iso)) / 60_000));

@@ -37,6 +37,8 @@ export default defineConfig({
   projects: [
     { name: 'e2e', testDir: 'e2e', testIgnore: 'models.spec.ts' },
     { name: 'models', testDir: 'e2e', testMatch: 'models.spec.ts' },
+    { name: 'pages-data', testDir: 'pages', testMatch: 'data.setup.ts' },
+    { name: 'pages', testDir: 'pages', dependencies: ['pages-data'] },
     { name: 'load', testDir: 'load', workers: 1 },
   ],
 });

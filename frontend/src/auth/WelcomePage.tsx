@@ -5,8 +5,8 @@ import { api, ApiError, unwrap } from '../api/client.ts';
 import { categoriesQuery, meQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
-import { pageTitle } from '../ui/title.ts';
 import { nextPath } from './guards.ts';
+import { Stage } from './Stage.tsx';
 
 const maxFavourites = 10;
 
@@ -42,9 +42,7 @@ export function WelcomePage() {
   const error = categories.error ?? save.error;
 
   return (
-    <main className="page">
-      <title>{pageTitle(t.auth.topicsTitle)}</title>
-      <h1>{t.auth.topicsTitle}</h1>
+    <Stage title={t.auth.topicsTitle} isWide>
       <p className="lead">{t.auth.topicsLead}</p>
       {categories.data && (
         <fieldset className="topics">
@@ -75,6 +73,6 @@ export function WelcomePage() {
         </button>
         <Link to={next}>{t.auth.skip}</Link>
       </div>
-    </main>
+    </Stage>
   );
 }

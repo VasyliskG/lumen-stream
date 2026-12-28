@@ -48,7 +48,7 @@ it('shows the newest videos to everyone', async () => {
 it('names categories in the chosen language without new requests', async () => {
   const { actions, searches } = openCatalog('/videos?category=7');
   expect(await screen.findByRole('heading', { name: 'Подорожі' })).toBeVisible();
-  await actions.click(screen.getByRole('button', { name: 'English', hidden: true }));
+  await actions.click(screen.getByRole('button', { name: 'EN, English', hidden: true }));
   expect(await screen.findByRole('heading', { name: 'Travel' })).toBeVisible();
   expect(screen.getByRole('link', { name: 'Travel' })).toHaveAttribute('aria-current', 'page');
   // Nobody has translated this one yet.

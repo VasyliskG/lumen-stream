@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import type { Client } from '../api/client.ts';
 import { clientKeysQuery, clientsQuery } from '../api/queries.ts';
 import { useMessages, useText } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
 import { Form } from '../ui/Form.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { useAccessErrors } from './access.ts';
 import { ClientFormFields } from './ClientFormFields.tsx';
@@ -33,10 +34,7 @@ export function ClientPage() {
   return (
     <>
       <title>{pageTitle(title)}</title>
-      <p className="admin-back">
-        <Link to="/admin/clients">{t.admin.allClients}</Link>
-      </p>
-      <h1 className="admin-text">{title}</h1>
+      <PageHead title={title} back={{ to: '/admin/clients', text: t.admin.allClients }} />
       {isPending && <p role="status">{t.admin.loadingClients}</p>}
       <LoadError error={error} describe={clientError} />
       {clients && !client && <p className="lead">{t.admin.clientGone}</p>}

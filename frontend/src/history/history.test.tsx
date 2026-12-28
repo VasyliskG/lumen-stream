@@ -46,12 +46,11 @@ function historyServer(items: HistoryItem[], failures: Record<string, number> = 
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
-  // jsdom has no modal dialogs.
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 it('shows where the user stopped and removes a video', async () => {
   historyServer([item('v1', 'Говерла'), item('v2', 'Море', { isFinished: true })]);
@@ -63,6 +62,10 @@ it('shows where the user stopped and removes a video', async () => {
   );
   expect(screen.getByText('Зупинка на 1:05')).toBeInTheDocument();
   expect(screen.getByText('Переглянуто до кінця')).toBeInTheDocument();
+  expect(screen.getAllByRole('progressbar').map((bar) => bar.getAttribute('value'))).toEqual([
+    String(65 / 120),
+    '1',
+  ]);
 
   await actions.click(screen.getByRole('button', { name: 'Прибрати «Говерла» з історії' }));
   await waitFor(() => expect(screen.queryByText('Говерла')).not.toBeInTheDocument());
@@ -90,6 +93,37 @@ it('clears everything after a confirmation', async () => {
   await actions.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Очистити' }));
   expect(await screen.findByText('Тут з’являться відео, які ви дивилися.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Очистити історію' })).not.toBeInTheDocument();
+  // Its button is gone, and the keyboard must not start from the top of the page.
+  expect(screen.getByRole('heading', { name: 'Історія' })).toHaveFocus();
+});
+
+it('puts videos under the days when they were watched', async () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 28, 0, 30), toFake: ['Date'] });
+  const at = (...day: [number, number, number, number]) => ({
+    watchedAt: new Date(...day).toISOString(),
+  });
+  historyServer([
+    item('v1', 'Говерла', at(2026, 11, 28, 0)),
+    item('v2', 'Море', at(2026, 11, 27, 23)),
+    item('v3', 'Ліс', at(2026, 11, 27, 1)),
+    item('v4', 'Степ', at(2026, 11, 25, 12)),
+    item('v5', 'Дніпро', at(2025, 11, 27, 12)),
+  ]);
+  openPage('/history');
+
+  await screen.findByText('Говерла');
+  const days = screen.getAllByRole('region').map((day) => [
+    within(day).getByRole('heading', { level: 2 }).textContent,
+    within(day)
+      .getAllByRole('heading', { level: 3 })
+      .map((title) => title.textContent),
+  ]);
+  expect(days).toEqual([
+    ['Сьогодні', ['Говерла']],
+    ['Учора', ['Море', 'Ліс']],
+    ['Пʼятниця, 25 грудня', ['Степ']],
+    ['27 груд. 2025 р.', ['Дніпро']],
+  ]);
 });
 
 it('sends a guest to sign in', async () => {

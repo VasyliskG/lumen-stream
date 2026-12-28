@@ -2,11 +2,6 @@
 
 .page-catalog {
   max-width: 120rem;
-  padding-top: var(--space-5);
-}
-
-.page-catalog h1 {
-  overflow-wrap: anywhere;
 }
 
 .page-catalog .filter {

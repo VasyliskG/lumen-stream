@@ -473,3 +473,32 @@ jobs:
       - name: Logs of the servers
         if: failure()
         run: tests/scripts/stack.sh compose logs api worker moderation web
+
+  pages:
+    name: Accessibility and speed of the pages
+    needs: [backend, moderation, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: tests/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: tests/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+        working-directory: tests
+      - run: pnpm typecheck
+        working-directory: tests
+      - run: tests/scripts/stack.sh up
+      - name: Every page with axe and the keyboard
+        run: pnpm pages
+        working-directory: tests
+      # The tests above have left a video on the site.
+      - name: Lighthouse
+        run: tests/scripts/lighthouse.sh
+      - name: Logs of the servers
+        if: failure()
+        run: tests/scripts/stack.sh compose logs api worker moderation web

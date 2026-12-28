@@ -12,6 +12,7 @@ import { useMessages, useText } from '../i18n/context.ts';
 import { labelOf, type Text } from '../i18n/messages.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { categoryLabel } from './findings.ts';
 import { ModerationNav } from './ModerationNav.tsx';
@@ -135,18 +136,20 @@ export function ModerationPage() {
   return (
     <main className="page page-wide queue-page">
       <title>{pageTitle(t.common.workSections.moderation)}</title>
-      <div className="page-head">
-        <h1>{t.common.workSections.moderation}</h1>
-        <button
-          type="button"
-          className="link-button"
-          disabled={queue.isFetching}
-          onClick={() => void queue.refetch()}
-        >
-          {t.moderation.refresh}
-        </button>
-      </div>
-      <ModerationNav />
+      <PageHead
+        title={t.common.workSections.moderation}
+        actions={
+          <button
+            type="button"
+            className="link-button"
+            disabled={queue.isFetching}
+            onClick={() => void queue.refetch()}
+          >
+            {t.moderation.refresh}
+          </button>
+        }
+        tabs={<ModerationNav />}
+      />
       <div className="queue-tools">
         <div className="filter queue-filter">
           <label htmlFor="source">{t.moderation.source}</label>

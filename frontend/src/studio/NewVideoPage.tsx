@@ -1,10 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
-import type { VideoInput } from '../api/client.ts';
+import { Link, useLoaderData, useNavigate } from 'react-router';
+import type { StudioVideo, VideoInput } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { onlyErrors } from '../ui/validate.ts';
 import { Draft, titleFrom } from './draft.ts';
@@ -16,16 +17,29 @@ import { VideoFields } from './VideoFields.tsx';
 import { VideoPath } from './VideoPath.tsx';
 import { readVideo, videoFailure } from './videoInput.ts';
 
+/** Without a description and tags nobody has filled in the form, and the category is
+ * only the first one of the list, see Draft. */
+function writtenBefore({ title, description, categoryId, tags }: StudioVideo): Partial<VideoInput> {
+  return description || tags.length > 0 ? { title, description, categoryId, tags } : { title };
+}
+
 type NewVideo = VideoInput & { file: File | null; rights: boolean };
 
+/** The form of a new video, or of a draft from the list, see openDraft. */
 export function NewVideoPage() {
+  const video = useLoaderData<StudioVideo | null>();
+  // "Add video" in the header leads from a draft to the same page.
+  return <NewVideoForm key={video?.id} video={video} />;
+}
+
+function NewVideoForm({ video }: { video: StudioVideo | null }) {
   const t = useMessages();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const page = useRef<HTMLElement>(null);
-  const [draft] = useState(() => new Draft(queryClient));
+  const [draft] = useState(() => new Draft(queryClient, video?.id));
   const [file, setFile] = useState<File | null>(null);
-  const [videoId, setVideoId] = useState<string>();
+  const [videoId, setVideoId] = useState(video?.id);
   const upload = useUpload(videoId ?? '');
   const isDropping = useFileDrop(page);
 
@@ -52,7 +66,9 @@ export function NewVideoPage() {
   }
 
   const hint = !upload
-    ? t.studio.waiting.file
+    ? video
+      ? t.studio.waiting.draft
+      : t.studio.waiting.file
     : upload.error
       ? undefined
       : upload.isSent
@@ -62,10 +78,10 @@ export function NewVideoPage() {
   return (
     <main ref={page} className={`page${isDropping ? ' page-dropping' : ''}`}>
       <title>{pageTitle(t.studio.newVideo)}</title>
-      <h1>{t.studio.newVideo}</h1>
+      <PageHead title={t.studio.newVideo} back={{ to: '/studio', text: t.studio.toList }} />
       <VideoPath status="awaiting_upload" hint={hint} />
       <Form<NewVideo>
-        submitLabel={t.studio.upload}
+        submitLabel={t.studio.sendVideo}
         read={(data) => ({
           ...readVideo(data),
           file,
@@ -93,7 +109,7 @@ export function NewVideoPage() {
               onChange={({ target }) => choose(target.files?.[0] ?? null)}
             />
             {videoId && <UploadProgress videoId={videoId} isDraft />}
-            <VideoFields errors={errors} />
+            <VideoFields errors={errors} video={video ? writtenBefore(video) : undefined} />
             <div>
               <label className="check">
                 <input

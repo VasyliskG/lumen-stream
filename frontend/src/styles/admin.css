@@ -128,19 +128,6 @@
   }
 }
 
-.admin-title {
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.admin-text {
-  overflow-wrap: anywhere;
-}
-
-.admin-back {
-  margin-bottom: 0.5rem;
-}
-
 .admin-search {
   display: grid;
   grid-template-columns: 1fr auto;

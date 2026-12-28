@@ -8,11 +8,14 @@ import { AppealBox } from '../social/AppealBox.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon } from '../ui/Icon.tsx';
-import { pageTitle } from '../ui/title.ts';
+import { PageHead } from '../ui/PageHead.tsx';
+import { focusTitle, pageTitle } from '../ui/title.ts';
+import { DeleteVideo } from './DeleteVideo.tsx';
 import { canWatch, isVideoStatus, videoStatuses } from './status.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { StudioTabs } from './StudioTabs.tsx';
 import { UploadProgress } from './UploadProgress.tsx';
+import { useUpload } from './uploads.ts';
 import { VideoStatus } from './VideoStatus.tsx';
 
 /** All videos of the author. */
@@ -32,14 +35,16 @@ export function StudioPage() {
   return (
     <main className="page page-wide">
       <title>{pageTitle(t.studio.myVideos)}</title>
-      <StudioTabs />
-      <div className="page-head">
-        <h1>{t.studio.myVideos}</h1>
-        <Link to="/studio/new" className="button">
-          <Icon name="add" />
-          {t.studio.addVideo}
-        </Link>
-      </div>
+      <PageHead
+        title={t.studio.myVideos}
+        actions={
+          <Link to="/studio/new" className="button">
+            <Icon name="add" />
+            {t.studio.addVideo}
+          </Link>
+        }
+        tabs={<StudioTabs />}
+      />
 
       {(status || videos.length > 0) && (
         <div className="filter">
@@ -97,12 +102,16 @@ export function StudioPage() {
 function VideoRow({ video }: { video: StudioVideo }) {
   const t = useMessages();
   const { id, title, status } = video;
+  const upload = useUpload(id);
   const isReady = canWatch(status);
+  // The tab with the form was closed, or the file did not get to the server.
+  const isDraft = status === 'awaiting_upload' && !upload;
+  const page = isDraft ? `/studio/new?draft=${id}` : `/studio/videos/${id}`;
   return (
     <li className="studio-row">
       <Thumbnail video={video} />
       <h2>
-        <Link to={`/studio/videos/${id}`}>{title}</Link>
+        <Link to={page}>{title}</Link>
       </h2>
       <div className="studio-row-state">
         <VideoStatus video={video} />
@@ -111,7 +120,7 @@ function VideoRow({ video }: { video: StudioVideo }) {
       </div>
       <p className="studio-row-date">{t.studio.created(t.format.date(video.createdAt))}</p>
       <p className="studio-row-views">{isReady && t.common.views(video.viewCount)}</p>
-      <p className="studio-row-actions">
+      <div className="studio-row-actions">
         {isReady && (
           <>
             <Link to={`/videos/${id}`} aria-label={t.studio.watchVideo(title)}>
@@ -122,7 +131,20 @@ function VideoRow({ video }: { video: StudioVideo }) {
             </Link>
           </>
         )}
-      </p>
+        {isDraft && (
+          <>
+            <Link to={page} aria-label={t.studio.continueDraft(title)}>
+              {t.studio.continue}
+            </Link>
+            <DeleteVideo
+              video={video}
+              label={t.common.delete}
+              fullLabel={t.studio.deleteOne(title)}
+              onDone={focusTitle}
+            />
+          </>
+        )}
+      </div>
     </li>
   );
 }

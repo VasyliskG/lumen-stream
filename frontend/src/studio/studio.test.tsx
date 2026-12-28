@@ -167,7 +167,7 @@ describe('new video', () => {
     await actions.selectOptions(screen.getByLabelText('Категорія'), 'Подорожі');
     await actions.type(screen.getByLabelText('Теги'), 'Гори, гори, Карпати,');
     await actions.click(screen.getByRole('checkbox', { name: /маю права/ }));
-    await actions.click(screen.getByRole('button', { name: 'Завантажити' }));
+    await actions.click(screen.getByRole('button', { name: 'Надіслати на обробку' }));
   }
 
   const draft = {
@@ -260,7 +260,7 @@ describe('new video', () => {
   it('is not created without a file, a category and the rights', async () => {
     const calls = mockServer({ ...me, 'GET /categories': { status: 200, body: categories } });
     const { actions } = openPage('/studio/new');
-    await actions.click(await screen.findByRole('button', { name: 'Завантажити' }));
+    await actions.click(await screen.findByRole('button', { name: 'Надіслати на обробку' }));
 
     expect(screen.getByLabelText('Файл')).toHaveAccessibleDescription('Виберіть файл із відео');
     expect(screen.getByLabelText('Категорія')).toBeInvalid();
@@ -270,8 +270,85 @@ describe('new video', () => {
     fireEvent.change(screen.getByLabelText('Файл'), {
       target: { files: [new File(['x'], 'notes.txt')] },
     });
-    await actions.click(screen.getByRole('button', { name: 'Завантажити' }));
+    await actions.click(screen.getByRole('button', { name: 'Надіслати на обробку' }));
     expect(calls.every((call) => call.key.startsWith('GET'))).toBe(true);
+  });
+});
+
+describe('draft of a closed tab', () => {
+  const upload = {
+    status: 200,
+    body: { url: 'http://site/media/signed', expiresAt: '2026-12-24T10:00:00Z' },
+  };
+  const server = (saved: StudioVideo) => {
+    let items = [saved];
+    return mockServer({
+      ...me,
+      'GET /categories': { status: 200, body: categories },
+      'GET /studio/videos': () => list(...items),
+      [`GET /studio/videos/${videoId}`]: { status: 200, body: saved },
+      [`PUT /studio/videos/${videoId}`]: { status: 200, body: saved },
+      [`DELETE /studio/videos/${videoId}`]: () => {
+        items = [];
+        return { status: 204 };
+      },
+      [`POST /studio/videos/${videoId}/upload`]: upload,
+      [`POST /studio/videos/${videoId}/upload/complete`]: { status: 202, body: saved },
+    });
+  };
+  const goOn = { name: `Продовжити «${video.title}»` };
+
+  it('is continued from the list with a new file', async () => {
+    const calls = server(video);
+    const { actions, location } = openPage('/studio');
+    await actions.click(await screen.findByRole('link', goOn));
+
+    expect(await screen.findByLabelText('Назва')).toHaveValue(video.title);
+    expect(screen.getByLabelText('Опис')).toHaveValue(video.description);
+    await waitFor(() => expect(screen.getByLabelText('Категорія')).toHaveValue('7'));
+    await actions.upload(screen.getByLabelText('Файл'), file());
+    await actions.click(screen.getByRole('checkbox', { name: /маю права/ }));
+    await actions.click(screen.getByRole('button', { name: 'Надіслати на обробку' }));
+    await waitFor(() => expect(location()).toBe('/studio'));
+    const keys = calls.map(({ key }) => key);
+    expect(keys).toContain(`PUT /studio/videos/${videoId}`);
+    expect(keys).not.toContain('POST /studio/videos');
+  });
+
+  it('stays in the list when the author leaves the form again', async () => {
+    const calls = server(video);
+    const { actions } = openPage(`/studio/new?draft=${videoId}`);
+    await actions.upload(await screen.findByLabelText('Файл'), file());
+    await screen.findByRole('progressbar');
+    await actions.click(screen.getByRole('link', { name: 'Скасувати' }));
+    expect(await screen.findByRole('link', goOn)).toBeInTheDocument();
+    expect(uploads.get(videoId)).toBeUndefined();
+    expect(calls.some(({ key }) => key.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('asks for a category that the author has not chosen', async () => {
+    server({ ...video, description: '', tags: [], categoryId: 1 });
+    openPage(`/studio/new?draft=${videoId}`);
+    await screen.findByRole('option', { name: 'Освіта' });
+    expect(screen.getByLabelText('Категорія')).toHaveValue('');
+  });
+
+  it('is deleted from the list', async () => {
+    server(video);
+    const { actions } = openPage('/studio');
+    await actions.click(await screen.findByRole('button', { name: `Видалити «${video.title}»` }));
+    await actions.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: 'Видалити' }),
+    );
+    await waitFor(() => expect(screen.queryByRole('link', goOn)).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Мої відео' })).toHaveFocus();
+  });
+
+  it('opens as a usual video when it already has a file', async () => {
+    server({ ...video, status: 'published' });
+    const { location } = openPage(`/studio/new?draft=${videoId}`);
+    await screen.findByRole('heading', { name: video.title });
+    expect(location()).toBe(`/studio/videos/${videoId}`);
   });
 });
 
@@ -369,10 +446,6 @@ describe('own video', () => {
   });
 
   it('is deleted after a confirmation', async () => {
-    // jsdom has no modal dialogs.
-    HTMLDialogElement.prototype.showModal = function () {
-      this.open = true;
-    };
     const calls = mockServer({
       ...me,
       'GET /categories': { status: 200, body: categories },

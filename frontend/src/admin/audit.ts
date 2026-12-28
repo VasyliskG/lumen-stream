@@ -65,7 +65,15 @@ const isInSentence = (key: string, targetType: string) =>
   inSentence.includes(key) && targetType !== 'category';
 
 /** These identifiers tell nothing to people, the rest of the entry does. */
-const technical = ['checkId', 'caseId', 'contentVersion', 'moderatorRef', 'appliedBy'];
+const technical = [
+  'id',
+  'createdAt',
+  'checkId',
+  'caseId',
+  'contentVersion',
+  'moderatorRef',
+  'appliedBy',
+];
 
 export function describeDetails(t: Messages, entry: AuditEntry): Fact[] {
   const { action, details, targetType, targetId } = entry;
@@ -85,6 +93,7 @@ export function describeDetails(t: Messages, entry: AuditEntry): Fact[] {
   const before = named(details.before);
   const after = named(details.after);
   for (const key of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
+    if (isKnown && technical.includes(key)) continue;
     const [old, current] = [before?.[key], after?.[key]];
     if (!before || !after) {
       if (!isKnown || !isInSentence(key, targetType))

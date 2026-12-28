@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { historyQuery, meQuery } from '../api/queries.ts';
+import { watchedPart } from './watchedPart.ts';
 
 /**
  * The watched part of videos, from 0 to 1, by the identifier of the video. Lists of
@@ -11,10 +12,9 @@ export function useProgress(): ReadonlyMap<string, number> {
   const { data } = useInfiniteQuery({ ...historyQuery, enabled: Boolean(user) });
   const progress = new Map<string, number>();
   if (!user) return progress;
-  for (const { video, positionMs, isFinished } of data?.pages.flatMap((page) => page.items) ?? []) {
-    if (!isFinished && positionMs > 0 && video.durationMs) {
-      progress.set(video.id, Math.min(1, positionMs / video.durationMs));
-    }
+  for (const item of data?.pages.flatMap((page) => page.items) ?? []) {
+    const part = watchedPart(item);
+    if (part) progress.set(item.video.id, part);
   }
   return progress;
 }

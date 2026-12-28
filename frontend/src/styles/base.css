@@ -29,7 +29,7 @@
   /* Texts on a button that is filled with one of the colours above. */
   --on-action: light-dark(#ffffff, #151a33);
   /* A pressed button or a marked choice. */
-  --chosen: light-dark(#dfe4fb, #36417a);
+  --chosen: light-dark(#dfe4fb, #303a6e);
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -131,16 +131,11 @@ textarea {
 .page {
   width: 100%;
   max-width: 52rem;
-  margin-inline: auto;
-  padding: clamp(var(--space-5), 5vh, var(--space-7)) var(--gutter) 4rem;
+  padding: var(--space-5) var(--gutter) 4rem;
 }
 
 .page-wide {
   max-width: 72rem;
-}
-
-.page > p:has(> a:only-child) {
-  margin-bottom: 0.75rem;
 }
 
 .page > .button {
@@ -157,14 +152,26 @@ textarea {
   font-size: var(--text-lg);
 }
 
-.page-head,
-.page-actions {
+/* As high as a button, so the tabs stand in one place on all pages of a section. */
+.page-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-3) var(--space-5);
+  min-height: 2.75rem;
 }
 
-.page-head {
-  justify-content: space-between;
+.page-head h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Gets the focus only from a script, when the button that had it is gone. */
+.page-head h1:focus {
+  outline: none;
+}
+
+.page-back {
+  margin-bottom: var(--space-1);
 }

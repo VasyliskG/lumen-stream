@@ -236,10 +236,6 @@
 
 /* The list of videos: cards on a phone, columns under headings on a wide screen */
 
-.studio-title {
-  overflow-wrap: anywhere;
-}
-
 .studio-videos {
   margin: var(--space-4) 0 var(--space-5);
   padding: 0;
@@ -305,6 +301,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2) var(--space-5);
+}
+
+.studio-row-actions .link-button {
+  padding: 0;
+}
+
+.studio-row-actions .dialog .link-button {
+  padding-block: 0.5rem;
 }
 
 .studio-columns {

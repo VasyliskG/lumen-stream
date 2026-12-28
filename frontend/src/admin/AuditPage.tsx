@@ -3,7 +3,9 @@ import type { AuditEntry } from '../api/client.ts';
 import { auditQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Cell, DataTable } from '../ui/DataTable.tsx';
+import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { AdminTabs } from './AdminTabs.tsx';
 import { actionText, actorName, describeDetails } from './audit.ts';
 import { LoadError } from './LoadError.tsx';
 
@@ -16,7 +18,7 @@ export function AuditPage() {
   return (
     <>
       <title>{pageTitle(t.admin.audit)}</title>
-      <h1>{t.admin.audit}</h1>
+      <PageHead title={t.admin.audit} tabs={<AdminTabs />} />
       <p className="lead">{t.admin.auditLead}</p>
       {audit.isPending && <p role="status">{t.admin.loadingAudit}</p>}
       <LoadError error={audit.error} />
