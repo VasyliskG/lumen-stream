@@ -64,6 +64,8 @@ adb shell cmd uimode night no
 adb shell settings put system font_scale 1.0
 language uk-UA
 
+# An open application would notice it at once, and the notice would not outlive the restart.
+adb shell am force-stop "$app"
 sql "DELETE FROM sessions"
 flow closed
 sql "UPDATE videos SET status = 'rejected' WHERE id = '$video'"
