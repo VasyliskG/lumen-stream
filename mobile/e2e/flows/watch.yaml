@@ -33,7 +33,8 @@ appId: ua.lumenstream.dev
     notVisible: .*Глибина фрактала.*
     timeout: 30000
 - takeScreenshot: 2-search
-- tapOn: Aurora.*
+# The colon tells the video from the search field.
+- tapOn: 'Aurora: .*'
 - extendedWaitUntil:
     visible: .*Подобається · 0.*
     timeout: 30000

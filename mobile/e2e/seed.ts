@@ -28,7 +28,10 @@ async function signUp(email: string, displayName: string) {
 const draw = (source: string) =>
   compose(
     ...['exec', '-T', 'worker', 'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source],
-    ...['-t', '60', '-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov', 'pipe:1'],
+    // The whole file goes through the memory, so it has to stay small.
+    ...['-t', '60', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
+    ...['-b:v', '500k', '-maxrate', '700k', '-bufsize', '1400k'],
+    ...['-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov', 'pipe:1'],
   );
 
 async function publish(token: string, title: string, source: string) {

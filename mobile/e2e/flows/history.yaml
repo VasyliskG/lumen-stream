@@ -9,7 +9,7 @@ appId: ua.lumenstream.dev
     visible: Aurora.*Зупинка на.*
     timeout: 30000
 - takeScreenshot: 4-history
-- tapOn: Aurora.*
+- tapOn: 'Aurora: .*'
 - extendedWaitUntil:
     visible: .*Подобається · 1.*
     timeout: 30000

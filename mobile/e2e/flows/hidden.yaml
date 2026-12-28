@@ -1,7 +1,7 @@
 # A moderator has hidden the video after the list was loaded.
 appId: ua.lumenstream.dev
 ---
-- tapOn: Aurora.*
+- tapOn: 'Aurora: .*'
 - extendedWaitUntil:
     visible: Відео недоступне
     timeout: 30000

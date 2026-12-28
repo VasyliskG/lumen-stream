@@ -7,4 +7,5 @@ appId: ua.lumenstream.dev
     timeout: 30000
 - takeScreenshot: 7-session-closed
 - tapOn: Закрити
-- assertVisible: Aurora.*
+- scrollUntilVisible:
+    element: 'Aurora: .*'
