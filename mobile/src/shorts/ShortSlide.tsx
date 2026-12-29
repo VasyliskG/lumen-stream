@@ -115,7 +115,7 @@ export function ShortSlide(props: Props) {
               />
             )}
           </View>
-          <Txt style={styles.text} numberOfLines={2}>
+          <Txt testID={isCurrent ? 'short-title' : undefined} style={styles.text} numberOfLines={2}>
             {video.title}
           </Txt>
           {description !== '' && (

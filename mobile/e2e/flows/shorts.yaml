@@ -12,17 +12,21 @@ appId: ua.lumenstream.dev
     timeout: 4000
     optional: true
 - takeScreenshot: 4-shorts-1
+- copyTextFrom:
+    id: short-title
+- evalScript: ${output.first = maestro.copiedText}
 - repeat:
     times: 3
     commands:
       - swipe:
-          start: 50%, 55%
-          end: 50%, 15%
-          duration: 300
+          start: 50%, 60%
+          end: 50%, 25%
+          duration: 200
       - extendedWaitUntil:
           visible: This text never appears
           timeout: 4000
           optional: true
+- assertNotVisible: ${output.first}
 - takeScreenshot: 4-shorts-4
 - tapOn: .*Подобається · 0.*
 - extendedWaitUntil:

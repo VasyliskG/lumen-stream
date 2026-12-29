@@ -43,6 +43,9 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
   const closeComments = useCallback(() => setCommented(undefined), []);
   const { height } = size;
 
+  // One more for the page after the last video.
+  const pages = Array.from({ length: shorts.length + 1 }, (_page, index) => index * height);
+
   const isNearEnd = current >= shorts.length - pageAhead;
   useEffect(() => {
     if (isNearEnd) onNearEnd();
@@ -76,7 +79,10 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
           data={shorts}
           keyExtractor={({ video }) => video.id}
           importantForAccessibility={commentedId ? 'no-hide-descendants' : 'auto'}
-          pagingEnabled
+          // Any flick leads to the next video and never further. With pagingEnabled a short
+          // one would come back, because it needs a half of the screen.
+          snapToOffsets={pages}
+          disableIntervalMomentum
           showsVerticalScrollIndicator={false}
           getItemLayout={(_data, index) => ({ length: height, offset: height * index, index })}
           initialNumToRender={2}
