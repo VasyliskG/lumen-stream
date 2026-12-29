@@ -15,7 +15,8 @@ export function shortCommandOf(event: KeyboardEvent): ShortCommand | undefined {
     const isWriting = element instanceof HTMLTextAreaElement && element.value !== '';
     return isWriting || element.closest('dialog, [popover]') ? undefined : 'close';
   }
-  if (isInComments || element.closest(typing)) return undefined;
+  // In an open menu the keys must not take the video away.
+  if (isInComments || element.closest('[popover]') || element.closest(typing)) return undefined;
   if (key === 'ArrowDown') return 'next';
   if (key === 'ArrowUp') return 'previous';
   if (key === ' ') return element.closest(pressable) ? undefined : 'pause';

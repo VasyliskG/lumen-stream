@@ -360,6 +360,27 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
   /me/categories:
+    get:
+      operationId: getMyCategories
+      tags:
+      - recommendations
+      summary: Favourite categories
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categoryIds:
+                    type: array
+                    items:
+                      type: integer
+                required:
+                - categoryIds
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     put:
       operationId: setMyCategories
       tags:
@@ -387,6 +408,161 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /me/hidden-videos:
+    get:
+      operationId: listHiddenVideos
+      tags:
+      - recommendations
+      summary: Videos that the user has hidden
+      description: >-
+        The latest first. Only published videos are here.
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoCardPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/hidden-videos/{videoId}:
+    put:
+      operationId: hideVideo
+      tags:
+      - recommendations
+      summary: Do not recommend a video
+      description: >-
+        It disappears from `/feed`, `/shorts` and the similar videos, also from the next pages of an open feed. Similar
+        videos go lower in new feeds. Search, the catalog, subscriptions and the page of the channel do not change.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: showVideo
+      tags:
+      - recommendations
+      summary: Recommend a video again
+      description: >-
+        Without a mark it changes nothing.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /me/hidden-channels:
+    get:
+      operationId: listHiddenChannels
+      tags:
+      - recommendations
+      summary: Channels that the user has hidden
+      description: >-
+        The latest first.
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelRefPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/hidden-channels/{channelId}:
+    put:
+      operationId: hideChannel
+      tags:
+      - recommendations
+      summary: Do not recommend a channel
+      description: >-
+        Works like a hidden video for all videos of the channel, but other channels do not go lower. A subscription stays.
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: showChannel
+      tags:
+      - recommendations
+      summary: Recommend a channel again
+      description: >-
+        Without a mark it changes nothing.
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /me/feed-reset:
+    post:
+      operationId: resetFeed
+      tags:
+      - recommendations
+      summary: Start the recommendations from a clean slate
+      description: >-
+        The feeds forget all earlier views, likes, playlists and skips of the user. The history, the likes, the playlists,
+        the subscriptions, the favourite categories and the hidden videos and channels stay.
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /channels:
     post:
       operationId: createChannel
@@ -3249,9 +3425,21 @@ components:
           - content
           - popular
           - new
+        similarTo:
+          type:
+          - string
+          - 'null'
+          description: >-
+            The title of the video that has brought this one here. It is null for other reasons and when that video is not
+            in the history of the viewer any more.
+        isSubscribed:
+          type: boolean
+          description: To the channel; always false for guests
       required:
       - video
       - source
+      - similarTo
+      - isSubscribed
     Short:
       type: object
       properties:
@@ -3286,6 +3474,11 @@ components:
           - popular
           - new
           - link
+        similarTo:
+          type:
+          - string
+          - 'null'
+          description: The same as in `FeedItem`
       required:
       - video
       - description
@@ -3297,6 +3490,7 @@ components:
       - isLiked
       - isSubscribed
       - source
+      - similarTo
     CommentInput:
       type: object
       properties:

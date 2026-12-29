@@ -38,12 +38,15 @@ func NewService(pool *pgxpool.Pool, files *storage.Storage, rdb *redis.Client) *
 }
 
 // Similar returns published videos similar to one that the viewer may see, the
-// most similar first. A hidden video gives video.ErrNotFound.
+// most similar first. What the viewer has hidden is left out. A video that the viewer
+// may not see gives video.ErrNotFound.
 func (s *Service) Similar(ctx context.Context, viewer video.Viewer, id uuid.UUID) ([]catalog.Card, error) {
 	if err := video.CheckWatchable(ctx, s.pool, viewer, id); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListSimilar(ctx, recommendationdb.ListSimilarParams{VideoID: id, MaxRows: similarVideos})
+	rows, err := s.q.ListSimilar(ctx, recommendationdb.ListSimilarParams{
+		VideoID: id, ViewerID: viewer.ID, MaxRows: similarVideos,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list similar videos: %w", err)
 	}
@@ -53,7 +56,7 @@ func (s *Service) Similar(ctx context.Context, viewer video.Viewer, id uuid.UUID
 			picked = append(picked, r.ID)
 		}
 		alike, err := s.q.ListAlike(ctx, recommendationdb.ListAlikeParams{
-			VideoID: id, Picked: picked, MaxRows: int32(missing), //nolint:gosec // at most 12
+			VideoID: id, Picked: picked, ViewerID: viewer.ID, MaxRows: int32(missing), //nolint:gosec // at most 12
 		})
 		if err != nil {
 			return nil, fmt.Errorf("list videos with the same tags: %w", err)

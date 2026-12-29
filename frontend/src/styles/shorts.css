@@ -102,7 +102,7 @@
   overscroll-behavior: contain;
 }
 
-.short :is(a, button, dialog),
+.short :is(a, button, dialog, [popover]),
 .short-text:has([aria-expanded='true']) {
   pointer-events: auto;
 }

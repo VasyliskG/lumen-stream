@@ -3,7 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FeedItem } from '../api/client.ts';
 import { mockServer, openPage } from '../test/app.tsx';
 
-const item = (id: string, title: string, source: FeedItem['source']): FeedItem => ({
+const item = (
+  id: string,
+  title: string,
+  source: FeedItem['source'],
+  change: Partial<FeedItem> = {},
+): FeedItem => ({
   video: {
     id,
     title,
@@ -15,6 +20,9 @@ const item = (id: string, title: string, source: FeedItem['source']): FeedItem =
     publishedAt: '2026-12-24T09:00:00Z',
   },
   source,
+  similarTo: null,
+  isSubscribed: false,
+  ...change,
 });
 const page = (items: FeedItem[], nextCursor: string | null = null) => ({
   status: 200,

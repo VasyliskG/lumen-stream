@@ -84,6 +84,15 @@ var access = map[string][]string{
 	"GET /api/v1/me":             users,
 	"PUT /api/v1/me/categories":  users,
 
+	"GET /api/v1/me/categories":                     users,
+	"GET /api/v1/me/hidden-videos":                  users,
+	"PUT /api/v1/me/hidden-videos/{videoId}":        users,
+	"DELETE /api/v1/me/hidden-videos/{videoId}":     users,
+	"GET /api/v1/me/hidden-channels":                users,
+	"PUT /api/v1/me/hidden-channels/{channelId}":    users,
+	"DELETE /api/v1/me/hidden-channels/{channelId}": users,
+	"POST /api/v1/me/feed-reset":                    users,
+
 	"GET /api/v1/auth/settings":              everyone,
 	"POST /api/v1/auth/email-confirmation":   everyone,
 	"POST /api/v1/auth/password-reset":       everyone,
@@ -256,6 +265,12 @@ var foreign = map[string]struct {
 	"PUT /api/v1/channels/{channelId}/subscription":    {nil, 204}, // public
 	"DELETE /api/v1/channels/{channelId}/subscription": {nil, 204},
 	"GET /api/v1/channels/{channelId}/videos":          {nil, 200}, // only published ones
+
+	"PUT /api/v1/me/hidden-videos/{videoId}": {nil, 404},
+	// Own marks only; TestHiddenMarksAreOwn checks that those of others stay.
+	"DELETE /api/v1/me/hidden-videos/{videoId}":     {nil, 204},
+	"PUT /api/v1/me/hidden-channels/{channelId}":    {nil, 204}, // public
+	"DELETE /api/v1/me/hidden-channels/{channelId}": {nil, 204},
 
 	"GET /api/v1/videos/{videoId}":                              {nil, 404},
 	"GET /api/v1/videos/{videoId}/hls/{playlist}":               {nil, 404},

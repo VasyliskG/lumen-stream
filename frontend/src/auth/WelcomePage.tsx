@@ -3,12 +3,11 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, unwrap } from '../api/client.ts';
 import { categoriesQuery, meQuery } from '../api/queries.ts';
+import { TopicChoice } from '../feed/TopicChoice.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { nextPath } from './guards.ts';
 import { Stage } from './Stage.tsx';
-
-const maxFavourites = 10;
 
 /** The first step after registration: topics for the first recommendations. */
 export function WelcomePage() {
@@ -34,12 +33,6 @@ export function WelcomePage() {
     },
   });
 
-  function toggle(id: number) {
-    const changed = new Set(chosen);
-    if (!changed.delete(id)) changed.add(id);
-    setChosen(changed);
-  }
-
   const error = categories.error ?? save.error;
 
   return (
@@ -47,20 +40,7 @@ export function WelcomePage() {
       {user?.mustConfirmEmail && <p className="lead">{t.account.confirmLetter(user.email)}</p>}
       <p className="lead">{t.auth.topicsLead}</p>
       {categories.data && (
-        <fieldset className="topics">
-          <legend>{t.auth.topicsLimit(maxFavourites)}</legend>
-          {categories.data.map((category) => (
-            <label key={category.id} className="topic">
-              <input
-                type="checkbox"
-                checked={chosen.has(category.id)}
-                disabled={chosen.size >= maxFavourites && !chosen.has(category.id)}
-                onChange={() => toggle(category.id)}
-              />
-              <span>{t.common.categoryName(category)}</span>
-            </label>
-          ))}
-        </fieldset>
+        <TopicChoice categories={categories.data} chosen={chosen} onChange={setChosen} />
       )}
       {categories.isPending && <p role="status">{t.auth.loadingTopics}</p>}
       <div role="alert">{error && <p className="form-error">{errorMessage(error)(t)}</p>}</div>

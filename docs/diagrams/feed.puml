@@ -19,7 +19,8 @@ opt older than a minute
   api -> api : popular and new videos,\nfactors of channels
 end
 opt signed in
-  api -> db : votes and favourite categories of the viewer,\nneighbours of the liked videos
+  api -> db : votes after the last reset, favourite categories,\nhidden videos and channels of the viewer,\nneighbours of the liked and hidden videos
+  api -> api : leave out the hidden ones,\nlower the videos similar to them
   opt GET /shorts
     api -> db : skipped videos and their neighbours
     api -> api : hide the skipped videos,\nlower the similar ones
@@ -28,7 +29,7 @@ opt signed in
 end
 api -> api : fill the places with videos of this format:\nsimilar, latest votes,\nnew, popular; at most 2 videos\nof a channel in a row
 api -> db : cards, published videos only
-api -> redis : the order, for 2 hours
+api -> redis : the order with the reasons, for 2 hours
 api --> v : videos with the source of each one, cursor
 
 == Next page ==
@@ -37,7 +38,7 @@ api -> redis : the order
 alt the order is gone
   api --> v : 400, start from the first page
 else
-  api -> db : cards, published videos only
+  api -> db : cards, published videos only,\nwithout those hidden in the meantime
   api --> v : next videos, cursor
 end
 @enduml

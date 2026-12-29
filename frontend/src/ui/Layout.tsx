@@ -118,6 +118,10 @@ function Account() {
             </Link>
           ))}
         </nav>
+        <Link to="/interests" className="menu-item">
+          <Icon name="lamp" />
+          {t.interests.title}
+        </Link>
         <Link to="/settings" className="menu-item">
           <Icon name="settings" />
           {t.account.title}

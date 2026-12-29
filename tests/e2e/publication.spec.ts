@@ -51,8 +51,8 @@ test('a viewer finds a new video, watches it, likes it and gets a similar one', 
   await expect(async () => {
     await viewer.goto('/');
     const card = viewer.getByRole('listitem').filter({ hasText: similar });
-    // This note means "because of what you liked"; a guest would see "Нове відео".
-    await expect(card.getByText('За вашими темами')).toBeVisible({ timeout: 3_000 });
+    // The note names the video from the history; a guest would see "Нове відео".
+    await expect(card.getByText(`Схоже на «${watched}»`)).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 90_000 });
   await expect(viewer.getByRole('link', { name: watched })).toHaveCount(0);
 });

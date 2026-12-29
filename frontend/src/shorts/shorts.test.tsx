@@ -58,6 +58,7 @@ const short = (id: string, change: Partial<Short> = {}): Short => ({
   isLiked: false,
   isSubscribed: false,
   source: 'popular',
+  similarTo: null,
   ...change,
 });
 const page = (items: Short[], nextCursor: string | null = null) => ({
@@ -331,6 +332,46 @@ it('tells the server about a skipped video, but not about one that was watched',
   await actions.keyboard('{ArrowUp}');
   await waitFor(() => expect(location()).toBe('/shorts/v2'));
   expect(kinds(calls, 'v3')).not.toContain('skip');
+});
+
+it('hides a video or a channel and goes on from the same place', async () => {
+  const other = { id: 'c2', handle: 'more', title: 'Море' };
+  mockServer({
+    ...signedIn,
+    ...events,
+    'GET /shorts': page([
+      short('v1'),
+      short('v2', { video: { ...card('v2'), channel: other } }),
+      short('v3'),
+    ]),
+    'PUT /me/hidden-channels/c1': { status: 204 },
+    'DELETE /me/hidden-channels/c1': { status: 204 },
+  });
+  const { actions, location } = openPage('/shorts');
+  await shown('v1');
+  const [button] = await screen.findAllByRole('button', {
+    name: 'Не рекомендувати канал',
+    hidden: true,
+  });
+  if (!button) throw new Error('No button');
+  await actions.click(button);
+  const undo = await screen.findByRole('button', { name: 'Скасувати' });
+  expect(undo).toHaveFocus();
+  // The hidden video does not play, and v3 of the same channel is gone.
+  await waitFor(() => expect(FakeHls.playing()).toEqual(['v2']));
+  await actions.click(undo);
+  await waitFor(() => expect(FakeHls.playing().sort()).toEqual(['v1', 'v2']));
+
+  const [again] = await screen.findAllByRole('button', {
+    name: 'Не рекомендувати канал',
+    hidden: true,
+  });
+  if (!again) throw new Error('No button');
+  await actions.click(again);
+  await actions.keyboard('{ArrowDown}');
+  await waitFor(() => expect(location()).toBe('/shorts/v2'));
+  await actions.keyboard('{ArrowDown}');
+  expect(await screen.findByText(/Це всі короткі відео/)).toBeVisible();
 });
 
 it('stands on the home page and leads to the feed', async () => {

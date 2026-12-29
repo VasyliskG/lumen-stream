@@ -244,10 +244,119 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Favourite categories */
+    get: operations['getMyCategories'];
     /** Choose favourite categories for the first feed */
     put: operations['setMyCategories'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/hidden-videos': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Videos that the user has hidden
+     * @description The latest first. Only published videos are here.
+     */
+    get: operations['listHiddenVideos'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/hidden-videos/{videoId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Do not recommend a video
+     * @description It disappears from `/feed`, `/shorts` and the similar videos, also from the next pages of an open feed. Similar videos go lower in new feeds. Search, the catalog, subscriptions and the page of the channel do not change.
+     */
+    put: operations['hideVideo'];
+    post?: never;
+    /**
+     * Recommend a video again
+     * @description Without a mark it changes nothing.
+     */
+    delete: operations['showVideo'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/hidden-channels': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Channels that the user has hidden
+     * @description The latest first.
+     */
+    get: operations['listHiddenChannels'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/hidden-channels/{channelId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Do not recommend a channel
+     * @description Works like a hidden video for all videos of the channel, but other channels do not go lower. A subscription stays.
+     */
+    put: operations['hideChannel'];
+    post?: never;
+    /**
+     * Recommend a channel again
+     * @description Without a mark it changes nothing.
+     */
+    delete: operations['showChannel'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/me/feed-reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Start the recommendations from a clean slate
+     * @description The feeds forget all earlier views, likes, playlists and skips of the user. The history, the likes, the playlists, the subscriptions, the favourite categories and the hidden videos and channels stay.
+     */
+    post: operations['resetFeed'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1616,6 +1725,10 @@ export interface components {
        * @enum {string}
        */
       source: 'item_based' | 'content' | 'popular' | 'new';
+      /** @description The title of the video that has brought this one here. It is null for other reasons and when that video is not in the history of the viewer any more. */
+      similarTo: string | null;
+      /** @description To the channel; always false for guests */
+      isSubscribed: boolean;
     };
     Short: {
       video: components['schemas']['VideoCard'];
@@ -1636,6 +1749,8 @@ export interface components {
        * @enum {string}
        */
       source: 'item_based' | 'content' | 'popular' | 'new' | 'link';
+      /** @description The same as in `FeedItem` */
+      similarTo: string | null;
     };
     CommentInput: {
       body: string;
@@ -2510,6 +2625,29 @@ export interface operations {
       404: components['responses']['NotFound'];
     };
   };
+  getMyCategories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            categoryIds: number[];
+          };
+        };
+      };
+      401: components['responses']['Unauthorized'];
+    };
+  };
   setMyCategories: {
     parameters: {
       query?: never;
@@ -2534,6 +2672,170 @@ export interface operations {
       };
       400: components['responses']['BadRequest'];
       401: components['responses']['Unauthorized'];
+    };
+  };
+  listHiddenVideos: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VideoCardPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  hideVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  showVideo: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  listHiddenChannels: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChannelRefPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  hideChannel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        channelId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  showChannel: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        channelId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  resetFeed: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      429: components['responses']['TooManyRequests'];
     };
   };
   createChannel: {

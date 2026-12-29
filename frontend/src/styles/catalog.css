@@ -150,6 +150,25 @@
   color: var(--muted);
 }
 
+/* Above the link that covers the card. */
+.card-menu {
+  position: relative;
+  flex: none;
+  align-self: start;
+  margin: -0.5rem -0.5rem -0.5rem auto;
+}
+
+.card-hidden {
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-3);
+  min-height: 12rem;
+  padding: var(--space-4);
+  border-radius: var(--radius-m);
+  text-align: center;
+  background: var(--raised);
+}
+
 .card-note {
   display: flex;
   align-items: center;

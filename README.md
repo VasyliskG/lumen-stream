@@ -571,6 +571,14 @@ Every ten places are filled in the same way. When a list ends, the next one take
 
 **Signals of moderation.** The score of a video is multiplied by a factor of its channel, `1 - (rejected / decided - 0.2)`, but not less than 0.5 and not more than 1. It counts the videos with a decision in the last 90 days, and only the last decision about each. Fewer than two rejected videos change nothing. A video whose current version a moderator has approved always has the factor 1: the decision of a person has priority. The formula is in `backend/internal/recommendation/penalty.go`; search, the catalog, subscriptions and the page of the channel do not use it.
 
+**Control by the viewer.** The menu of a card and of a short video tells why the video is there and lets a signed-in viewer refuse it. The page `/interests` has the chosen topics and everything hidden.
+
+- **Not interested** hides one video, and the scores of similar ones in both feeds are multiplied by `1 / (1 + 2 * similarity)`, but not less than 0.5. One mark leaves five eighths of the score of a video with the same topics: such videos go lower and do not disappear. The last 100 marks lower others. A mark is worth more than a like of the same video.
+- **Do not recommend the channel** hides all its videos and lowers nothing else. A subscription stays.
+- Both work for the two feeds and for similar videos, also on the next page of an open feed. Search, the catalog, subscriptions and the page of the channel do not change, and a link to a hidden short video opens it.
+- **The reason.** The saved order of the feed keeps the video that has given the most similarity. Its title is shown only while the video is in the history of the viewer.
+- **A clean slate** saves only the moment. The feeds of this viewer ignore everything before it, so they are the same as for a new user with the same topics. The history, the likes, the playlists, the subscriptions and the hidden videos stay. A video added later to an older playlist gives no vote, because this vote has the time of the playlist.
+
 ### Short videos
 
 An upright video of at most a minute is short; the author does not choose it. The rule is only in `Info.IsShort` of `backend/internal/media`: the height is more than the width after the rotation that a phone writes into the file, and one second more is allowed, because files round their length. The worker stores the size and the result with the video. Between 8 and 15 frames of a short video go to moderation, one every 4 seconds or more often.

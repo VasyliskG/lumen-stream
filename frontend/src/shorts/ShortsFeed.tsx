@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import { ApiError } from '../api/client.ts';
 import { shortsQuery } from '../api/queries.ts';
 import { catalogUrl } from '../catalog/filter.ts';
+import { HiddenNote } from '../feed/HiddenNote.tsx';
+import { useFeedMarks } from '../feed/useFeedMarks.ts';
 import { useMessages } from '../i18n/context.ts';
 import { useVisible } from '../live/useLive.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
@@ -38,7 +40,16 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
   const list = useInfiniteQuery(shortsQuery(start));
   const { data, error, isPending, hasNextPage, isFetching, isFetchNextPageError } = list;
   const { fetchNextPage, refetch } = list;
-  const items = data?.pages.flatMap((page) => page.items) ?? [];
+  const { marks, restored, hide, undo } = useFeedMarks();
+  const markOf = (id: string | undefined) => marks.find(({ video }) => video.id === id);
+  const hiddenChannels = new Set<string>();
+  // The other videos of a hidden channel are gone only after the place where it was
+  // hidden, so the video on the screen keeps its number.
+  const items = (data?.pages.flatMap((page) => page.items) ?? []).filter(({ video }) => {
+    const mark = markOf(video.id);
+    if (mark?.kind === 'channel') hiddenChannels.add(video.channel.id);
+    return mark !== undefined || !hiddenChannels.has(video.channel.id);
+  });
   const [current, setCurrent] = useState(0);
   const [isPaused, setPaused] = useState(false);
   const [areCommentsOpen, setCommentsOpen] = useState(false);
@@ -51,6 +62,7 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
 
   const item = items[current];
   const videoId = item?.video.id;
+  const isMarked = markOf(videoId) !== undefined;
 
   const show = useEffectEvent(onShow);
   useEffect(() => {
@@ -58,7 +70,9 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
   }, [videoId]);
 
   const isExpired = isFetchNextPageError && error instanceof ApiError && error.status === 400;
-  const expire = useEffectEvent(() => onExpired(videoId ?? items.at(-1)?.video.id));
+  const expire = useEffectEvent(() =>
+    onExpired(isMarked ? undefined : (videoId ?? items.at(-1)?.video.id)),
+  );
   useEffect(() => {
     if (isExpired) expire();
   }, [isExpired]);
@@ -154,10 +168,11 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
             {slots.map((slot) => {
               // Of the three neighbours every player takes the one with its remainder.
               const place = [current - 1, current, current + 1].find((n) => (n + 3) % 3 === slot);
+              const short = items[place ?? -1];
               return (
                 <ShortPlayer
                   key={slot}
-                  item={items[place ?? -1]}
+                  item={markOf(short?.video.id) ? undefined : short}
                   place={place ?? -1}
                   current={current}
                   canPreload={!isSaving}
@@ -170,20 +185,35 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
                 />
               );
             })}
-            {items.map((short, place) => (
-              <div key={short.video.id} className="short" inert={place !== current}>
-                {Math.abs(place - current) <= 1 && (
-                  <ShortDetails
-                    item={short}
-                    commentsButton={place === current ? commentsButton : undefined}
-                    areCommentsOpen={areCommentsOpen}
-                    onComments={() =>
-                      areCommentsOpen ? setCommentsOpen(false) : setCommentsOpen(true)
-                    }
-                  />
-                )}
-              </div>
-            ))}
+            {items.map((short, place) => {
+              const mark = markOf(short.video.id);
+              if (mark) {
+                return (
+                  <div key={short.video.id} className="short short-end" inert={place !== current}>
+                    {place === current && <HiddenNote mark={mark} onUndo={undo} />}
+                  </div>
+                );
+              }
+              return (
+                <div key={short.video.id} className="short" inert={place !== current}>
+                  {Math.abs(place - current) <= 1 && (
+                    <ShortDetails
+                      item={short}
+                      commentsButton={place === current ? commentsButton : undefined}
+                      areCommentsOpen={areCommentsOpen}
+                      onComments={() =>
+                        areCommentsOpen ? setCommentsOpen(false) : setCommentsOpen(true)
+                      }
+                      isRestored={place === current && restored === short.video.id}
+                      onHide={(kind, video) => {
+                        setCommentsOpen(false);
+                        hide(kind, video);
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
             <div className="short short-end" inert={item !== undefined}>
               {isFetchNextPageError ? (
                 <>
@@ -199,7 +229,7 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
               )}
             </div>
           </div>
-          {item && (
+          {item && !isMarked && (
             <div className="shorts-controls">
               <Control
                 icon={isPaused ? 'play' : 'pause'}
