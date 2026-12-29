@@ -61,6 +61,7 @@ What an application can open:
 - The buckets are closed without a signature. Links to upload and to frames for moderators work for one hour, to thumbnails for one to two hours, to segments for two to two and a half.
 - For half an hour (thumbnails: an hour) all who may watch get the same link, so that caches work. A link works for everyone who has it until it expires, also after the video is hidden. The API checks the access to every new playlist.
 - The [gateway](../infra/edge/README.md) keeps files on its disk and checks its own signature before it looks there (`tests/edge/edge.test.ts`). It has only the key for these signatures and no keys of the storage. Its log has no links.
+- On the VPS it also closes the site with a code and limits traffic and requests: [edge.md](edge.md).
 - A hidden or deleted video stays on the disk of the gateway for up to a day, but nobody gets a new link to it. The browser of a viewer keeps what it has loaded until the link expires.
 - Until its link expires, an author can upload the source again after the conversion. Nobody sees that file, but it stays in the storage until the video is deleted.
 - Files open with `Content-Security-Policy: sandbox` and `nosniff`, so an uploaded file does not run as a page of the site.

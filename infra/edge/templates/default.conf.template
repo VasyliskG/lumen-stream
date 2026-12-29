@@ -16,11 +16,76 @@ upstream home {
 
 js_set $edge_access edge.access;
 js_set $edge_cache_control edge.cacheControl;
+js_set $edge_upload edge.upload;
+js_set $edge_pause edge.pause;
+js_set $edge_retry_after edge.retryAfter;
+js_set $edge_notice edge.notice;
+js_set $edge_accept_encoding edge.acceptEncoding;
+js_set $edge_closed edge.isClosed;
+js_set $edge_blocked edge.isBlocked;
+js_set $edge_strike edge.strike;
+js_set $edge_rate edge.segmentRate;
+
+# Addresses that were refused too often, and attempts to guess the code. The oldest go away
+# when the memory ends.
+js_shared_dict_zone zone=strikes:1m type=number timeout=10m evict;
+js_shared_dict_zone zone=blocked:1m type=number timeout=1h evict;
+js_shared_dict_zone zone=codes:1m type=number timeout=10m evict;
+
+# Limits for one address. A whole classroom can stand behind one, so there is room for 30
+# viewers who open the site at the same moment.
+js_set $edge_key_all edge.keyAll;
+js_set $edge_key_page edge.keyPage;
+js_set $edge_key_api edge.keyApi;
+js_set $edge_key_login edge.keyLogin;
+js_set $edge_key_picture edge.keyPicture;
+js_set $edge_key_segment edge.keySegment;
+limit_req_zone $edge_key_page zone=page:2m rate=50r/s;
+limit_req_zone $edge_key_api zone=api:2m rate=50r/s;
+limit_req_zone $edge_key_login zone=login:2m rate=2r/s;
+limit_req_zone $edge_key_picture zone=picture:2m rate=50r/s;
+# A segment lasts 4 seconds, so 30 viewers need 7.5 of them in a second.
+limit_req_zone $edge_key_segment zone=segment:2m rate=10r/s;
+limit_req_zone $edge_key_all zone=upload:2m rate=10r/m;
+limit_conn_zone $edge_key_all zone=connections:2m;
+limit_conn_zone $edge_key_segment zone=segments:2m;
+limit_conn_zone $edge_key_all zone=uploads:2m;
+limit_req_status 429;
+limit_conn_status 429;
+# The log of requests has these already.
+limit_req_log_level info;
+limit_conn_log_level info;
+
+# Requests by the IP address or with a foreign name are closed without an answer.
+server {
+    listen ${EDGE_LISTEN} default_server;
+    listen ${EDGE_LISTEN_IPV6} default_server;
+    server_name _;
+    return 444;
+}
 
 server {
-    # DYP-64 adds the domain, HTTPS and HTTP/3 here.
+    # DYP-64 adds HTTPS and HTTP/3 here.
     listen ${EDGE_LISTEN};
-    client_max_body_size 500m;
+    listen ${EDGE_LISTEN_IPV6};
+    server_name ${EDGE_HOSTS};
+    absolute_redirect off;
+    # The API accepts no more. Only an upload has a larger body.
+    client_max_body_size 1m;
+    # In HTTP/2 every request counts, and each page starts with a few dozen of them. How
+    # many TCP connections an address may have is a rule of the firewall.
+    limit_conn connections 1500;
+    # The site is a study project and must not appear in search engines.
+    add_header X-Robots-Tag "noindex, nofollow" always;
+    add_header_inherit merge;
+
+    set $edge_scanner "";
+    if ($edge_blocked) {
+        return 444;
+    }
+    if ($edge_closed) {
+        rewrite ^ /edge-closed last;
+    }
     # Without an answer from home the viewer learns it soon.
     proxy_connect_timeout 5s;
 
@@ -32,20 +97,67 @@ server {
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
 
-    location /media/ {
+    location = /robots.txt {
+        default_type text/plain;
+        return 200 "User-agent: *\nDisallow: /\n";
+    }
+
+    location = /edge-closed {
+        internal;
+        limit_req zone=page burst=1500 nodelay;
+        add_header Cache-Control no-store always;
+        add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+        js_content edge.closedPage;
+    }
+
+    location = /edge-access {
+        limit_req zone=page burst=1500 nodelay;
+        client_max_body_size 1k;
+        client_body_buffer_size 1k;
+        add_header Cache-Control no-store always;
+        add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+        js_content edge.enter;
+    }
+
+    # What programs look for on every server. The platform has none of these.
+    location ~* "^/(wp-|wordpress|\.(?!well-known/)|phpmyadmin|pma/|cgi-bin|vendor/|actuator|server-status|solr/|boaform)|\.(php\d?|aspx?|jsp|cgi|env|sql|bak|ini)$" {
+        set $edge_scanner 1;
+        return 444;
+    }
+
+    location ^~ /media/ {
+        # An upload has no signature of the gateway and other limits.
+        error_page 418 = @upload;
+        if ($request_method = PUT) {
+            return 418;
+        }
+        # nginx checks the size before it knows that this is an upload, so the large size
+        # stands here, and other requests may have no body at all.
+        client_max_body_size 500m;
+        if ($http_content_length$http_transfer_encoding ~ "[^0]") {
+            return 400;
+        }
         # Before the cache: a file in it needs a right link as well.
         if ($edge_access = "") {
             return 403;
         }
+        if ($edge_pause) {
+            return 503;
+        }
+        limit_req zone=picture burst=1500 nodelay;
+        limit_req zone=segment burst=300 nodelay;
+        limit_conn connections 1500;
+        limit_conn segments 100;
+        limit_rate $edge_rate;
         # Messages about errors quote the whole request with the signatures. The log of
         # requests has the status from home without them.
         error_log /dev/null;
 
+        # Other methods never see the rules above, only this block.
         limit_except GET PUT {
             deny all;
         }
         proxy_pass http://home;
-        proxy_request_buffering off;
         proxy_set_header Connection "";
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -77,13 +189,56 @@ server {
         proxy_hide_header Access-Control-Expose-Headers;
         add_header Cache-Control $edge_cache_control always;
         add_header X-Cache $upstream_cache_status always;
+        add_header Retry-After $edge_retry_after always;
     }
 
-    # Pages, the API and pictures for moderators. Nothing of this is kept.
-    location / {
+    location @upload {
+        if ($edge_upload = "") {
+            return 403;
+        }
+        if ($edge_pause) {
+            return 503;
+        }
+        error_log /dev/null;
+        limit_req zone=upload burst=10 nodelay;
+        limit_conn uploads 3;
+        client_max_body_size 500m;
+        # The rest of a refused file is not received.
+        lingering_close off;
+        proxy_pass http://home;
+        proxy_request_buffering off;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control no-store always;
+        add_header Retry-After $edge_retry_after always;
+    }
+
+    location ^~ /api/ {
+        limit_req zone=api burst=1500 nodelay;
+        limit_req zone=login burst=60 nodelay;
         proxy_pass http://home;
         proxy_request_buffering off;
         # Events of the API must come at once.
         proxy_buffering off;
+    }
+
+    # Pages and pictures for moderators. Nothing of this is kept.
+    location / {
+        limit_req zone=page burst=1500 nodelay;
+        proxy_pass http://home;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Accept-Encoding $edge_accept_encoding;
+        # While videos are paused, every page says why.
+        sub_filter "<body>" "<body>$edge_notice";
     }
 }

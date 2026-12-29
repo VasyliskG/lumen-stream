@@ -51,6 +51,10 @@ spec:
             - secretRef:
                 name: mail
                 optional: true
+            # The key EDGE_KEY of the gateway with a cache, see docs/kubernetes.md.
+            - secretRef:
+                name: edge
+                optional: true
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:

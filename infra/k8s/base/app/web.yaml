@@ -54,6 +54,9 @@ spec:
               value: api.lumen.svc.cluster.local:8080
             - name: S3_UPSTREAM
               value: s3.lumen.svc.cluster.local:8333
+            - name: THUMBNAIL_URL # pages may show pictures from this address
+              valueFrom:
+                configMapKeyRef: { key: S3_THUMBNAIL_URL, name: platform, optional: true }
           startupProbe: # through nginx to the api: right after the start it knows no addresses
             httpGet:
               path: /api/v1/version

@@ -103,7 +103,7 @@ e2e: ## Check the whole platform in a browser, on its own stack in Docker; EDGE=
 	cd tests && pnpm e2e
 	tests/scripts/stack.sh down
 
-edge-test: ## Check the gateway of infra/edge without the platform, about 15 seconds
+edge-test: ## Check the gateway of infra/edge without the platform, about a minute
 	cd tests && pnpm install --frozen-lockfile && pnpm edge
 
 e2e-models: ## The same for the moderation models (needs make moderation-model)

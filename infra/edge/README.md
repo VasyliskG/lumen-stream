@@ -37,7 +37,7 @@ With `EDGE_KEY` a link has two more parameters: `edge-expires`, the end in Unix 
 - A hundred requests for one new file make one request home, the others wait up to 60 seconds for it.
 - Only answers with the status 200 are kept.
 - `EDGE_CACHE_SIZE` limits the disk. Files that nobody has asked for in 21 hours go away. A link works for at most 2.5 hours, so a deleted video disappears within a day.
-- An upload goes home at once and is not kept. The storage checks its signature.
+- An upload goes home at once and is not kept. The gateway refuses it without the parameters of a signature, the storage checks the signature itself.
 - The log has the path without the parameters, because everyone who has a link can open the file. Errors of nginx quote the whole request, so for files they are turned off; the log shows the status from home instead.
 - `X-Cache` in the answer says `HIT` or `MISS`.
 
@@ -48,16 +48,11 @@ export EDGE_KEY=$(openssl rand -hex 32) PUBLIC_URL=http://localhost:3080 API_TRU
 docker compose -f infra/compose.yaml -f infra/edge/compose.yaml up -d --build --wait
 ```
 
-The site is on `http://localhost:3080`. `make edge-test` checks the rules above without the platform, and `EDGE=1 make e2e` runs the tests in a browser through the gateway.
+The site is on `http://localhost:3080`. Another name in `PUBLIC_URL`, for example the address of the computer for a phone, needs the same name in `EDGE_HOSTS`. The closed mode and the limits are off here (`EDGE_GUARD=off`). `make edge-test` checks the rules above without the platform, and `EDGE=1 make e2e` runs the tests in a browser through the gateway.
 
 ## On a server
 
-| Variable | Purpose |
-| --- | --- |
-| `EDGE_KEY` | the same key as the API has, at least 32 characters |
-| `EDGE_CACHE_SIZE` | the limit of the disk, `10g` |
-| `EDGE_LISTEN` | the address and the port to listen on |
-| `HOME_UPSTREAM` | the web server at home, `address:port` |
+`lumen-edge install` sets it up together with limits of traffic, a firewall and the closed mode: [docs/edge.md](../../docs/edge.md). `edge.conf.example` describes all settings.
 
 - The API needs `API_TRUSTED_PROXIES=2`, otherwise all viewers share the limits of the gateway.
 - A new `EDGE_KEY` must reach the API and the gateway together. Links with the old key stop working: the player loads the playlist again, thumbnails come back after the page is loaded again.

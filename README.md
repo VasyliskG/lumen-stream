@@ -378,7 +378,8 @@ Installation, updates, return to the previous version, copies of the database an
 
 - set `APP_ENV=production`, your own `POSTGRES_PASSWORD` and `S3_SECRET_KEY`, and `PUBLIC_URL` with `https://`. With the passwords from `.env.example` the servers stop with an error. Without `APP_ENV=production` they do not check this, and the session cookie also goes over plain HTTP;
 - set `API_TRUSTED_PROXIES=2` if a gateway stands in front of nginx. The gateway must send `X-Forwarded-For` and `X-Forwarded-Proto`; with `https` in the latter nginx turns on HSTS;
-- open only the port of `web` to the gateway and run `scripts/check-stack.sh`. It asks the running containers about ports, users, rights and networks.
+- open only the port of `web` to the gateway and run `scripts/check-stack.sh`. It asks the running containers about ports, users, rights and networks;
+- install the gateway with its limits of traffic, see [docs/edge.md](docs/edge.md).
 
 A new route of an API needs a row in `access_test.go` of its service, otherwise the tests fail. The same tests compare every answer with the OpenAPI contract, and a field that the contract does not name is an error.
 

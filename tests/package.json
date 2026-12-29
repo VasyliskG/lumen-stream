@@ -7,7 +7,7 @@
     "typecheck": "tsc",
     "e2e": "playwright test --project=e2e",
     "pages": "playwright test --project=pages",
-    "edge": "node --test edge/edge.test.ts",
+    "edge": "node --test 'edge/*.test.ts'",
     "models": "playwright test --project=models",
     "start-time": "playwright test --project=load"
   },

@@ -19,7 +19,12 @@ services:
     networks: [edge]
     environment:
       EDGE_KEY: ${EDGE_KEY:?make one with openssl rand -hex 32}
+      # No counter of traffic works here, so the closed mode and all limits are off.
+      EDGE_GUARD: "off"
+      # Names of the site, separated by spaces. Requests for others get no answer.
+      EDGE_HOSTS: ${EDGE_HOSTS:-localhost}
       EDGE_LISTEN: "8080"
+      EDGE_LISTEN_IPV6: "[::]:8080"
       EDGE_CACHE_SIZE: ${EDGE_CACHE_SIZE:-10g}
       HOME_UPSTREAM: web:8080
       NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
