@@ -34,6 +34,8 @@ export const catalog = {
   nothingFound: (link: Wrap) => (
     <>Нічого не знайдено. Спробуйте інші слова або {link('перегляньте всі відео')}.</>
   ),
+  said: (phrase: string) => `«${phrase}»`,
+  saidAt: (phrase: string, time: string) => `Дивитися з ${time}: «${phrase}»`,
   empty: (link: Wrap) => <>Тут поки немає відео. {link('Додайте перше')}.</>,
   order: 'Порядок',
   sorts: {

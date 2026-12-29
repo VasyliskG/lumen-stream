@@ -1,5 +1,5 @@
 export type Command =
-  | { kind: 'play' | 'mute' | 'fullscreen' }
+  | { kind: 'play' | 'mute' | 'fullscreen' | 'subtitles' }
   | { kind: 'seekBy'; seconds: number }
   /** To a part of the video, from 0 to 1. */
   | { kind: 'seekTo'; share: number }
@@ -14,6 +14,7 @@ const letters: Record<string, Command> = {
   l: { kind: 'seekBy', seconds: jumpStep },
   m: { kind: 'mute' },
   f: { kind: 'fullscreen' },
+  c: { kind: 'subtitles' },
 };
 
 /** Here letters are typed or choose an option, or another window is open. */

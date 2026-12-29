@@ -163,6 +163,31 @@
   height: 1rem;
 }
 
+/* Stands over the link of the whole card. */
+.card-moment {
+  position: relative;
+  font-size: var(--text-sm);
+}
+
+.card-moment a {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  background: var(--raised);
+}
+
+.card-moment a:hover {
+  text-decoration: underline;
+}
+
+.card-moment-time {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .card .skeleton:not(.thumbnail) {
   height: 1rem;
 }

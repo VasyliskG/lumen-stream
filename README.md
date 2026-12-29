@@ -465,7 +465,36 @@ While a signed-in user watches, the player sends events: the start, the position
 
 Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one, after the check of its title, to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
-The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions.
+The catalog uses the full-text search of PostgreSQL. It has no Ukrainian dictionary, so the API cuts common word endings and skips prepositions: "карпати" also finds "у Карпатах". Matches in titles rank higher than matches in descriptions, and videos where the words are only [said](#subtitles) come last.
+
+### Subtitles
+
+The [speech model](#speech-model) of the moderation service hears every video once, and the same text decides about the sound, becomes subtitles and is searched. Without that model there are no subtitles.
+
+- **Lines.** A line has at most two rows of 42 characters and 6 seconds. It ends at a pause or at the end of a sentence. A video with fewer than three words gets no subtitles: in music the model hears a single "Yeah." now and then.
+- **Access.** `GET /videos/{videoId}/subtitles.vtt` returns WebVTT to those who can watch the video, and 404 to the others. The player loads it with a `<track>`; the key is `C`, and the browser remembers the choice.
+- **Corrections.** On the page `/studio/videos/{videoId}/subtitles` the author corrects the text or turns the subtitles off. The changed lines go through moderation, and until the decision viewers see the previous text. A new recognition never replaces corrected subtitles.
+- **Search.** A result has the phrase and its time, and the link opens the video there. The words of a query must stand in one line or in two neighbouring ones.
+
+Videos uploaded before this feature get subtitles from a command. It needs the speech model, reads only videos without subtitles and can be repeated. A text with a doubtful word goes to moderation first:
+
+```bash
+cd backend && MODERATION_URL=... MODERATION_API_KEY=... go run ./cmd/worker subtitle-videos   # local server
+docker compose -f infra/compose.yaml exec worker /worker subtitle-videos                      # Docker stack
+```
+
+Update the moderation service before the worker: the old one refuses a request with the new field `withTranscript`.
+
+**Quality.** Wrong, missed and extra words in recordings of real people, compared with their published texts:
+
+| Recording | Words | Errors |
+| --- | --- | --- |
+| Ukrainian, read sentences, three recordings of 12 sentences ([FLEURS](https://huggingface.co/datasets/google/fleurs), CC BY 4.0) | 198, 213, 230 | 5.1 %, 9.9 %, 7.4 % |
+| English, a talk ([Wikimedia UK](https://commons.wikimedia.org/wiki/File:An_update_from_Scots_Wikipedia,_from_Wikimedia_UK.webm), CC BY 3.0) | 553 | 3.1 % |
+| English, an information video ([UK Parliament](https://commons.wikimedia.org/wiki/File:Your_voice_in_UK_Parliament.webm), CC BY 3.0) | 286 | 0.7 % |
+| English, the first four minutes of a film ([Elephants Dream](https://commons.wikimedia.org/wiki/File:Elephants_Dream.ogv), CC BY-SA 2.5) | 107 | 42.1 % |
+
+So clear speech is readable, names are often wrong, and the dialogue of a film is not. The Ukrainian recordings are read aloud by men; ordinary Ukrainian talk was not measured and is probably worse. Numbers written in another way ("11" and "eleven") count as errors. Of eleven pieces of music ten got no subtitles; the other one got four invented lines.
 
 ### Reports and appeals
 

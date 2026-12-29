@@ -255,6 +255,40 @@
 
 /* Over the picture */
 
+.player-subtitles,
+.player-note {
+  position: absolute;
+  inset-inline: var(--space-3);
+  width: fit-content;
+  margin-inline: auto;
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--radius-s);
+  text-align: center;
+  background: rgb(10 14 36 / 80%);
+  pointer-events: none;
+}
+
+.player-subtitles {
+  bottom: var(--space-4);
+  font-size: clamp(0.875rem, 2.6cqi, 2rem);
+  line-height: 1.35;
+  white-space: pre-line;
+}
+
+/* The panel is under the text and not on it. */
+.player-screen:not([data-idle]) .player-subtitles {
+  bottom: 5rem;
+}
+
+.player-note {
+  top: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.player-note:empty {
+  display: none;
+}
+
 .player-big,
 .player-waiting {
   position: absolute;

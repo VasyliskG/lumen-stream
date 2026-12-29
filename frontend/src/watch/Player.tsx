@@ -7,6 +7,7 @@ import {
   type ComponentProps,
   type PointerEvent,
 } from 'react';
+import type { Video } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { EndScreen, type NextVideo } from './EndScreen.tsx';
@@ -16,6 +17,7 @@ import { PlayerSettings } from './PlayerSettings.tsx';
 import { QualityChoice } from './QualityChoice.tsx';
 import { Timeline } from './Timeline.tsx';
 import { useMedia } from './useMedia.ts';
+import { useSubtitles } from './useSubtitles.ts';
 import { useWatchEvents } from './useWatchEvents.ts';
 
 type PlayerProps = {
@@ -24,6 +26,7 @@ type PlayerProps = {
   poster: string | null;
   startMs: number;
   durationMs: number | null;
+  subtitles?: Video['subtitles'];
   next?: NextVideo;
   isWide: boolean;
   onWide: (isWide: boolean) => void;
@@ -40,7 +43,7 @@ const hasSystemControls = () =>
   !document.fullscreenEnabled && 'webkitEnterFullscreen' in HTMLVideoElement.prototype;
 
 export function Player(props: PlayerProps) {
-  const { videoId, title, poster, startMs, durationMs, next, isWide, onWide } = props;
+  const { videoId, title, poster, startMs, durationMs, subtitles, next, isWide, onWide } = props;
   const t = useMessages();
   const screen = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
@@ -55,6 +58,8 @@ export function Player(props: PlayerProps) {
   const media = useMedia(video, { time: startMs / 1000, duration: (durationMs ?? 0) / 1000 });
   const { isActive, wake, rest } = useActivity();
   const isFullscreen = useFullscreen(screen);
+  const track = useRef<HTMLTrackElement>(null);
+  const captions = useSubtitles(video, track, { hasSubtitles: Boolean(subtitles), isSystem });
   const lastTap = useRef({ side: 0, at: 0 });
   const pointerType = useRef('mouse');
   const { failed } = state;
@@ -122,6 +127,8 @@ export function Player(props: PlayerProps) {
         return toggleMute();
       case 'fullscreen':
         return toggleFullscreen();
+      case 'subtitles':
+        return captions.toggle();
       case 'seekBy':
         return seek((video.current?.currentTime ?? 0) + command.seconds);
       case 'seekTo':
@@ -172,6 +179,7 @@ export function Player(props: PlayerProps) {
     />
   );
   const time = dragged ?? media.time;
+  const subtitlesName = subtitles?.isAutomatic ? t.watch.subtitlesAutomatic : t.watch.subtitles;
   const isShown = isActive || media.isPaused || dragged !== null;
 
   return (
@@ -193,7 +201,7 @@ export function Player(props: PlayerProps) {
           if (target !== currentTarget) wake();
         }}
       >
-        {/* Uploaded videos have no subtitle files. */}
+        {/* A video without speech has no subtitles. */}
         {/* eslint-disable-next-line jsx-a11y-x/media-has-caption */}
         <video
           ref={video}
@@ -209,7 +217,17 @@ export function Player(props: PlayerProps) {
           onDoubleClick={() => {
             if (!isSystem && pointerType.current !== 'touch') toggleFullscreen();
           }}
-        />
+        >
+          {subtitles && (
+            <track
+              key={captions.attempt}
+              ref={track}
+              kind="captions"
+              label={subtitlesName}
+              src={`/api/v1/videos/${videoId}/subtitles.vtt`}
+            />
+          )}
+        </video>
         {!isSystem && !failed && (
           <>
             {media.isWaiting && (
@@ -240,6 +258,16 @@ export function Player(props: PlayerProps) {
                 {t.watch.jump(jump.seconds)}
               </span>
             )}
+          </>
+        )}
+        {!isSystem && !failed && subtitles && (
+          <>
+            <p role="status" className="player-note">
+              {captions.hasFailed
+                ? t.watch.subtitlesFailed
+                : captions.isNoteShown && subtitles.isAutomatic && t.watch.subtitlesAutomaticNote}
+            </p>
+            {captions.text && !media.isEnded && <p className="player-subtitles">{captions.text}</p>}
           </>
         )}
         {media.isEnded && !failed && (
@@ -288,6 +316,14 @@ export function Player(props: PlayerProps) {
                 {t.format.duration(Math.floor(time) * 1000)} /{' '}
                 {t.format.duration(Math.floor(media.duration) * 1000)}
               </span>
+              {subtitles && (
+                <Control
+                  icon="subtitles"
+                  label={subtitlesName}
+                  aria-pressed={captions.isOn}
+                  onClick={captions.toggle}
+                />
+              )}
               <PlayerSettings
                 rate={media.rate}
                 onRate={(rate) => {

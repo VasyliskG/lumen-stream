@@ -38,6 +38,7 @@ const shapes = {
   signOut: 'M10 4H5v16h5M9.5 12H20M16 8l4 4-4 4',
   studio: 'M3.5 6.5h12v11h-12zM15.5 10.5l5-3v9l-5-3',
   subscriptions: 'M4 9h16v11H4zM6 6h12M8 3h8M10.5 12v5l4-2.5z',
+  subtitles: 'M3.5 5.5h17v13h-17zM6.5 12h4M13 12h4.5M6.5 15h7M16 15h1.5',
   system: 'M3.5 5h17v11h-17zM8.5 20h7M12 16v4',
   up: 'M12 19V5M6 11l6-6 6 6',
   video: 'M4 5h16v14H4zM10 9v6l5-3z',
