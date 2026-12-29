@@ -134,6 +134,117 @@ paths:
           description: Done
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /auth/settings:
+    get:
+      operationId: getAuthSettings
+      tags:
+      - auth
+      summary: What the platform can do for accounts
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSettings'
+  /auth/email-confirmation:
+    post:
+      operationId: confirmEmail
+      tags:
+      - auth
+      summary: Confirm an email with the key from a letter
+      description: The link works for 24 hours and only once. 404 means that it is wrong, used, cancelled by a newer one or
+        too old. No session is needed, because the letter may be opened on another device.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  maxLength: 100
+                  description: The part of the link after `#`
+              required:
+              - key
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /auth/password-reset:
+    post:
+      operationId: requestPasswordReset
+      tags:
+      - auth
+      summary: Ask for a letter with a link to a new password
+      description: The answer is the same for an unknown email. A new link cancels the previous one. 404 means that the
+        platform sends no letters, see `getAuthSettings`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  maxLength: 254
+                  format: email
+              required:
+              - email
+      responses:
+        '202':
+          description: The letter is sent if there is such an account
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    put:
+      operationId: resetPassword
+      tags:
+      - auth
+      summary: Set a new password with the key from a letter
+      description: The link works for 1 hour and only once, 404 means that it does not work any more. All sessions of the
+        user end, also the ones of applications. A refused password does not use the link up.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                key:
+                  type: string
+                  maxLength: 100
+                  description: The part of the link after `#`
+                password:
+                  type: string
+                  minLength: 10
+                  maxLength: 128
+              required:
+              - key
+              - password
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /me:
     get:
       operationId: getMe
@@ -149,6 +260,105 @@ paths:
                 $ref: '#/components/schemas/User'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /me/email-confirmation:
+    post:
+      operationId: sendEmailConfirmation
+      tags:
+      - auth
+      summary: Send the link that confirms the email again
+      description: The previous link stops working. Nothing is sent when the email is confirmed already. 404 means that the
+        platform sends no letters.
+      responses:
+        '202':
+          description: The letter will be sent
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /me/password:
+    put:
+      operationId: changePassword
+      tags:
+      - auth
+      summary: Change own password
+      description: All other sessions end. A wrong current password gives 400 with the field `currentPassword`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                currentPassword:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                newPassword:
+                  type: string
+                  minLength: 10
+                  maxLength: 128
+              required:
+              - currentPassword
+              - newPassword
+      responses:
+        '204':
+          description: Done
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /me/sessions:
+    get:
+      operationId: listSessions
+      tags:
+      - auth
+      summary: Own active sessions
+      description: The current one is first, then the ones that were used last. At most 100.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ActiveSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      operationId: endOtherSessions
+      tags:
+      - auth
+      summary: End all sessions except the current one
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/sessions/{sessionId}:
+    delete:
+      operationId: endSession
+      tags:
+      - auth
+      summary: End one own session
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /me/categories:
     put:
       operationId: setMyCategories
@@ -985,6 +1195,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -1120,6 +1332,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '429':
@@ -2489,10 +2703,11 @@ components:
           - own_key
           - own_limit
           - other_moderator
+          - email_not_confirmed
           description: 'Tells apart the reasons that share a status. 502 in the management of moderation clients: the
             platform has no address of the service, the service does not accept the key of the platform, or the key has
             no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue:
-            another moderator has to decide'
+            another moderator has to decide. 403 for a comment or a video: the email is not confirmed'
       required:
       - error
     Role:
@@ -2540,12 +2755,52 @@ components:
           - string
           - 'null'
           format: uuid
+        mustConfirmEmail:
+          type: boolean
+          description: The user has to open the link from a letter before writing comments and uploading videos. Always
+            false when the platform sends no letters.
       required:
       - id
       - email
       - displayName
       - roles
       - channelId
+      - mustConfirmEmail
+    AuthSettings:
+      type: object
+      properties:
+        canResetPassword:
+          type: boolean
+          description: False when the platform sends no letters
+      required:
+      - canResetPassword
+    ActiveSession:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        deviceName:
+          type:
+          - string
+          - 'null'
+          description: The name from an application, or the browser and the system
+          example: Firefox, Linux
+        createdAt:
+          type: string
+          format: date-time
+        lastActiveAt:
+          type: string
+          format: date-time
+          description: Exact to five minutes
+        isCurrent:
+          type: boolean
+      required:
+      - id
+      - deviceName
+      - createdAt
+      - lastActiveAt
+      - isCurrent
     Registration:
       type: object
       properties:

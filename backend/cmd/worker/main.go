@@ -23,6 +23,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
+	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
@@ -132,7 +133,7 @@ func run() error {
 		recommendation.NewUpdater(pool, logger).Run,
 		func(ctx context.Context) { stayAlive(ctx, aliveFile(), alivePeriod, logger) },
 	}
-	sources := []outbox.Source{video.Source()}
+	sources := []outbox.Source{video.Source(), letter.Source()}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.
 		logger.Warn("MODERATION_URL is not set: new videos, comments and names wait for moderation and are not published")

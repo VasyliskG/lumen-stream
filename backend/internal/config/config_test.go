@@ -122,3 +122,30 @@ func TestProductionRejectsExamplePasswords(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadMail(t *testing.T) {
+	setRequired(t)
+	for name, tc := range map[string]struct {
+		addr, from string
+		ok, has    bool
+	}{
+		"off":        {"", "", true, false},
+		"on":         {"smtp.example.com:587", "lumen-stream <no-reply@example.com>", true, true},
+		"no port":    {"smtp.example.com", "no-reply@example.com", false, false},
+		"no sender":  {"smtp.example.com:587", "", false, false},
+		"bad sender": {"smtp.example.com:587", "lumen-stream", false, false},
+	} {
+		t.Setenv("SMTP_ADDR", tc.addr)
+		t.Setenv("MAIL_FROM", tc.from)
+		cfg, err := Load()
+		if (err == nil) != tc.ok || cfg.HasMail() != tc.has {
+			t.Errorf("%s: mail = %v, error = %v", name, cfg.HasMail(), err)
+		}
+	}
+	t.Setenv("SMTP_ADDR", "smtp.example.com:587")
+	t.Setenv("MAIL_FROM", "no-reply@example.com")
+	t.Setenv("APP_ENV", "production")
+	if cfg, err := Load(); err != nil || !cfg.Mail.RequireTLS {
+		t.Errorf("production sends letters without encryption: %+v, %v", cfg.Mail.RequireTLS, err)
+	}
+}

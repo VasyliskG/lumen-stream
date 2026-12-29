@@ -57,9 +57,14 @@ type testApp struct {
 
 func newTestApp(t *testing.T) *testApp {
 	t.Helper()
+	return startTestApp(t, false)
+}
+
+func startTestApp(t *testing.T, hasMail bool) *testApp {
+	t.Helper()
 	pool := testenv.Database(t)
 	app := &testApp{
-		pool: pool, identity: identity.NewService(pool), files: testenv.Storage(t),
+		pool: pool, identity: identity.NewService(pool, hasMail), files: testenv.Storage(t),
 		limiter: ratelimit.New(testenv.Redis(t)), logger: slog.New(slog.DiscardHandler), moderation: newFakeModeration(t),
 	}
 	rdb, cut := breakableRedis(t)

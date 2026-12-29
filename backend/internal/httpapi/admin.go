@@ -21,8 +21,8 @@ type adminUserBody struct {
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-func newAdminUserBody(u identity.User) adminUserBody {
-	return adminUserBody{userBody: newUserBody(u), IsBlocked: u.IsBlocked, CreatedAt: u.CreatedAt}
+func (s *server) newAdminUserBody(u identity.User) adminUserBody {
+	return adminUserBody{userBody: s.newUserBody(u), IsBlocked: u.IsBlocked, CreatedAt: u.CreatedAt}
 }
 
 func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +40,7 @@ func (s *server) listUsers(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newPageBody(users, next, newAdminUserBody))
+	writeJSON(w, http.StatusOK, newPageBody(users, next, s.newAdminUserBody))
 }
 
 func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +72,7 @@ func (s *server) updateUser(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, newAdminUserBody(user))
+	writeJSON(w, http.StatusOK, s.newAdminUserBody(user))
 }
 
 func (s *server) createCategory(w http.ResponseWriter, r *http.Request) {

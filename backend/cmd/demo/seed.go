@@ -30,8 +30,10 @@ const (
 	queueWait     = 20 * time.Second
 )
 
-// roleGranter gives roles; no API can appoint the first administrator.
+// roleGranter does what no API can: it appoints the first administrator and confirms
+// an email that nobody reads.
 type roleGranter interface {
+	ConfirmWithoutLetter(ctx context.Context, email string) error
 	GrantRole(ctx context.Context, email string, role identity.Role) (identity.User, error)
 }
 
@@ -47,6 +49,8 @@ type (
 		ID        string          `json:"id"`
 		Roles     []identity.Role `json:"roles"`
 		ChannelID *string         `json:"channelId"`
+
+		MustConfirmEmail bool `json:"mustConfirmEmail"`
 	}
 	videoAnswer struct {
 		ID     string       `json:"id"`
@@ -139,6 +143,11 @@ func (s *seeder) addUsers(ctx context.Context) error {
 		me, err := s.signIn(ctx, c, u)
 		if err != nil {
 			return err
+		}
+		if me.MustConfirmEmail {
+			if err := s.roles.ConfirmWithoutLetter(ctx, u.email()); err != nil {
+				return fmt.Errorf("confirm %s (is DATABASE_URL the database of this API?): %w", u.email(), err)
+			}
 		}
 		if u.Role != "" && !slices.Contains(me.Roles, u.Role) {
 			if _, err := s.roles.GrantRole(ctx, u.email(), u.Role); err != nil {

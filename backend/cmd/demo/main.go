@@ -62,7 +62,7 @@ func run() error {
 		apiURL:   os.Getenv("DEMO_API_URL"),
 		password: password,
 		films:    &library{dir: cache, pause: downloadPause, logger: cfg.Logger()},
-		roles:    identity.NewService(pool),
+		roles:    identity.NewService(pool, false),
 		logger:   cfg.Logger(),
 		users:    map[string]*account{},
 		videoIDs: map[string]string{},

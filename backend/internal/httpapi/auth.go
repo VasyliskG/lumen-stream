@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"math"
 	"net/http"
@@ -17,7 +18,13 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 )
 
-const sessionCookie = "session"
+const (
+	sessionCookie = "session"
+	// deviceCookie stays after a sign-out, so that a sign-in from the same browser
+	// does not look like a new device.
+	deviceCookie = "device"
+	deviceTTL    = 365 * 24 * time.Hour
+)
 
 // Sign-in is limited per address and per address with email. There is no limit
 // per email alone, because it would let anyone lock another person out. These limits
@@ -34,10 +41,15 @@ type userBody struct {
 	DisplayName string          `json:"displayName"`
 	Roles       []identity.Role `json:"roles"`
 	ChannelID   *uuid.UUID      `json:"channelId"`
+	// MustConfirmEmail is false when the platform sends no letters.
+	MustConfirmEmail bool `json:"mustConfirmEmail"`
 }
 
-func newUserBody(u identity.User) userBody {
-	return userBody{ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Roles: u.Roles, ChannelID: u.ChannelID}
+func (s *server) newUserBody(u identity.User) userBody {
+	return userBody{
+		ID: u.ID, Email: u.Email, DisplayName: u.DisplayName, Roles: u.Roles, ChannelID: u.ChannelID,
+		MustConfirmEmail: s.Identity.MustConfirmEmail(u),
+	}
 }
 
 func (s *server) register(w http.ResponseWriter, r *http.Request) {
@@ -49,13 +61,18 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || !s.allow(w, r, registerLimit, s.clientIP(r)) {
 		return
 	}
-	user, session, err := s.Identity.Register(r.Context(), identity.Registration(in))
+	key := deviceKey(r)
+	user, session, err := s.Identity.Register(r.Context(), identity.Registration{
+		Email: in.Email, Password: in.Password, DisplayName: in.DisplayName,
+		Device: identity.Browser(key, r.UserAgent()),
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	s.setSessionCookie(w, session)
-	writeJSON(w, http.StatusCreated, newUserBody(user))
+	s.setDeviceCookie(w, key)
+	writeJSON(w, http.StatusCreated, s.newUserBody(user))
 }
 
 func (s *server) login(w http.ResponseWriter, r *http.Request) {
@@ -66,12 +83,16 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	user, session, ok := s.signIn(w, r, identity.Credentials{Email: in.Email, Password: in.Password})
+	key := deviceKey(r)
+	user, session, ok := s.signIn(w, r, identity.Credentials{
+		Email: in.Email, Password: in.Password, Device: identity.Browser(key, r.UserAgent()),
+	})
 	if !ok {
 		return
 	}
 	s.setSessionCookie(w, session)
-	writeJSON(w, http.StatusOK, newUserBody(user))
+	s.setDeviceCookie(w, key)
+	writeJSON(w, http.StatusOK, s.newUserBody(user))
 }
 
 type tokenBody struct {
@@ -94,13 +115,16 @@ func (s *server) createToken(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	user, session, ok := s.signIn(w, r, identity.Credentials{
-		Email: in.Email, Password: in.Password, DeviceName: &in.DeviceName,
-	})
+	device, err := identity.Application(in.DeviceName)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	user, session, ok := s.signIn(w, r, identity.Credentials{Email: in.Email, Password: in.Password, Device: device})
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, tokenBody{Token: session.Token, ExpiresAt: session.ExpiresAt, User: newUserBody(user)})
+	writeJSON(w, http.StatusOK, tokenBody{Token: session.Token, ExpiresAt: session.ExpiresAt, User: s.newUserBody(user)})
 }
 
 // fromBrowser reports whether a page has sent the request. A browser adds Origin to
@@ -136,13 +160,13 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if inCookie {
-		http.SetCookie(w, s.cookie("", -1))
+		http.SetCookie(w, s.cookie(sessionCookie, "", -1))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *server) getMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, newUserBody(currentUser(r.Context())))
+	writeJSON(w, http.StatusOK, s.newUserBody(currentUser(r.Context())))
 }
 
 func (s *server) setMyCategories(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +248,7 @@ func (s *server) signedIn(next http.HandlerFunc) http.HandlerFunc {
 		user, err := s.authenticate(r)
 		if err != nil {
 			if _, inCookie := sessionKey(r); inCookie && errors.Is(err, identity.ErrNoSession) {
-				http.SetCookie(w, s.cookie("", -1))
+				http.SetCookie(w, s.cookie(sessionCookie, "", -1))
 			}
 			s.fail(w, r, err)
 			return
@@ -260,12 +284,24 @@ func (s *server) withRole(next http.HandlerFunc, roles ...identity.Role) http.Ha
 }
 
 func (s *server) setSessionCookie(w http.ResponseWriter, session identity.Session) {
-	http.SetCookie(w, s.cookie(session.Token, int(identity.SessionTTL.Seconds())))
+	http.SetCookie(w, s.cookie(sessionCookie, session.Token, int(identity.SessionTTL.Seconds())))
 }
 
-func (s *server) cookie(value string, maxAge int) *http.Cookie {
+// deviceKey returns the key of this browser, or a new one.
+func deviceKey(r *http.Request) string {
+	if cookie, err := r.Cookie(deviceCookie); err == nil && cookie.Value != "" {
+		return cookie.Value
+	}
+	return rand.Text()
+}
+
+func (s *server) setDeviceCookie(w http.ResponseWriter, key string) {
+	http.SetCookie(w, s.cookie(deviceCookie, key, int(deviceTTL.Seconds())))
+}
+
+func (s *server) cookie(name, value string, maxAge int) *http.Cookie {
 	return &http.Cookie{ //nolint:gosec // Secure is off only for local HTTP development
-		Name:     sessionCookie,
+		Name:     name,
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,

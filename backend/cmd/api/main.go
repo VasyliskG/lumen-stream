@@ -16,9 +16,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
@@ -31,14 +33,17 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/httpapi"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
+	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -119,12 +124,30 @@ func serve(ctx context.Context, cfg config.Config) error {
 	hub := notification.NewHub(rdb, logger)
 	go hub.Run(ctx)
 
+	// The letters go from here and not from the worker: the worker opens files from
+	// users, so it has neither a way to the internet nor the password of the mail.
+	var letters sync.WaitGroup
+	defer letters.Wait()
+	if cfg.HasMail() {
+		sender := letter.NewSender(pool, cfg.Mail, cfg.Storage.PublicURL, logger)
+		consumer := &stream.Consumer{
+			Redis: rdb, Logger: logger, Stream: outbox.LetterQueued.Stream(), Group: letter.Group, Name: uuid.NewString(),
+			Handler: sender.Handle,
+		}
+		background, stop := context.WithCancel(ctx)
+		defer stop() // also when the server does not start
+		letters.Go(func() { consumer.Run(background) })
+		letters.Go(func() { sender.RunCleaner(background) })
+	} else {
+		logger.Warn("SMTP_ADDR is not set: nobody has to confirm an email, and a forgotten password cannot be reset")
+	}
+
 	srv := &http.Server{
 		Addr: cfg.Addr,
 		Handler: httpapi.NewRouter(httpapi.Deps{
 			Logger:         logger,
 			Info:           httpapi.BuildInfo{Version: version, Commit: commit},
-			Identity:       identity.NewService(pool),
+			Identity:       identity.NewService(pool, cfg.HasMail()),
 			Catalog:        catalog.NewService(pool, files),
 			Channels:       channel.NewService(pool),
 			Videos:         video.NewService(pool, files),
@@ -198,7 +221,7 @@ func grantRole(ctx context.Context, cfg config.Config, email string, role identi
 	}
 	defer pool.Close()
 
-	user, err := identity.NewService(pool).GrantRole(ctx, email, role)
+	user, err := identity.NewService(pool, cfg.HasMail()).GrantRole(ctx, email, role)
 	var invalid *validation.Error
 	if errors.As(err, &invalid) {
 		return errors.New(invalid.Fields["roles"])
