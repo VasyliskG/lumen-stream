@@ -316,7 +316,7 @@ func TestModerationQueue(t *testing.T) {
 		!slices.Equal(item.Texts, []labeledTextBody{{"title", "Перевірена назва"}}) ||
 		!slices.Equal(item.FrameURLs, []string{"http://s3/frame"}) ||
 		!slices.Equal(item.Findings, []findingBody{
-			{"title", "rules", "stop_word", 1, "why"}, {"frame", "rules", "unchecked", 1, "why"},
+			{"title", "rules", "stop_word", 1, "why", nil}, {"frame", "rules", "unchecked", 1, "why", nil},
 		}) {
 		t.Errorf("video = %+v", item)
 	}
@@ -350,6 +350,69 @@ func TestModerationQueue(t *testing.T) {
 	app.moderation.set(func() { delete(app.moderation.checks, first.external) })
 	if texts := moderator.queue("").Items[0].Texts; len(texts) == 0 || texts[0].Text == "Перевірена назва" {
 		t.Errorf("texts = %+v, want the ones of the platform", texts)
+	}
+}
+
+// The checks of the sound belong to the video: the moderator sees them in one item
+// and decides about all of them at once.
+func TestModerationQueueWithSound(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	moderator, _ := app.moderator(t)
+	heard := func(word string, startMs int) object {
+		f := finding(0, "stop_word")
+		f["explanation"] = word
+		f["speech"] = object{"phrase": "це " + word, "startMs": startMs, "endMs": startMs + 500, "isExact": false}
+		return f
+	}
+	q := app.queueCheck(t, "video", uuid.MustParse(app.processedVideo(t, owner)), nil, []object{})
+	var excerpts []uuid.UUID
+	for start, findings := range map[int][]object{
+		0:      {heard("казино", 1000), heard("казино", 58_500)},
+		58_000: {heard("казино", 600)}, // the end of the first excerpt once more
+		// The service has forgotten this one.
+		116_000: nil,
+	} {
+		external := uuid.New()
+		excerpts = append(excerpts, external)
+		if findings != nil {
+			app.moderation.set(func() {
+				app.moderation.checks[external] = &storedCheck{ID: external, Verdict: "review", Findings: findings}
+			})
+		}
+		if _, err := app.pool.Exec(t.Context(),
+			"INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories) VALUES ($1, $2, $3, 'review', '{stop_word}')",
+			q.check, start, external); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := app.pool.Exec(t.Context(), "UPDATE content_checks SET is_platform_review = true WHERE id = $1", q.check); err != nil {
+		t.Fatal(err)
+	}
+
+	item := moderator.queue("").Items[0]
+	var starts []int64
+	for _, f := range item.Findings {
+		if f.Label != "audio" || f.Speech == nil || f.Speech.Phrase != "це казино" || f.Speech.IsExact == nil || *f.Speech.IsExact ||
+			f.Speech.EndMs != f.Speech.StartMs+500 {
+			t.Errorf("finding = %+v", f)
+			continue
+		}
+		starts = append(starts, f.Speech.StartMs)
+	}
+	if !slices.Equal(starts, []int64{1000, 58_500}) {
+		t.Errorf("times = %v", starts)
+	}
+
+	moderator.decide(http.StatusNoContent, q, "reject", "Реклама казино")
+	app.wantState(t, q, "rejected rejected 1")
+	for _, external := range excerpts {
+		if c := app.moderation.checks[external]; c != nil && (c.Decision == nil || c.Decision.Outcome != "reject") {
+			t.Errorf("decision about the sound = %+v", c.Decision)
+		}
+	}
+	if app.moderation.checks[q.external].Decision != nil {
+		t.Error("the clean check of the texts got a decision")
 	}
 }
 

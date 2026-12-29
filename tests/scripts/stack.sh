@@ -18,12 +18,13 @@ compose() { docker compose -p lumen-tests -f infra/compose.yaml "$@"; }
 
 case ${1:-} in
   up)
-    export MODERATION_SKIP_IMAGES=true
+    export MODERATION_SKIP_IMAGES=true MODERATION_SKIP_AUDIO=true
     if [[ ${2:-} == models ]]; then
-      for model in text image; do
+      for model in text image speech; do
         [[ -d moderation/models/$model ]] || { echo "no moderation/models/$model, run make moderation-model" >&2; exit 1; }
       done
       export MODERATION_SKIP_IMAGES=false MODERATION_TEXT_MODEL=/models/text MODERATION_IMAGE_MODEL=/models/image
+      export MODERATION_SKIP_AUDIO=false MODERATION_SPEECH_MODEL=/models/speech
     fi
     # A key is shown only once, so every start is from the beginning.
     compose down -v --remove-orphans

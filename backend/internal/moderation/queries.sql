@@ -58,6 +58,25 @@ SET status = sqlc.arg(status),
     published_at = CASE WHEN sqlc.arg(status) = 'published' THEN COALESCE(published_at, now()) ELSE published_at END
 WHERE id = sqlc.arg(id);
 
+-- name: ListAudioChecks :many
+SELECT a.start_ms, a.external_id, a.verdict, a.categories
+FROM audio_checks a JOIN content_checks k ON k.id = a.check_id
+WHERE k.video_id = sqlc.arg(video_id)::uuid AND k.content_version = sqlc.arg(content_version)
+ORDER BY a.start_ms;
+
+-- name: SaveAudioCheck :exec
+INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories)
+SELECT k.id, sqlc.arg(start_ms), sqlc.narg(external_id), sqlc.arg(verdict), sqlc.arg(categories)::text[]
+FROM content_checks k
+WHERE k.video_id = sqlc.arg(video_id)::uuid AND k.content_version = sqlc.arg(content_version)
+ON CONFLICT DO NOTHING;
+
+-- name: ListSuspiciousAudio :many
+-- The excerpts that a moderator has to hear.
+SELECT check_id, start_ms, external_id::uuid AS external_id FROM audio_checks
+WHERE check_id = ANY (sqlc.arg(check_ids)::uuid[]) AND verdict = 'review' AND external_id IS NOT NULL
+ORDER BY check_id, start_ms;
+
 -- name: LockComment :one
 SELECT status, content_version, body FROM comments WHERE id = $1 FOR UPDATE;
 
@@ -158,7 +177,7 @@ WITH entries AS (
 )
 SELECT w.id, w.source::text AS source, w.created_at::timestamptz AS created_at, w.current_version, w.appeal::text AS appeal,
        c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, v.id AS video_id,
-       k.external_id, k.reason, k.decided_by,
+       k.id AS check_id, k.external_id, k.reason, k.decided_by,
        COALESCE(k.is_escalated OR k.overruled_status IS NOT NULL, false)::boolean AS was_decided_by_person,
        u.id AS author_id, u.display_name AS author_name,
        COALESCE(v.title, ch.draft_title, p.title, '')::text AS title,

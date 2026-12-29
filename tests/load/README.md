@@ -121,6 +121,23 @@ From sending to the automatic decision with both models, one at a time, millisec
 - **A video waits for FFmpeg.** The check takes a tenth of the time.
 - The time of a comment comes from the database. The time of a whole video is measured by a client that asks every 100 ms.
 
+### With sound
+
+Since DYP-99 the service also listens to a video. Somebody talks in these videos all the time, which is the worst case; the picture is 360p. Milliseconds, [`results/moderation.csv`](results/moderation.csv) after and [`results/sound-before.csv`](results/sound-before.csv) before.
+
+| Content | Times | Before: p50 | After: p50 | After: longest |
+| --- | --- | --- | --- | --- |
+| video of 1 min: conversion and check | 10 | 4307 | 6880 | 7179 |
+| only the check | 10 | 580 | 3174 | 3455 |
+| video of 10 min: conversion and check | 3 | 25388 | 69425 | 160276 |
+| only the check | 3 | 625 | 41756 | 129169 |
+| comment during the check of the 10 minutes | 30 | 486 | 871 | 1647 |
+
+- **A minute of speech adds about 2.5 s.** A video without sound waits as before.
+- **The three long videos are three different cases.** The first one had the machine alone: 48.7 s, and the sound took 24.3 s of it. During the third one 30 comments came, and the models shared the processor: 69.4 s.
+- **During the second one the machine ran out of memory** and the system killed the moderation service. It started again, and after the usual pause of a minute the check went on from the seventh excerpt, not from the first: 160.3 s. The service alone took 2.1 GiB there.
+- **Comments do not wait for the recognition**, only for the processor: 0.4 s more.
+
 ## Conditions
 
 | | |
@@ -130,6 +147,8 @@ From sending to the automatic decision with both models, one at a time, millisec
 | Machine | Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, no GPU |
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
+
+The table with sound is from 28 December 2026, `907b803` before and the branch of DYP-99 after, on the same machine. Other containers took most of its memory, less than 0.3 GB was free at times, so these numbers are rather too high.
 
 - **The browser, k6 and the scripts ran on the same machine as the servers** and took a part of its processor, k6 up to 1.7 cores. With another computer for them the numbers would be higher. No other work ran at the same time.
 - **The catalog of the demo is small**, 18 published videos. Search and feeds of a large catalog are slower.
@@ -142,6 +161,7 @@ make moderation-model   # once
 make load               # about 30 minutes
 cd tests && node load/capacity.ts search   # one action, on a running stack
 cd tests && node load/capacity.ts proxy    # only nginx, about 6 minutes
+cd tests && node load/moderation.ts "10 min with speech"   # only these videos, on a new stack
 ```
 
 The first start downloads the demo videos and may wait ten minutes for Wikimedia.

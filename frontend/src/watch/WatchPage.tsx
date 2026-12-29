@@ -19,7 +19,7 @@ import type { NextVideo } from './EndScreen.tsx';
 import { Player } from './Player.tsx';
 import { PlaylistQueue } from './PlaylistQueue.tsx';
 import { SimilarVideos } from './SimilarVideos.tsx';
-import { watchUrl } from './watchUrl.ts';
+import { startOf, watchUrl } from './watchUrl.ts';
 
 export function WatchPage() {
   const t = useMessages();
@@ -76,7 +76,7 @@ function Watch({ video, isWide, onWide }: WatchProps) {
         videoId={video.id}
         title={video.title}
         poster={video.thumbnailUrl}
-        startMs={video.resumeAtMs ?? 0}
+        startMs={startOf(search) ?? video.resumeAtMs ?? 0}
         durationMs={video.durationMs}
         next={nextVideo()}
         isWide={isWide}

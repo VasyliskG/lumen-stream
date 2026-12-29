@@ -14,11 +14,13 @@ import { characters, onlyErrors } from '../ui/validate.ts';
 import {
   describeFindings,
   hasSensitiveFrames,
+  heardFindings,
   isByModel,
   modelScores,
   partLabel,
 } from './findings.ts';
 import { Frames } from './Frames.tsx';
+import { watchUrl } from '../watch/watchUrl.ts';
 import { excerptOf, markFindings, type Piece } from './highlight.ts';
 import { Score } from './Scale.tsx';
 import { Key } from './Key.tsx';
@@ -72,8 +74,9 @@ export function QueueDetails({ item, ref, onDone, onNext }: Props) {
   const page = { video: `/videos/${item.contentId}`, channel: `/channels/${item.contentId}` };
   const findings = describeFindings(
     t,
-    item.findings.filter((finding) => !isByModel(finding)),
+    item.findings.filter((finding) => !isByModel(finding) && !finding.speech),
   );
+  const heard = heardFindings(t, item.findings);
   const scores = modelScores(item.findings);
   const { data: thresholds } = useQuery({
     ...thresholdsQuery,
@@ -191,6 +194,25 @@ export function QueueDetails({ item, ref, onDone, onNext }: Props) {
             <li key={text}>{text}</li>
           ))}
         </ul>
+      )}
+      {heard.length > 0 && (
+        <div className="queue-heard">
+          <p>{t.moderation.heard}</p>
+          <ul className="queue-findings" aria-label={t.moderation.heard}>
+            {heard.map(({ startMs, phrase, problem }) => (
+              <li key={`${startMs} ${problem}`}>
+                <Link
+                  to={watchUrl(item.contentId, undefined, startMs)}
+                  aria-label={t.moderation.watchFrom(t.format.duration(startMs))}
+                >
+                  {t.format.duration(startMs)}
+                </Link>{' '}
+                {t.moderation.quote(phrase)} {problem}
+              </li>
+            ))}
+          </ul>
+          <p className="field-hint">{t.moderation.heardHint}</p>
+        </div>
       )}
       {texts.map(({ label, text }) => {
         const excerpt = excerptOf(piecesOf(item, label, text));

@@ -22,6 +22,7 @@ configMapGenerator:
       # The tests write the address of every person in place of a gateway.
       - API_TRUSTED_PROXIES=2
       - MODERATION_SKIP_IMAGES=true
+      - MODERATION_SKIP_AUDIO=true
 patches:
   # Two conversions at once have to fit into a computer of CI.
   - target: { kind: Deployment, name: worker }

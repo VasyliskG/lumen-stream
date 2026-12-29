@@ -44,6 +44,8 @@ const (
 type Output struct {
 	Renditions []Rendition // best first
 	Frames     []string    // JPEG samples in the order of time
+	// Audio has the sound for moderation. It is empty for a video without sound.
+	Audio []Excerpt
 }
 
 // renditions picks the best qualities that need no upscaling. A source smaller
@@ -67,7 +69,8 @@ func frameGap(d time.Duration) time.Duration {
 	return max(minFrameGap, d/maxFrames)
 }
 
-// Convert makes HLS renditions and sample frames in one pass over the source.
+// Convert makes HLS renditions, sample frames and excerpts of the sound in one pass
+// over the source.
 func Convert(ctx context.Context, source string, info Info, dir string) (Output, error) {
 	out := Output{Renditions: renditions(info)}
 	for i, r := range out.Renditions {
@@ -81,8 +84,23 @@ func Convert(ctx context.Context, source string, info Info, dir string) (Output,
 		return Output{}, err
 	}
 
-	if _, err := run(ctx, "ffmpeg", convertArgs(source, info, out.Renditions, dir)...); err != nil {
+	args := convertArgs(source, info, out.Renditions, dir)
+	audioDir := filepath.Join(dir, "audio")
+	raw := filepath.Join(audioDir, "whole.raw")
+	if info.HasAudio {
+		if err := os.MkdirAll(audioDir, 0o700); err != nil {
+			return Output{}, err
+		}
+		args = append(args, audioArgs(raw)...)
+	}
+	if _, err := run(ctx, "ffmpeg", args...); err != nil {
 		return Output{}, err
+	}
+	if info.HasAudio {
+		var err error
+		if out.Audio, err = split(raw, audioDir); err != nil {
+			return Output{}, fmt.Errorf("split the sound: %w", err)
+		}
 	}
 
 	frames, err := filepath.Glob(filepath.Join(framesDir, "*.jpg"))

@@ -20,6 +20,10 @@ type AddFindingsParams struct {
 	Confidence   float32
 	Explanation  string
 	RuleID       *uuid.UUID
+	Phrase       *string
+	StartMs      *int32
+	EndMs        *int32
+	IsExact      *bool
 }
 
 type AddItemsParams struct {
@@ -233,7 +237,9 @@ func (q *Queries) ListDecisions(ctx context.Context, checkIds []uuid.UUID) ([]De
 }
 
 const listFindings = `-- name: ListFindings :many
-SELECT check_id, item_position, analyzer, category, confidence, explanation, rule_id FROM findings
+SELECT check_id, item_position, analyzer, category, confidence, explanation, rule_id,
+       phrase, start_ms, end_ms, is_exact
+FROM findings
 WHERE check_id = ANY($1::uuid[])
 ORDER BY check_id, item_position, id
 `
@@ -246,6 +252,10 @@ type ListFindingsRow struct {
 	Confidence   float32
 	Explanation  string
 	RuleID       *uuid.UUID
+	Phrase       *string
+	StartMs      *int32
+	EndMs        *int32
+	IsExact      *bool
 }
 
 func (q *Queries) ListFindings(ctx context.Context, checkIds []uuid.UUID) ([]ListFindingsRow, error) {
@@ -265,6 +275,10 @@ func (q *Queries) ListFindings(ctx context.Context, checkIds []uuid.UUID) ([]Lis
 			&i.Confidence,
 			&i.Explanation,
 			&i.RuleID,
+			&i.Phrase,
+			&i.StartMs,
+			&i.EndMs,
+			&i.IsExact,
 		); err != nil {
 			return nil, err
 		}

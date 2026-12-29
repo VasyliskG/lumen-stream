@@ -17,11 +17,19 @@ type labeledTextBody struct {
 }
 
 type findingBody struct {
-	Label       string  `json:"label"`
-	Analyzer    string  `json:"analyzer"`
-	Category    string  `json:"category"`
-	Confidence  float64 `json:"confidence"`
-	Explanation string  `json:"explanation"`
+	Label       string      `json:"label"`
+	Analyzer    string      `json:"analyzer"`
+	Category    string      `json:"category"`
+	Confidence  float64     `json:"confidence"`
+	Explanation string      `json:"explanation"`
+	Speech      *speechBody `json:"speech"`
+}
+
+type speechBody struct {
+	Phrase  string `json:"phrase"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	IsExact *bool  `json:"isExact"`
 }
 
 type queueAuthorBody struct {
@@ -91,7 +99,14 @@ func newQueueItemBody(item moderation.QueueItem) queueItemBody {
 		body.Texts = append(body.Texts, labeledTextBody(t))
 	}
 	for _, f := range item.Findings {
-		body.Findings = append(body.Findings, findingBody(f))
+		found := findingBody{
+			Label: f.Label, Analyzer: f.Analyzer, Category: f.Category, Confidence: f.Confidence, Explanation: f.Explanation,
+		}
+		if f.Speech != nil {
+			speech := speechBody(*f.Speech)
+			found.Speech = &speech
+		}
+		body.Findings = append(body.Findings, found)
 	}
 	return body
 }

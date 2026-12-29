@@ -121,7 +121,7 @@ jobs:
         run: |
           scripts/fetch-libs.sh lib
           go vet -tags onnx ./...
-          go test -tags onnx -race -count=1 ./internal/onnx ./internal/toxicity ./internal/nsfw
+          go test -tags onnx -race -count=1 ./internal/onnx ./internal/toxicity ./internal/nsfw ./internal/speech
 
   reviews:
     name: Example client (Go)
