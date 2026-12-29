@@ -163,7 +163,7 @@ services:
     <<: *hardening
     read_only: true
     tmpfs: [/tmp]
-    # The three models take up to 2 GB, and unpacking large images takes the rest.
+    # The three models take a little over 2 GB, and unpacking large images takes the rest.
     mem_limit: ${MODERATION_MEMORY:-3g}
     networks: [data, ports]
     environment:

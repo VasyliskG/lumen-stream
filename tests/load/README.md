@@ -123,20 +123,23 @@ From sending to the automatic decision with both models, one at a time, millisec
 
 ### With sound
 
-Since DYP-99 the service also listens to a video. Somebody talks in these videos all the time, which is the worst case; the picture is 360p. Milliseconds, [`results/moderation.csv`](results/moderation.csv) after and [`results/sound-before.csv`](results/sound-before.csv) before.
+Since DYP-99 the service also listens to a video. In the videos with speech somebody talks all the time, which is the worst case, and the picture is 360p. Milliseconds, [`results/moderation.csv`](results/moderation.csv) after and [`results/sound-before.csv`](results/sound-before.csv) before.
 
-| Content | Times | Before: p50 | After: p50 | After: longest |
-| --- | --- | --- | --- | --- |
-| video of 1 min: conversion and check | 10 | 4307 | 6880 | 7179 |
-| only the check | 10 | 580 | 3174 | 3455 |
-| video of 10 min: conversion and check | 3 | 25388 | 69425 | 160276 |
-| only the check | 3 | 625 | 41756 | 129169 |
-| comment during the check of the 10 minutes | 30 | 486 | 871 | 1647 |
+| Content | Times | Before: p50 | After: p50 | Before: longest | After: longest |
+| --- | --- | --- | --- | --- | --- |
+| video of 1 min without sound: conversion and check | 20 | 6471 | 6377 | 10692 | 7511 |
+| only the check | 20 | 619 | 624 | 911 | 843 |
+| video of 1 min with speech: conversion and check | 10 | 3805 | 6482 | 4615 | 6995 |
+| only the check | 10 | 598 | 3004 | 773 | 3117 |
+| video of 10 min with speech: conversion and check | 3 | 24325 | 44832 | 24539 | 45199 |
+| only the check | 3 | 616 | 20207 | 655 | 20343 |
+| comment during the check of the 10 minutes | 30 | 509 | 624 | 1003 | 1020 |
 
-- **A minute of speech adds about 2.5 s.** A video without sound waits as before.
-- **The three long videos are three different cases.** The first one had the machine alone: 48.7 s, and the sound took 24.3 s of it. During the third one 30 comments came, and the models shared the processor: 69.4 s.
-- **During the second one the machine ran out of memory** and the system killed the moderation service. It started again, and after the usual pause of a minute the check went on from the seventh excerpt, not from the first: 160.3 s. The service alone took 2.1 GiB there.
-- **Comments do not wait for the recognition**, only for the processor: 0.4 s more.
+- **A minute of speech adds about 2.5 s, ten minutes add about 20 s.** The author sees the usual state "under review" meanwhile.
+- **A video without sound waits as before.** It takes longer than the one with speech only because its picture is 720p.
+- **Comments do not wait for the recognition.** They share only the processor with it, which adds about 0.1 s.
+- Before the change nobody listened to the sound, so its check ended in less than a second and most of the comments came after it.
+- The service with three models took up to 2.2 GiB of memory, before it was 0.8 GiB with two.
 
 ## Conditions
 
@@ -148,7 +151,7 @@ Since DYP-99 the service also listens to a video. Somebody talks in these videos
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
 
-The table with sound is from 28 December 2026, `907b803` before and the branch of DYP-99 after, on the same machine. Other containers took most of its memory, less than 0.3 GB was free at times, so these numbers are rather too high.
+The table with sound is from 29 December 2026: `907b803` before and the branch of DYP-99 after, one after the other on the same virtual machine, which now has 17 GB of memory. Every kind of video had a new stack.
 
 - **The browser, k6 and the scripts ran on the same machine as the servers** and took a part of its processor, k6 up to 1.7 cores. With another computer for them the numbers would be higher. No other work ran at the same time.
 - **The catalog of the demo is small**, 18 published videos. Search and feeds of a large catalog are slower.
