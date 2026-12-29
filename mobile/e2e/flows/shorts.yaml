@@ -19,15 +19,26 @@ appId: ua.lumenstream.dev
     times: 3
     commands:
       - swipe:
-          start: 50%, 60%
-          end: 50%, 25%
-          duration: 200
+          start: 40%, 72%
+          end: 40%, 12%
+          duration: 300
       - extendedWaitUntil:
           visible: This text never appears
           timeout: 4000
           optional: true
 - assertNotVisible: ${output.first}
 - takeScreenshot: 4-shorts-4
+# A flick shorter than a half of the screen is enough, too.
+- copyTextFrom:
+    id: short-title
+- evalScript: ${output.fourth = maestro.copiedText}
+- swipe:
+    start: 50%, 60%
+    end: 50%, 25%
+    duration: 200
+- extendedWaitUntil:
+    notVisible: ${output.fourth}
+    timeout: 10000
 - tapOn: .*Подобається · 0.*
 - extendedWaitUntil:
     visible: .*Подобається · 1.*

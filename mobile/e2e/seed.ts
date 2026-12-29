@@ -77,7 +77,16 @@ const videos = [
   ['Кольорові смуги', draw(`testsrc2=${size}`)],
 ] as const;
 // The viewer goes on through several of them, and the later flows need one more.
-const colours = ['0xffffff', '0x8c2f39', '0x1f6f8b', '0xf2f2f2', '0x3d5a40', '0x5c4d7d'];
+const colours = [
+  '0xffffff',
+  '0x8c2f39',
+  '0x1f6f8b',
+  '0xf2f2f2',
+  '0x3d5a40',
+  '0x5c4d7d',
+  '0x2b2d42',
+  '0xb56576',
+];
 const shorts = colours.map(
   (colour, index) =>
     [

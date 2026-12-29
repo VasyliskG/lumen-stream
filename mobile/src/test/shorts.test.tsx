@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { AccessibilityInfo, AppState, Share, type AppStateStatus } from 'react-native';
+import { AccessibilityInfo, AppState, FlatList, Share, type AppStateStatus } from 'react-native';
 import { uk } from '../i18n/uk.ts';
 import { closeSession, openSession, setServer } from '../session/session.ts';
 import { isSavingData } from '../shorts/dataSaver.ts';
@@ -299,4 +299,30 @@ test('a like during the loading of the next page is not lost with it', async () 
   await scrollTo(1);
   await scrollTo(2);
   expect(await button(/^Третє/)).toBeOnTheScreen();
+});
+
+test('a flick that the phone took back is brought to the next video', async () => {
+  const scroll = jest.spyOn(FlatList.prototype, 'scrollToOffset').mockImplementation(() => {});
+  fakeServer(routes);
+  await open();
+  scroll.mockClear();
+  const list = screen.getByTestId('shorts-list');
+  const event = (y: number, speed = 0) => ({
+    nativeEvent: {
+      contentOffset: { x: 0, y },
+      velocity: { x: 0, y: speed },
+      contentSize: { width: 400, height: height * (titles.length + 1) },
+      layoutMeasurement: { width: 400, height },
+    },
+  });
+  await fireEvent(list, 'scrollBeginDrag', event(0));
+  await fireEvent(list, 'scrollEndDrag', event(200, -2));
+  await fireEvent(list, 'momentumScrollEnd', event(0));
+  expect(scroll).toHaveBeenCalledWith({ offset: height, animated: true });
+
+  scroll.mockClear();
+  await fireEvent(list, 'scrollEndDrag', event(200, -2));
+  await fireEvent(list, 'momentumScrollEnd', event(height));
+  expect(scroll).not.toHaveBeenCalled();
+  scroll.mockRestore();
 });

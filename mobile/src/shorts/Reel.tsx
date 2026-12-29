@@ -13,7 +13,7 @@ import { useScreenReader } from '../ui/phone.ts';
 import type { Reporter } from '../watch/useWatchEvents.ts';
 import { CommentsSheet } from './CommentsSheet.tsx';
 import { isSavingData } from './dataSaver.ts';
-import { hasPlayer, pageAt } from './reel.ts';
+import { hasPlayer, pageAfter, pageAt } from './reel.ts';
 import { ShortSlide } from './ShortSlide.tsx';
 
 /** How many videos before the end of the list the next page is asked for. */
@@ -35,6 +35,7 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
   const isRead = useScreenReader();
   const list = useRef<FlatList<Short>>(null);
   const pageHeight = useRef(0);
+  const flickedTo = useRef<number>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [current, setCurrent] = useState(0);
   const settled = useDeferredValue(current);
@@ -100,6 +101,22 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
           onScroll={({ nativeEvent }) => {
             const page = pageAt(nativeEvent.contentOffset.y, height);
             if (page !== null) show(page);
+          }}
+          onScrollBeginDrag={() => {
+            flickedTo.current = null;
+          }}
+          onScrollEndDrag={({ nativeEvent: { contentOffset, velocity } }) => {
+            const page = pageAfter(contentOffset.y, height, velocity?.y ?? 0);
+            flickedTo.current = Math.min(page, shorts.length);
+          }}
+          onMomentumScrollEnd={({ nativeEvent }) => {
+            // When a phone is late with a frame, the list takes it for the end of the
+            // movement and goes back to the nearest page.
+            const page = flickedTo.current;
+            flickedTo.current = null;
+            if (page !== null && page !== pageAt(nativeEvent.contentOffset.y, height)) {
+              list.current?.scrollToOffset({ offset: page * height, animated: true });
+            }
           }}
           refreshing={false}
           onRefresh={onRefresh}
