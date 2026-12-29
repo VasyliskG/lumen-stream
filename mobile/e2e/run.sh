@@ -57,6 +57,7 @@ jq -e --argjson before "$before" \
   '.items[0] | (.isFinished or .positionMs >= $before) and .video.viewCount == 1' <<<"$history" >/dev/null
 
 flow probe
+adb logcat -G 16M
 adb logcat -c
 try() { # name x1 y1 x2 y2 ms
   adb shell log -t REELTEST "$1"
@@ -67,8 +68,6 @@ for _ in 1 2 3; do try long-up 432 1700 432 300 300; done
 for _ in 1 2 3; do try long-down 432 400 432 1700 300; done
 for _ in 1 2 3; do try short-up 540 1400 540 700 150; done
 for _ in 1 2 3; do try short-down 540 700 540 1400 150; done
-adb shell log -t REELTEST maestro
-flow probe-swipes
 adb logcat -d | grep -E 'REEL' | cut -c1-160
 exit 1
 sleep 2

@@ -1,9 +1,0 @@
-appId: ua.lumenstream.dev
----
-- repeat:
-    times: 5
-    commands:
-      - swipe:
-          start: 40%, 72%
-          end: 40%, 12%
-          duration: 300
