@@ -11,7 +11,7 @@ viewer -> gateway (VPS) -> WireGuard -> web server at home -> api, storage
 | Level | Keeps | Key | Who checks the access |
 | --- | --- | --- | --- |
 | Browser, application | thumbnails, segments | the whole address | the API gives links only to those who may watch |
-| CDN in front of the address of thumbnails (DYP-64) | thumbnails | the whole address | the same |
+| CDN in front of the address of thumbnails, if there is one | thumbnails | the whole address | the same |
 | Gateway | thumbnails, segments | the path | the gateway, by its own signature |
 | Storage at home | the original | | the signature of S3 |
 
@@ -52,9 +52,9 @@ The site is on `http://localhost:3080`. Another name in `PUBLIC_URL`, for exampl
 
 ## On a server
 
-`lumen-edge install` sets it up together with limits of traffic, a firewall and the closed mode: [docs/edge.md](../../docs/edge.md). `edge.conf.example` describes all settings.
+`lumen-edge install` sets it up together with HTTPS, the tunnel to the home server, limits of traffic, a firewall and the closed mode: [docs/edge.md](../../docs/edge.md). `edge.conf.example` describes all settings.
 
 - The API needs `API_TRUSTED_PROXIES=2`, otherwise all viewers share the limits of the gateway.
 - A new `EDGE_KEY` must reach the API and the gateway together. Links with the old key stop working: the player loads the playlist again, thumbnails come back after the page is loaded again.
-- The domain, HTTPS, HTTP/3 and WireGuard come with DYP-64; the place for them is marked in `templates/default.conf.template`.
+- `EDGE_SCHEME` chooses the folder of `templates`: `https` on a server, with the certificate, HTTP/2 and HTTP/3, `http` for the local stack.
 - Thumbnails can have an own domain, so that only they go through a CDN: `THUMBNAIL_URL=https://img.example.com` for the API (as `S3_THUMBNAIL_URL`) and for the web server, which adds it to the content security policy. The domain must lead to the same gateway and keep the `Host` header. Pages show thumbnails as ordinary images, so they need no CORS, and the gateway sends no CORS headers for files.

@@ -265,6 +265,28 @@ test('thirty viewers behind one address watch, a program that takes everything d
   assert.equal((await ask('/', { from: '127.0.1.7' })).status, 0, 'the address is blocked');
 });
 
+test('without home the viewer gets a page, a program JSON', async () => {
+  // It takes the connection and says nothing, as after a break of the network.
+  const silent = createServer(() => {});
+  const started = await startGateway(silent, { EDGE_GUARD: 'off', EDGE_CACHE_SIZE: '10m' });
+  try {
+    const start = Date.now();
+    const page = await fetch(started.edge, { headers: html });
+    assert.deepEqual([page.status, page.headers.get('retry-after')], [503, '30']);
+    assert.match(await page.text(), /Сервер тимчасово недоступний/);
+    assert.ok(Date.now() - start < 11_000);
+    silent.close();
+    silent.closeAllConnections();
+    const answer = await fetch(`${started.edge}/api/v1/videos`, { method: 'POST', body: '{}' });
+    assert.equal(answer.status, 503);
+    assert.match(((await answer.json()) as { error: string }).error, /home server/);
+  } finally {
+    docker('rm', '-f', started.container);
+    silent.close();
+    silent.closeAllConnections();
+  }
+});
+
 test('one connection is limited, but faster than 1080p', async () => {
   const large = createServer((_, response) => response.end(Buffer.alloc(6_000_000)));
   const started = await startGateway(large, { EDGE_ACCESS_CODE: code, EDGE_CACHE_SIZE: '20m' }, [

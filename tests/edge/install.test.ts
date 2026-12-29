@@ -19,7 +19,7 @@ before(() => {
     input: `FROM debian:13-slim
       RUN apt-get update -q && apt-get install -yq --no-install-recommends \\
         nftables iproute2 curl unattended-upgrades tzdata openssh-server systemd procps
-      RUN for name in docker systemctl sysctl; do \\
+      RUN for name in docker systemctl sysctl certbot; do \\
         printf '#!/bin/sh\\necho "%s $*" >>/var/log/calls\\n' $name >/usr/local/bin/$name; done
       RUN chmod +x /usr/local/bin/* && useradd -m admin && mkdir -p /run/sshd`,
   });
@@ -76,6 +76,20 @@ test('SSH, the firewall and the units accept their settings', () => {
   const calls = sh('cat /var/log/calls');
   assert.match(calls, /docker run -d --name lumen-edge .*--network host --cap-drop ALL/);
   assert.ok(!calls.includes(key), 'the key is not in the arguments');
+  assert.match(calls, /docker run -d .*-e EDGE_SCHEME=https .*-v \/etc\/lumen-edge\/tls:\/etc\/lumen-edge\/tls:ro/);
+  assert.match(calls, /certbot certonly .*--webroot .*-d site\.example -d www\.site\.example/);
+  assert.match(calls, /systemctl enable .*lumen-edge-certificate\.timer/);
+  assert.match(sh('openssl x509 -in /etc/lumen-edge/tls/site.pem -noout -subject'), /lumen-edge/);
+});
+
+test('the tunnel starts again after a new installation', () => {
+  const home = sh('wg genkey | wg pubkey');
+  sh(`lumen-edge tunnel ${home} 192.0.2.1 && : >/var/log/calls`);
+  assert.equal(sh('grep -c ^EDGE_HOME_KEY= /etc/lumen-edge/edge.conf'), '1');
+  sh('lumen-edge uninstall && ! ls /etc/wireguard/lumen-home.conf');
+  assert.equal(install().status, 0);
+  assert.match(sh('cat /etc/wireguard/lumen-home.conf'), new RegExp(`PublicKey = ${home.replace(/[+/]/g, '.')}`));
+  assert.match(sh('cat /var/log/calls'), /systemctl restart wg-quick@lumen-home/);
 });
 
 test('a wrong setting leaves the old gateway alone', () => {

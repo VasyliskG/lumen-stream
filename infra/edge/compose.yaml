@@ -23,6 +23,7 @@ services:
       EDGE_GUARD: "off"
       # Names of the site, separated by spaces. Requests for others get no answer.
       EDGE_HOSTS: ${EDGE_HOSTS:-localhost}
+      EDGE_SCHEME: http
       EDGE_LISTEN: "8080"
       EDGE_LISTEN_IPV6: "[::]:8080"
       EDGE_CACHE_SIZE: ${EDGE_CACHE_SIZE:-10g}

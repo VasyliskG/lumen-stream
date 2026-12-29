@@ -1,0 +1,53 @@
+# One file has the certificate with its key, so nginx never reads a new one with an old
+# other. "lumen-edge certificate" writes it.
+ssl_certificate /etc/lumen-edge/tls/site.pem;
+ssl_certificate_key /etc/lumen-edge/tls/site.pem;
+ssl_protocols TLSv1.2 TLSv1.3;
+# For TLS 1.2: only with a new key for every connection and without CBC.
+ssl_ciphers ECDHE+AESGCM:ECDHE+CHACHA20;
+ssl_session_cache shared:tls:10m;
+ssl_session_timeout 1d;
+http2 on;
+# A packet with a false address gets only a short answer, less than it has cost.
+quic_retry on;
+
+# The web server at home sends this header with its own answers.
+map $upstream_http_strict_transport_security $edge_strict_transport {
+    "" "max-age=31536000";
+    default "";
+}
+
+# A foreign name or the IP address: the connection ends before the certificate, which
+# would tell the name of the site.
+server {
+    listen ${EDGE_LISTEN_TLS} ssl default_server;
+    listen ${EDGE_LISTEN_TLS_IPV6} ssl default_server;
+    listen ${EDGE_LISTEN_TLS} quic reuseport default_server;
+    listen ${EDGE_LISTEN_TLS_IPV6} quic reuseport default_server;
+    server_name _;
+    ssl_reject_handshake on;
+    set $edge_scanner "";
+    # The right name in TLS and a foreign one in the request.
+    return 444;
+}
+
+server {
+    listen ${EDGE_LISTEN};
+    listen ${EDGE_LISTEN_IPV6};
+    server_name ${EDGE_HOSTS};
+    set $edge_scanner "";
+    if ($edge_blocked) {
+        return 444;
+    }
+
+    # The authority reads the proof here, also in the closed mode.
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/lib/lumen-edge/acme;
+        default_type text/plain;
+    }
+
+    location / {
+        limit_req zone=page burst=1500 nodelay;
+        return 301 https://$host$request_uri;
+    }
+}
