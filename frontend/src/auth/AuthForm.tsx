@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Form } from '../ui/Form.tsx';
 import { Stage } from './Stage.tsx';
 
-type AuthFormProps<T extends object> = Omit<ComponentProps<typeof Form<T>>, 'actions'> & {
+type AuthFormProps<T extends object> = ComponentProps<typeof Form<T>> & {
   title: string;
   footer: ReactNode;
 };

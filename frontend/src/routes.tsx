@@ -7,8 +7,12 @@ import {
   requireModerator,
   requireUser,
 } from './auth/guards.ts';
+import { ConfirmEmailPage } from './auth/ConfirmEmailPage.tsx';
+import { ForgotPasswordPage } from './auth/ForgotPasswordPage.tsx';
 import { LoginPage } from './auth/LoginPage.tsx';
 import { RegisterPage } from './auth/RegisterPage.tsx';
+import { ResetPasswordPage } from './auth/ResetPasswordPage.tsx';
+import { SettingsPage } from './auth/SettingsPage.tsx';
 import { WelcomePage } from './auth/WelcomePage.tsx';
 import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
@@ -48,6 +52,14 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'login', loader: requireGuest(queryClient), element: <LoginPage /> },
             { path: 'register', loader: requireGuest(queryClient), element: <RegisterPage /> },
             { path: 'welcome', loader: requireUser(queryClient), element: <WelcomePage /> },
+            {
+              path: 'forgot-password',
+              loader: requireGuest(queryClient),
+              element: <ForgotPasswordPage />,
+            },
+            { path: 'reset-password', element: <ResetPasswordPage /> },
+            { path: 'confirm-email', element: <ConfirmEmailPage /> },
+            { path: 'settings', loader: requireUser(queryClient), element: <SettingsPage /> },
             { path: 'channels/:channelId', element: <ChannelVideosPage /> },
             {
               path: 'subscriptions',

@@ -1,3 +1,4 @@
+import { account } from './account.ts';
 import { admin } from './admin.ts';
 import { auth } from './auth.tsx';
 import { catalog } from './catalog.tsx';
@@ -12,6 +13,7 @@ import { studio } from './studio.ts';
 import { watch } from './watch.ts';
 
 export const messages = {
+  account,
   format,
   common,
   auth,

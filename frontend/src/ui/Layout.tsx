@@ -114,6 +114,10 @@ function Account() {
             </Link>
           ))}
         </nav>
+        <Link to="/settings" className="menu-item">
+          <Icon name="settings" />
+          {t.account.title}
+        </Link>
         <div className="menu-settings">
           <ThemeChoice />
           <LanguageButton />

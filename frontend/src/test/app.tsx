@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, createPath, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
 import { newQueryClient } from '../api/queries.ts';
 import type { Language } from '../i18n/languages.ts';
@@ -21,7 +21,11 @@ export const user = {
   displayName: 'Олена',
   roles: ['viewer'],
   channelId: null,
+  mustConfirmEmail: false,
 };
+
+/** The header, the sign-in page and the lists of videos ask for these on their own. */
+const ownRequests = ['GET /notifications/unread-count', 'GET /auth/settings', 'GET /history'];
 
 /** Replaces the server. Keys look like "POST /auth/login". */
 export function mockServer(handlers: Record<string, Handler>) {
@@ -29,6 +33,7 @@ export function mockServer(handlers: Record<string, Handler>) {
   const all: Record<string, Handler> = {
     'GET /me': guest,
     'GET /notifications/unread-count': { status: 200, body: { count: 0 } },
+    'GET /auth/settings': { status: 200, body: { canResetPassword: true } },
     'GET /history': { status: 200, body: { items: [], nextCursor: null } },
     ...handlers,
   };
@@ -38,8 +43,7 @@ export function mockServer(handlers: Record<string, Handler>) {
     const query = Object.fromEntries(url.searchParams);
     const text = await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
-    // The header and the lists of videos ask for these on their own.
-    if (!['GET /notifications/unread-count', 'GET /history'].includes(key) || handlers[key]) {
+    if (!ownRequests.includes(key) || handlers[key]) {
       calls.push({ key, body, query: url.search ? query : undefined });
     }
     const handler = all[key];
@@ -74,5 +78,7 @@ export function openPage(path: string, language: Language = 'uk') {
   return {
     actions: userEvent.setup(),
     location: () => router.state.location.pathname + router.state.location.search,
+    /** With the part after "#". */
+    address: () => createPath(router.state.location),
   };
 }

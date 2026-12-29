@@ -19,7 +19,7 @@ export const auth: Messages['auth'] = {
   passwordRequired: 'Enter your password',
   passwordShort: (min) => `The password is too short: use at least ${min} characters`,
   passwordLong: (max) => `The password is too long: use at most ${max} characters`,
-  passwordRefused: 'This password cannot be used, enter another one',
+  passwordRefused: 'This password is too common and easy to guess. Enter another one',
   nameLength: (min, max) => `The name must have from ${min} to ${max} characters`,
   nameRefused: 'This name cannot be used, enter another one',
   wrongCredentials: 'Wrong email or password.',
