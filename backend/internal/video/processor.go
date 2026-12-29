@@ -298,6 +298,7 @@ func (p *Processor) finish(ctx context.Context, id uuid.UUID, attempt int16, r p
 		}
 		if err := q.SaveProcessed(ctx, videodb.SaveProcessedParams{
 			ID: id, DurationMs: &r.durationMs, ThumbnailKey: &r.thumbnailKey,
+			Width: &r.width, Height: &r.height, IsShort: r.isShort,
 		}); err != nil {
 			return fmt.Errorf("save video: %w", err)
 		}
@@ -375,6 +376,9 @@ func CleanTemp() error {
 type processed struct {
 	durationMs   int32
 	thumbnailKey string
+	width        int32
+	height       int32
+	isShort      bool
 	renditions   []videodb.AddRenditionParams
 }
 
@@ -427,6 +431,9 @@ func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, o
 	result := processed{
 		durationMs:   int32(max(1, info.Duration.Milliseconds())), //nolint:gosec // at most 15 minutes
 		thumbnailKey: prefix + "thumbnail.jpg",
+		width:        int32(info.Width),  //nolint:gosec // Probe limits the sides
+		height:       int32(info.Height), //nolint:gosec // the same
+		isShort:      info.IsShort(),
 	}
 	for i, frame := range out.Frames {
 		if err := p.files.Upload(ctx, fmt.Sprintf("%sframes/%02d.jpg", prefix, i+1), frame, "image/jpeg"); err != nil {

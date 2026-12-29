@@ -65,9 +65,9 @@ func TestConvert(t *testing.T) {
 		audio  bool
 	}{
 		{"landscape with sound", "a.mp4", append(append(picture("1280x720", 11), sound(11)...), "-shortest"), []string{"1280x720", "854x480", "640x360"}, 3, true},
-		{"portrait without sound", "b.mkv", picture("720x1280", 2), []string{"720x1280", "480x854", "360x640"}, 1, false},
+		{"portrait without sound", "b.mkv", picture("720x1280", 2), []string{"720x1280", "480x854", "360x640"}, 8, false},
 		{"smaller than the ladder", "c.webm", append(picture("130x101", 1), "-c:v", "libvpx", "-deadline", "realtime"), []string{"130x100"}, 1, false},
-		{"rotated by the phone", "d.mov", []string{"-display_rotation", "90", "-i", upright, "-c", "copy"}, []string{"360x640", "240x426", "144x256"}, 1, false},
+		{"rotated by the phone", "d.mov", []string{"-display_rotation", "90", "-i", upright, "-c", "copy"}, []string{"360x640", "240x426", "144x256"}, 8, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -75,6 +75,10 @@ func TestConvert(t *testing.T) {
 			info, err := Probe(ctx, source)
 			if err != nil {
 				t.Fatal(err)
+			}
+			// The size of the source is the one that viewers see in the result.
+			if (info.Height > info.Width) != (tc.name == "portrait without sound" || tc.name == "rotated by the phone") {
+				t.Errorf("size = %dx%d", info.Width, info.Height)
 			}
 			if info.HasAudio != tc.audio {
 				t.Errorf("HasAudio = %v, want %v", info.HasAudio, tc.audio)
@@ -86,6 +90,10 @@ func TestConvert(t *testing.T) {
 			got := []string{}
 			for _, r := range out.Renditions {
 				got = append(got, size(t, r.Playlist))
+				width, height, err := SegmentSize(ctx, filepath.Join(filepath.Dir(r.Playlist), "0000.ts"))
+				if err != nil || fmt.Sprintf("%dx%d", width, height) != got[len(got)-1] {
+					t.Errorf("size of a segment = %dx%d, %v, want %s", width, height, err, got[len(got)-1])
+				}
 				playlist, err := os.ReadFile(r.Playlist)
 				if err != nil {
 					t.Fatal(err)
@@ -188,11 +196,61 @@ func TestRenditions(t *testing.T) {
 	}
 }
 
-func TestFrameGap(t *testing.T) {
-	if got := frameGap(20 * time.Second); got != 5*time.Second {
-		t.Errorf("short video: %v", got)
+func TestProbeTurnsThePicture(t *testing.T) {
+	requireFFmpeg(t)
+	lying := generate(t, "lying.mp4", picture("1920x1080", 1)...)
+	for _, tc := range []struct {
+		rotation string
+		want     string
+		isShort  bool
+	}{
+		{"0", "1920x1080", false}, {"90", "1080x1920", true}, {"-90", "1080x1920", true}, {"180", "1920x1080", false},
+	} {
+		info, err := Probe(t.Context(), generate(t, "phone.mp4", "-display_rotation", tc.rotation, "-i", lying, "-c", "copy"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%dx%d", info.Width, info.Height); got != tc.want || info.IsShort() != tc.isShort {
+			t.Errorf("rotation %s: %s, short = %v, want %s, %v", tc.rotation, got, info.IsShort(), tc.want, tc.isShort)
+		}
 	}
-	if got := frameGap(12 * time.Minute); got != time.Minute {
-		t.Errorf("long video: %v", got)
+}
+
+func TestIsShort(t *testing.T) {
+	for _, tc := range []struct {
+		width, height int
+		duration      time.Duration
+		want          bool
+	}{
+		{1080, 1920, time.Second, true},
+		{1080, 1920, time.Minute, true},
+		{1080, 1920, time.Minute + 40*time.Millisecond, true}, // a rounded minute
+		{1080, 1920, time.Minute + time.Second, true},
+		{1080, 1920, time.Minute + time.Second + time.Millisecond, false},
+		{1080, 1080, time.Second, false},
+		{1920, 1080, time.Second, false},
+	} {
+		if got := (Info{Width: tc.width, Height: tc.height, Duration: tc.duration}).IsShort(); got != tc.want {
+			t.Errorf("%dx%d, %v: %v, want %v", tc.width, tc.height, tc.duration, got, tc.want)
+		}
+	}
+}
+
+func TestSampling(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		info  Info
+		gap   time.Duration
+		limit int
+	}{
+		{"ordinary", Info{Width: 2, Height: 1, Duration: 20 * time.Second}, 5 * time.Second, 12},
+		{"long", Info{Width: 2, Height: 1, Duration: 12 * time.Minute}, time.Minute, 12},
+		{"short of a minute", Info{Width: 1, Height: 2, Duration: time.Minute}, 4 * time.Second, 15},
+		{"short", Info{Width: 1, Height: 2, Duration: 20 * time.Second}, 2 * time.Second, 15},
+		{"very short", Info{Width: 1, Height: 2, Duration: 4 * time.Second}, 500 * time.Millisecond, 15},
+	} {
+		if gap, limit := sampling(tc.info); gap != tc.gap || limit != tc.limit {
+			t.Errorf("%s: %v, %d, want %v, %d", tc.name, gap, limit, tc.gap, tc.limit)
+		}
 	}
 }

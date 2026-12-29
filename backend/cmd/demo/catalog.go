@@ -26,6 +26,8 @@ type clip struct {
 	Start  time.Duration
 	Length time.Duration
 	Mute   bool // the music has another licence
+	// Upright leaves the middle of the picture, 9:16, as in the feed of short videos.
+	Upright bool
 }
 
 // credit is the attribution that the licences ask for, with the changes.
@@ -33,6 +35,9 @@ func (s source) credit(c clip) string {
 	changes := "вирізано уривок, змінено розмір і формат"
 	if c.Mute {
 		changes += ", прибрано звук"
+	}
+	if c.Upright {
+		changes += ", обрізано до вертикального кадру"
 	}
 	return fmt.Sprintf("Джерело: «%s», автор: %s.\nЛіцензія: %s, %s\nСторінка автора: %s\nЗміни: %s. Уривок доступний за тією самою ліцензією.",
 		s.Title, s.Author, s.License, s.LicenseURL, s.Page, changes)
@@ -388,6 +393,111 @@ var demoVideos = []demoVideo{
 		Tags:        []string{"тварини", "собака", "яблуко", "смішне"},
 		Clip:        clip{Source: "dog-apple", Length: 24 * time.Second},
 		LikedBy:     []string{"demo-ivan", "demo-nadiia", "demo-petro"}, SeenBy: []string{"demo-taras"},
+	},
+	{
+		Key: "short-dragon", Author: "demo-olena", Category: "film-animation", Title: "Дівчина й дракон за п’ятнадцять секунд",
+		Description: "Найнапруженіше з трейлера «Сінтел».",
+		Tags:        []string{"анімація", "blender", "фентезі", "дракон"},
+		Clip:        clip{Source: "sintel", Start: 12 * time.Second, Length: 15 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-marko", "demo-nadiia", "demo-ivan"}, SeenBy: []string{"demo-petro"},
+	},
+	{
+		Key: "short-machine", Author: "demo-olena", Category: "film-animation", Title: "Усередині Машини",
+		Description: "Кілька секунд дивного механічного світу з «Мрії слонів».",
+		Tags:        []string{"анімація", "blender", "фантастика"},
+		Clip:        clip{Source: "elephants-dream", Start: 30 * time.Second, Length: 14 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-petro"}, SeenBy: []string{"demo-ivan"},
+	},
+	{
+		Key: "short-steps", Author: "demo-olena", Category: "music", Title: "Крок, який звучить",
+		Description: "Сходинки відповідають на кожен рух.",
+		Tags:        []string{"музика", "танець", "анімація"},
+		Clip:        clip{Source: "elephants-dream", Start: 250 * time.Second, Length: 18 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-ivan", "demo-sofiia"}, SeenBy: []string{"demo-nadiia"},
+	},
+	{
+		Key: "short-galaxy", Author: "demo-taras", Category: "science-tech", Title: "Дві галактики крупним планом",
+		Description: "NGC 1512 і NGC 1510 поступово зливаються.",
+		Tags:        []string{"космос", "астрономія", "галактика"},
+		Clip:        clip{Source: "hubble", Start: 32 * time.Second, Length: 15 * time.Second, Mute: true, Upright: true},
+		LikedBy:     []string{"demo-ivan", "demo-nadiia", "demo-olena", "demo-sofiia"}, SeenBy: []string{"demo-petro"},
+	},
+	{
+		Key: "short-raisins", Author: "demo-taras", Category: "science-tech", Title: "Родзинки піднімаються вгору",
+		Description: "Це працюють бульбашки вуглекислого газу.",
+		Tags:        []string{"дослід", "хімія", "вуглекислий газ"},
+		Clip:        clip{Source: "raisins", Start: 6 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-nadiia"}, SeenBy: []string{"demo-ivan"},
+	},
+	{
+		Key: "short-ice", Author: "demo-taras", Category: "science-tech", Title: "Лід росте на очах",
+		Description: "Крапля води за дуже низької температури.",
+		Tags:        []string{"лід", "фізика", "вода", "макрозйомка"},
+		Clip:        clip{Source: "frozen-drop", Start: 8 * time.Second, Length: 14 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-olena", "demo-ivan"}, SeenBy: []string{"demo-marko"},
+	},
+	{
+		Key: "short-colors", Author: "demo-taras", Category: "education", Title: "Три кольори дають білий",
+		Description: "Червоний, зелений і синій складаються в один.",
+		Tags:        []string{"дослід", "фізика", "кольори", "світло"},
+		Clip:        clip{Source: "colors", Start: 30 * time.Second, Length: 15 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-nadiia"}, SeenBy: []string{"demo-sofiia"},
+	},
+	{
+		Key: "short-rainbow", Author: "demo-taras", Category: "education", Title: "Томатний сік змінює колір",
+		Description: "Лабораторний дослід із бромною водою, удома не повторюйте.",
+		Tags:        []string{"дослід", "хімія", "веселка"},
+		Clip:        clip{Source: "tomato", Start: 28 * time.Second, Length: 15 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-sofiia"}, SeenBy: []string{"demo-ivan"},
+	},
+	{
+		Key: "short-bridge", Author: "demo-marko", Category: "travel", Title: "Під мостом Сето",
+		Description: "Японський міст за дванадцять секунд.",
+		Tags:        []string{"подорож", "японія", "міст"},
+		Clip:        clip{Source: "seto", Start: 8 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-petro", "demo-ivan"}, SeenBy: []string{"demo-taras"},
+	},
+	{
+		Key: "short-train", Author: "demo-marko", Category: "travel", Title: "Потяг у горах Кіото",
+		Description: "Залізниця Сагано з вікна вагона.",
+		Tags:        []string{"подорож", "японія", "потяг"},
+		Clip:        clip{Source: "sagano", Start: 5 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-olena"}, SeenBy: []string{"demo-petro"},
+	},
+	{
+		Key: "short-peloton", Author: "demo-marko", Category: "sport", Title: "Пелотон пролітає повз",
+		Description: "Тур де Франс, Лангон.",
+		Tags:        []string{"велоспорт", "тур де франс", "перегони"},
+		Clip:        clip{Source: "peloton", Start: 8 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-taras", "demo-petro"}, SeenBy: []string{"demo-ivan"},
+	},
+	{
+		Key: "short-crochet", Author: "demo-sofiia", Category: "diy", Title: "Один стовпчик гачком",
+		Description: "Найкоротший урок в’язання.",
+		Tags:        []string{"рукоділля", "в'язання", "гачок"},
+		Clip:        clip{Source: "crochet", Start: 18 * time.Second, Length: 18 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-nadiia"}, SeenBy: []string{"demo-olena"},
+	},
+	{
+		Key: "short-steak", Author: "demo-sofiia", Category: "cooking", Title: "Скоринка на стейку",
+		Description: "Головне — гаряча пательня.",
+		Tags:        []string{"кухня", "рецепт", "вечеря"},
+		Clip:        clip{Source: "steaks", Start: 12 * time.Second, Length: 15 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-petro", "demo-marko"}, SeenBy: []string{"demo-nadiia"},
+	},
+	{
+		Key: "short-cat", Author: "demo-sofiia", Category: "animals", Title: "Лапка, вушко, ще раз лапка",
+		Description: "Кішка зайнята, не турбувати.",
+		Tags:        []string{"тварини", "кішка", "догляд"},
+		Clip:        clip{Source: "cat", Start: 15 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-ivan", "demo-nadiia", "demo-petro", "demo-taras"}, SeenBy: []string{"demo-olena"},
+	},
+	{
+		Key: "short-dog", Author: "demo-sofiia", Category: "humor", Title: "Хрусь",
+		Description: "Вівчарка, яблуко й дуже серйозний погляд.",
+		Tags:        []string{"тварини", "собака", "яблуко", "смішне"},
+		Clip:        clip{Source: "dog-apple", Start: 6 * time.Second, Length: 12 * time.Second, Upright: true},
+		LikedBy:     []string{"demo-ivan", "demo-petro"}, SeenBy: []string{"demo-marko"},
 	},
 }
 

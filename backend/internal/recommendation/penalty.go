@@ -9,6 +9,9 @@ const (
 	allowedShare = 0.2
 	// minFactor is the lower limit: the feed lowers a channel and never hides it.
 	minFactor = 0.5
+	// latestSkips have an influence, so an old mood is forgotten. All skips still hide
+	// their videos.
+	latestSkips = 100
 )
 
 // channelFactor is what the scores of a channel are multiplied by. It depends on
@@ -24,4 +27,15 @@ func channelFactor(decided, rejected int64) float64 {
 	}
 	share := float64(rejected) / float64(decided)
 	return min(1, max(minFactor, 1-(share-allowedShare)))
+}
+
+// skipFactor is what the score of a short video is multiplied by when the viewer has
+// skipped similar ones. It depends on the sum of its similarities to them:
+//
+//	factor = 1 / (1 + sum), not less than minFactor
+//
+// Videos with the same topics are similar by 0.3 at most, so one skip takes away less
+// than a quarter, and no number of skips removes a topic.
+func skipFactor(similarity float64) float64 {
+	return max(minFactor, 1/(1+similarity))
 }

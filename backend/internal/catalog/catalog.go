@@ -41,8 +41,10 @@ type Card struct {
 	Channel      Channel
 	ThumbnailURL *string
 	DurationMs   int32
-	ViewCount    int64
-	PublishedAt  time.Time
+	// IsShort means an upright video of at most a minute.
+	IsShort     bool
+	ViewCount   int64
+	PublishedAt time.Time
 }
 
 // Sort is the order of a list of videos.
@@ -65,9 +67,11 @@ type Filter struct {
 	Text       string
 	CategoryID *int16
 	Tag        string
-	Sort       Sort
-	Before     *page.Position
-	Limit      int32
+	// IsShort leaves only the short videos or only the others.
+	IsShort *bool
+	Sort    Sort
+	Before  *page.Position
+	Limit   int32
 }
 
 // Service reads the catalog and manages its categories.
@@ -112,12 +116,12 @@ func (s *Service) Search(ctx context.Context, f Filter) ([]Card, *page.Position,
 	byRelevance := f.Sort == SortRelevance && query != nil
 	if !byRelevance && f.Sort != SortPopular {
 		return s.newest(ctx, f.Limit, f.Before, catalogdb.ListNewestParams{
-			Query: query, CategoryID: f.CategoryID, Tag: tag,
+			Query: query, CategoryID: f.CategoryID, Tag: tag, IsShort: f.IsShort,
 		})
 	}
 
 	params := catalogdb.ListRankedParams{
-		Query: query, CategoryID: f.CategoryID, Tag: tag, ByRelevance: byRelevance, MaxRows: f.Limit + 1,
+		Query: query, CategoryID: f.CategoryID, Tag: tag, IsShort: f.IsShort, ByRelevance: byRelevance, MaxRows: f.Limit + 1,
 	}
 	if f.Before != nil {
 		params.BeforeScore, params.BeforeTime, params.BeforeID = &f.Before.Score, &f.Before.Time, &f.Before.ID
@@ -133,7 +137,7 @@ func (s *Service) Search(ctx context.Context, f Filter) ([]Card, *page.Position,
 	for _, r := range rows {
 		card, err := s.card(ctx, catalogdb.ListNewestRow{
 			ID: r.ID, Title: r.Title, ThumbnailKey: r.ThumbnailKey, DurationMs: r.DurationMs,
-			ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
+			IsShort: r.IsShort, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
 			ChannelID: r.ChannelID, ChannelHandle: r.ChannelHandle, ChannelTitle: r.ChannelTitle,
 		})
 		if err != nil {
@@ -145,10 +149,11 @@ func (s *Service) Search(ctx context.Context, f Filter) ([]Card, *page.Position,
 }
 
 // ChannelVideos returns a page of the published videos of a channel, newest first.
+// isShort is the same as in Filter.
 func (s *Service) ChannelVideos(
-	ctx context.Context, channelID uuid.UUID, before *page.Position, limit int32,
+	ctx context.Context, channelID uuid.UUID, isShort *bool, before *page.Position, limit int32,
 ) ([]Card, *page.Position, error) {
-	return s.newest(ctx, limit, before, catalogdb.ListNewestParams{ChannelID: &channelID})
+	return s.newest(ctx, limit, before, catalogdb.ListNewestParams{ChannelID: &channelID, IsShort: isShort})
 }
 
 func (s *Service) newest(
@@ -178,7 +183,7 @@ func (s *Service) newest(
 
 func (s *Service) card(ctx context.Context, r catalogdb.ListNewestRow) (Card, error) {
 	card := Card{
-		ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
+		ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, IsShort: r.IsShort, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
 		Channel: Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
 	}
 	if r.ThumbnailKey != nil {

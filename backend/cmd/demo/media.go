@@ -143,13 +143,17 @@ func cut(ctx context.Context, input, output string, c clip) error {
 }
 
 func cutArgs(input, output string, c clip) []string {
+	size := "scale=-2:'trunc(min(720,ih)/2)*2'"
+	if c.Upright {
+		size = "crop='min(iw,trunc(ih*9/32)*2)':ih,scale=-2:'trunc(min(1280,ih)/2)*2'"
+	}
 	args := []string{
 		"-v", "error", "-nostdin", "-y",
 		"-ss", seconds(c.Start), "-i", input, "-t", seconds(c.Length),
 		"-map", "0:v:0",
 		// Some sources have pixels that are not square, so the width is corrected
 		// first. Smaller films keep their size; H.264 needs even sides.
-		"-vf", "scale='iw*sar':ih,setsar=1,scale=-2:'trunc(min(720,ih)/2)*2'", "-r", "30",
+		"-vf", "scale='iw*sar':ih,setsar=1," + size, "-r", "30",
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
 	}
 	if c.Mute {

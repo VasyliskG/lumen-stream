@@ -128,7 +128,7 @@ func (q *Queries) GetVideo(ctx context.Context, id uuid.UUID) (GetVideoRow, erro
 }
 
 const listHistory = `-- name: ListHistory :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
        p.position_ms, p.is_finished, p.watched_at
@@ -155,6 +155,7 @@ type ListHistoryRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -184,6 +185,7 @@ func (q *Queries) ListHistory(ctx context.Context, arg ListHistoryParams) ([]Lis
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,
@@ -221,15 +223,23 @@ func (q *Queries) LockProgress(ctx context.Context, arg LockProgressParams) erro
 }
 
 const saveProgress = `-- name: SaveProgress :exec
-INSERT INTO watch_progress (user_id, video_id, position_ms, is_finished)
+INSERT INTO watch_progress AS p (user_id, video_id, position_ms, is_finished, finish_count, skipped_at)
 SELECT $1::uuid, $2::uuid, $3::integer,
-       $4::boolean
+       $4::boolean, $4::boolean::integer,
+       CASE WHEN $5::boolean THEN now() END
 WHERE $4::boolean OR NOT EXISTS (
     SELECT 1 FROM watch_events e
     WHERE e.user_id = $1 AND e.video_id = $2
-      AND e.view_id = $5 AND e.kind = 'finish')
+      AND e.view_id = $6 AND e.kind = 'finish')
 ON CONFLICT (user_id, video_id) DO UPDATE
-SET position_ms = excluded.position_ms, is_finished = excluded.is_finished, watched_at = excluded.watched_at
+SET position_ms = excluded.position_ms, is_finished = excluded.is_finished, watched_at = excluded.watched_at,
+    finish_count = p.finish_count + CASE WHEN EXISTS (
+        SELECT 1 FROM watch_events e
+        WHERE e.user_id = $1 AND e.video_id = $2
+          AND e.view_id = $6 AND e.kind = 'finish' AND e.id <> $7::bigint)
+        THEN 0 ELSE excluded.finish_count END,
+    -- Whoever has watched to the end later has changed their mind.
+    skipped_at = CASE WHEN NOT excluded.is_finished THEN COALESCE(excluded.skipped_at, p.skipped_at) END
 `
 
 type SaveProgressParams struct {
@@ -237,17 +247,22 @@ type SaveProgressParams struct {
 	VideoID    uuid.UUID
 	PositionMs int32
 	IsFinished bool
+	IsSkipped  bool
 	ViewID     uuid.UUID
+	EventID    int64
 }
 
-// An event that comes late does not reopen a view that is already finished.
+// An event that comes late does not reopen a view that is already finished. A viewing
+// adds one to finish_count, however many times it says that it is finished.
 func (q *Queries) SaveProgress(ctx context.Context, arg SaveProgressParams) error {
 	_, err := q.db.Exec(ctx, saveProgress,
 		arg.UserID,
 		arg.VideoID,
 		arg.PositionMs,
 		arg.IsFinished,
+		arg.IsSkipped,
 		arg.ViewID,
+		arg.EventID,
 	)
 	return err
 }

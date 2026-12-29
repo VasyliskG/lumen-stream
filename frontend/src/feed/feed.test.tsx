@@ -10,6 +10,7 @@ const item = (id: string, title: string, source: FeedItem['source']): FeedItem =
     channel: { id: 'c1', handle: 'karpaty', title: 'Карпати щодня' },
     thumbnailUrl: null,
     durationMs: 65_000,
+    isShort: false,
     viewCount: 5,
     publishedAt: '2026-12-24T09:00:00Z',
   },

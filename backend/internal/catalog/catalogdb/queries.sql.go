@@ -65,25 +65,27 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 }
 
 const listNewest = `-- name: ListNewest :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 WHERE v.status = 'published'
-  AND ($1::uuid IS NULL OR v.channel_id = $1)
-  AND ($2::smallint IS NULL OR v.category_id = $2)
-  AND ($3::text IS NULL OR EXISTS (
+  AND ($1::boolean IS NULL OR v.is_short = $1)
+  AND ($2::uuid IS NULL OR v.channel_id = $2)
+  AND ($3::smallint IS NULL OR v.category_id = $3)
+  AND ($4::text IS NULL OR EXISTS (
        SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
-       WHERE vt.video_id = v.id AND t.name = $3))
-  AND ($4::text IS NULL OR v.search @@ $4::text::tsquery)
-  AND ($5::uuid IS NULL
-       OR (v.published_at, v.id) < ($6::timestamptz, $5::uuid))
+       WHERE vt.video_id = v.id AND t.name = $4))
+  AND ($5::text IS NULL OR v.search @@ $5::text::tsquery)
+  AND ($6::uuid IS NULL
+       OR (v.published_at, v.id) < ($7::timestamptz, $6::uuid))
 ORDER BY v.published_at DESC, v.id DESC
-LIMIT $7
+LIMIT $8
 `
 
 type ListNewestParams struct {
+	IsShort    *bool
 	ChannelID  *uuid.UUID
 	CategoryID *int16
 	Tag        *string
@@ -98,6 +100,7 @@ type ListNewestRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -107,6 +110,7 @@ type ListNewestRow struct {
 
 func (q *Queries) ListNewest(ctx context.Context, arg ListNewestParams) ([]ListNewestRow, error) {
 	rows, err := q.db.Query(ctx, listNewest,
+		arg.IsShort,
 		arg.ChannelID,
 		arg.CategoryID,
 		arg.Tag,
@@ -127,6 +131,7 @@ func (q *Queries) ListNewest(ctx context.Context, arg ListNewestParams) ([]ListN
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,
@@ -144,32 +149,34 @@ func (q *Queries) ListNewest(ctx context.Context, arg ListNewestParams) ([]ListN
 }
 
 const listRanked = `-- name: ListRanked :many
-SELECT r.id, r.title, r.thumbnail_key, r.duration_ms::integer AS duration_ms, r.view_count,
+SELECT r.id, r.title, r.thumbnail_key, r.duration_ms::integer AS duration_ms, r.is_short, r.view_count,
        r.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, r.score
 FROM (
-    SELECT v.id, v.channel_id, v.category_id, v.title, v.description, v.content_version, v.status, v.source_key, v.thumbnail_key, v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at, v.search, (CASE WHEN $1::boolean
+    SELECT v.id, v.channel_id, v.category_id, v.title, v.description, v.content_version, v.status, v.source_key, v.thumbnail_key, v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at, v.search, v.width, v.height, v.is_short, (CASE WHEN $1::boolean
                  THEN ts_rank(v.search, $2::text::tsquery) * 1000000
                  ELSE v.view_count END)::bigint AS score
     FROM videos v
     WHERE v.status = 'published'
-      AND ($3::smallint IS NULL OR v.category_id = $3)
-      AND ($4::text IS NULL OR EXISTS (
+      AND ($3::boolean IS NULL OR v.is_short = $3)
+      AND ($4::smallint IS NULL OR v.category_id = $4)
+      AND ($5::text IS NULL OR EXISTS (
            SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
-           WHERE vt.video_id = v.id AND t.name = $4))
+           WHERE vt.video_id = v.id AND t.name = $5))
       AND ($2::text IS NULL OR v.search @@ $2::text::tsquery)
 ) r
 JOIN channels c ON c.id = r.channel_id
-WHERE $5::uuid IS NULL
+WHERE $6::uuid IS NULL
    OR (r.score, r.published_at, r.id)
-      < ($6::bigint, $7::timestamptz, $5::uuid)
+      < ($7::bigint, $8::timestamptz, $6::uuid)
 ORDER BY r.score DESC, r.published_at DESC, r.id DESC
-LIMIT $8
+LIMIT $9
 `
 
 type ListRankedParams struct {
 	ByRelevance bool
 	Query       *string
+	IsShort     *bool
 	CategoryID  *int16
 	Tag         *string
 	BeforeID    *uuid.UUID
@@ -183,6 +190,7 @@ type ListRankedRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -197,6 +205,7 @@ func (q *Queries) ListRanked(ctx context.Context, arg ListRankedParams) ([]ListR
 	rows, err := q.db.Query(ctx, listRanked,
 		arg.ByRelevance,
 		arg.Query,
+		arg.IsShort,
 		arg.CategoryID,
 		arg.Tag,
 		arg.BeforeID,
@@ -216,6 +225,7 @@ func (q *Queries) ListRanked(ctx context.Context, arg ListRankedParams) ([]ListR
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,

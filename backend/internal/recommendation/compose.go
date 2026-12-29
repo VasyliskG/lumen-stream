@@ -45,8 +45,9 @@ type placed struct {
 }
 
 // compose fills at most size places from the lists, every item once. The limit
-// for one channel gives way only when nothing else is left.
-func compose(lists [origins][]int32, channelOf func(item int32) uuid.UUID, size int) []placed {
+// for one channel gives way only when nothing else is left. It counts the video before
+// the feed too, whose channel is before.
+func compose(lists [origins][]int32, channelOf func(item int32) uuid.UUID, before uuid.UUID, size int) []placed {
 	result := make([]placed, 0, size)
 	used := map[int32]bool{}
 	next := func(own origin, blocked *uuid.UUID) (placed, bool) {
@@ -62,8 +63,7 @@ func compose(lists [origins][]int32, channelOf func(item int32) uuid.UUID, size 
 		}
 		return placed{}, false
 	}
-	var last uuid.UUID
-	run := 0
+	last, run := before, 1
 	for len(result) < size {
 		var blocked *uuid.UUID
 		if run >= maxRun {

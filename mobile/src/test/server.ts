@@ -44,6 +44,7 @@ export const card = (id: string, title: string): Schemas['VideoCard'] => ({
   channel: { id: 'channel-1', handle: 'olena', title: 'Канал Олени' },
   thumbnailUrl: null,
   durationMs: 65_000,
+  isShort: false,
   viewCount: 3,
   publishedAt: new Date().toISOString(),
 });

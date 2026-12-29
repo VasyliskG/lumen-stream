@@ -415,6 +415,41 @@ func (q *Queries) ListTags(ctx context.Context, videoID uuid.UUID) ([]string, er
 	return items, nil
 }
 
+const listUnmeasured = `-- name: ListUnmeasured :many
+SELECT DISTINCT ON (v.id) v.id, v.duration_ms::integer AS duration_ms, r.playlist_key
+FROM videos v
+JOIN video_renditions r ON r.video_id = v.id
+WHERE v.width IS NULL AND v.duration_ms IS NOT NULL
+ORDER BY v.id, r.height DESC
+`
+
+type ListUnmeasuredRow struct {
+	ID          uuid.UUID
+	DurationMs  int32
+	PlaylistKey string
+}
+
+// Videos processed before their size was stored, with the best quality of each.
+func (q *Queries) ListUnmeasured(ctx context.Context) ([]ListUnmeasuredRow, error) {
+	rows, err := q.db.Query(ctx, listUnmeasured)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnmeasuredRow
+	for rows.Next() {
+		var i ListUnmeasuredRow
+		if err := rows.Scan(&i.ID, &i.DurationMs, &i.PlaylistKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnprocessed = `-- name: ListUnprocessed :many
 SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id
 `
@@ -570,18 +605,54 @@ func (q *Queries) QueueTranscoding(ctx context.Context, videoID uuid.UUID) error
 }
 
 const saveProcessed = `-- name: SaveProcessed :exec
-UPDATE videos SET status = 'moderation', duration_ms = $2, thumbnail_key = $3 WHERE id = $1
+UPDATE videos
+SET status = 'moderation', duration_ms = $2, thumbnail_key = $3, width = $4, height = $5, is_short = $6
+WHERE id = $1
 `
 
 type SaveProcessedParams struct {
 	ID           uuid.UUID
 	DurationMs   *int32
 	ThumbnailKey *string
+	Width        *int32
+	Height       *int32
+	IsShort      bool
 }
 
 func (q *Queries) SaveProcessed(ctx context.Context, arg SaveProcessedParams) error {
-	_, err := q.db.Exec(ctx, saveProcessed, arg.ID, arg.DurationMs, arg.ThumbnailKey)
+	_, err := q.db.Exec(ctx, saveProcessed,
+		arg.ID,
+		arg.DurationMs,
+		arg.ThumbnailKey,
+		arg.Width,
+		arg.Height,
+		arg.IsShort,
+	)
 	return err
+}
+
+const saveSize = `-- name: SaveSize :execrows
+UPDATE videos SET width = $2, height = $3, is_short = $4 WHERE id = $1 AND width IS NULL
+`
+
+type SaveSizeParams struct {
+	ID      uuid.UUID
+	Width   *int32
+	Height  *int32
+	IsShort bool
+}
+
+func (q *Queries) SaveSize(ctx context.Context, arg SaveSizeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, saveSize,
+		arg.ID,
+		arg.Width,
+		arg.Height,
+		arg.IsShort,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setJob = `-- name: SetJob :exec

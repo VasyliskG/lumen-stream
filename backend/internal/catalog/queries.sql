@@ -12,12 +12,13 @@ SELECT id, slug, name, name_en FROM categories WHERE id = $1 FOR UPDATE;
 UPDATE categories SET name = $2, name_en = $3 WHERE id = $1;
 
 -- name: ListNewest :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 WHERE v.status = 'published'
+  AND (sqlc.narg(is_short)::boolean IS NULL OR v.is_short = sqlc.narg(is_short))
   AND (sqlc.narg(channel_id)::uuid IS NULL OR v.channel_id = sqlc.narg(channel_id))
   AND (sqlc.narg(category_id)::smallint IS NULL OR v.category_id = sqlc.narg(category_id))
   AND (sqlc.narg(tag)::text IS NULL OR EXISTS (
@@ -32,7 +33,7 @@ LIMIT sqlc.arg(max_rows);
 -- name: ListRanked :many
 -- The score is the number of views, or how well the text fits the query. Titles
 -- weigh more than descriptions.
-SELECT r.id, r.title, r.thumbnail_key, r.duration_ms::integer AS duration_ms, r.view_count,
+SELECT r.id, r.title, r.thumbnail_key, r.duration_ms::integer AS duration_ms, r.is_short, r.view_count,
        r.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, r.score
 FROM (
@@ -41,6 +42,7 @@ FROM (
                  ELSE v.view_count END)::bigint AS score
     FROM videos v
     WHERE v.status = 'published'
+      AND (sqlc.narg(is_short)::boolean IS NULL OR v.is_short = sqlc.narg(is_short))
       AND (sqlc.narg(category_id)::smallint IS NULL OR v.category_id = sqlc.narg(category_id))
       AND (sqlc.narg(tag)::text IS NULL OR EXISTS (
            SELECT 1 FROM video_tags vt JOIN tags t ON t.id = vt.tag_id

@@ -40,10 +40,7 @@ func TestVideos(t *testing.T) {
 	for _, u := range demoUsers {
 		users[u.Key] = u
 	}
-	if len(demoVideos) < 15 || len(demoVideos) > 20 {
-		t.Errorf("%d videos, want 15 to 20", len(demoVideos))
-	}
-	keys, titles, used, held := map[string]bool{}, map[string]bool{}, map[string]bool{}, 0
+	keys, titles, used, held, shorts := map[string]bool{}, map[string]bool{}, map[string]bool{}, 0, 0
 	for _, v := range demoVideos {
 		src, ok := sources[v.Clip.Source]
 		if !ok {
@@ -57,8 +54,13 @@ func TestVideos(t *testing.T) {
 		if users[v.Author].Channel == nil {
 			t.Errorf("%s: %q has no channel", v.Key, v.Author)
 		}
-		if v.Clip.Length < 20*time.Second || v.Clip.Length > time.Minute {
-			t.Errorf("%s: the length is %s, want 20 to 60 seconds", v.Key, v.Clip.Length)
+		shortest := 20 * time.Second
+		if v.Clip.Upright {
+			shorts++
+			shortest = 10 * time.Second
+		}
+		if v.Clip.Length < shortest || v.Clip.Length > time.Minute {
+			t.Errorf("%s: the length is %s, want %s to 60 seconds", v.Key, v.Clip.Length, shortest)
 		}
 		text := v.Title + "\n" + v.Description + "\n" + strings.Join(v.Tags, "\n") + "\n" + src.credit(v.Clip)
 		if utf8.RuneCountInString(v.Title) > 120 || utf8.RuneCountInString(text) > 5000 || len(v.Tags) > 15 {
@@ -79,6 +81,9 @@ func TestVideos(t *testing.T) {
 	}
 	if held != 1 {
 		t.Errorf("%d held videos, want 1", held)
+	}
+	if others := len(demoVideos) - shorts; others < 15 || others > 20 || shorts < 12 || shorts > 15 {
+		t.Errorf("%d ordinary and %d short videos, want 15 to 20 and 12 to 15", others, shorts)
 	}
 	for key := range sources {
 		if !used[key] {

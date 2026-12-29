@@ -188,7 +188,7 @@ func (s *Service) Get(ctx context.Context, viewerID *uuid.UUID, id uuid.UUID) (P
 	cards := make([]catalog.Card, 0, len(rows))
 	for _, v := range rows {
 		card := catalog.Card{
-			ID: v.ID, Title: v.Title, DurationMs: v.DurationMs, ViewCount: v.ViewCount, PublishedAt: v.PublishedAt,
+			ID: v.ID, Title: v.Title, DurationMs: v.DurationMs, IsShort: v.IsShort, ViewCount: v.ViewCount, PublishedAt: v.PublishedAt,
 			Channel: catalog.Channel{ID: v.ChannelID, Handle: v.ChannelHandle, Title: v.ChannelTitle},
 		}
 		if v.ThumbnailKey != nil {
