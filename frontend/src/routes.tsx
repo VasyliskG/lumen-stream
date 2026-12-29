@@ -102,6 +102,11 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
               lazy: lazyPage(() => import('./studio/VideoStatsPage.tsx'), 'VideoStatsPage'),
             },
             {
+              path: 'studio/videos/:videoId/subtitles',
+              loader: requireChannel(queryClient),
+              lazy: lazyPage(() => import('./studio/SubtitlesPage.tsx'), 'SubtitlesPage'),
+            },
+            {
               path: 'studio/stats',
               loader: requireChannel(queryClient),
               lazy: lazyPage(() => import('./studio/StatsPage.tsx'), 'StatsPage'),

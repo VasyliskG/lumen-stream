@@ -78,6 +78,7 @@ function Watch({ video, isWide, onWide }: WatchProps) {
         poster={video.thumbnailUrl}
         startMs={startOf(search) ?? video.resumeAtMs ?? 0}
         durationMs={video.durationMs}
+        subtitles={video.subtitles}
         next={nextVideo()}
         isWide={isWide}
         onWide={onWide}

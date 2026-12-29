@@ -69,6 +69,17 @@ it('searches from the header and puts the best matches first', async () => {
   );
 });
 
+it('opens a video found by speech at the found words', async () => {
+  const found = {
+    ...card('v1', 'Ранок'),
+    moment: { phrase: 'ми бачимо Говерлу', startMs: 65_400 },
+  };
+  openCatalog('/videos?q=говерлу', page([found, card('v2', 'Похід на Говерлу')]));
+  const link = await screen.findByRole('link', { name: 'Дивитися з 1:05: «ми бачимо Говерлу»' });
+  expect(link).toHaveAttribute('href', '/videos/v1?t=65');
+  expect(screen.getAllByRole('link', { name: /^Дивитися з/ })).toHaveLength(1);
+});
+
 it('keeps the search when the category and the order change', async () => {
   const { actions, location, searches } = openCatalog('/?q=сніг');
   const nav = await screen.findByRole('navigation', { name: 'Категорії' });

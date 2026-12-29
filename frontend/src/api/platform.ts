@@ -550,6 +550,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/videos/{videoId}/subtitles.vtt': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Subtitles for the player
+     * @description Has the same access as the video. The answer is 404 when `subtitles` of the video is missing.
+     */
+    get: operations['getSubtitlesFile'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/studio/videos': {
     parameters: {
       query?: never;
@@ -636,6 +656,50 @@ export interface paths {
      * @description Repeated calls are safe. Requires the `author` role.
      */
     post: operations['completeUpload'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/videos/{videoId}/subtitles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Subtitles of an own video
+     * @description Requires the `author` role.
+     */
+    get: operations['getMySubtitles'];
+    /**
+     * Correct the text of subtitles
+     * @description Requires the `author` role. The new text goes through moderation, and until the decision viewers see the previous one. The answer is 409 if the subtitles have changed since they were read. Repeating a request changes nothing.
+     */
+    put: operations['updateSubtitles'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/videos/{videoId}/subtitles/visibility': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Show subtitles to viewers or hide them
+     * @description Requires the `author` role. Hidden subtitles do not take part in the search.
+     */
+    put: operations['setSubtitlesVisibility'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1586,7 +1650,9 @@ export interface components {
       | 'channel_description'
       | 'channel_not_checked'
       | 'playlist_title'
-      | 'playlist_not_checked';
+      | 'playlist_not_checked'
+      | 'subtitles_violation'
+      | 'subtitles_not_checked';
     /** @description A code, or the words of a moderator, which are shown as they are written. */
     Reason: components['schemas']['ReasonCode'] | string;
     /** @description The check of the current name. Only the owner gets it, others get null. It is also null for a private playlist whose title was not checked. */
@@ -1637,6 +1703,43 @@ export interface components {
       viewCount: number;
       /** Format: date-time */
       publishedAt: string;
+      /** @description Where the words of the search are said; missing in other lists and when nobody says them */
+      moment?: {
+        phrase: string;
+        startMs: number;
+      };
+    };
+    Subtitles: {
+      /** @description Goes back with the corrections */
+      version: number;
+      /**
+       * @description The state of the last correction. `missing` means that the speech is not recognized yet
+       * @enum {string}
+       */
+      status: 'missing' | 'moderation' | 'review' | 'published' | 'rejected';
+      /** @description Why the correction was rejected */
+      reason: components['schemas']['Reason'] | null;
+      isEnabled: boolean;
+      /** @description Viewers see the text as it was recognized */
+      isAutomatic: boolean;
+      /** @description In the order of time; empty when nobody speaks in the video */
+      lines: {
+        startMs: number;
+        endMs: number;
+        /** @description What viewers see; empty for a line that is not shown */
+        text: string;
+        /** @description The correction that is not approved; an empty one removes the line */
+        draftText: string | null;
+      }[];
+    };
+    SubtitlesInput: {
+      version: number;
+      /** @description Only the lines with a new text. The errors have fields like `lines.1500` with the start of the line */
+      lines: {
+        startMs: number;
+        /** @description At most two rows of 42 characters; the platform breaks the text itself. An empty text removes the line, and the text that viewers see cancels the correction */
+        text: string;
+      }[];
     };
     Video: {
       /** Format: uuid */
@@ -1656,6 +1759,11 @@ export interface components {
       resumeAtMs: number | null;
       /** Format: date-time */
       publishedAt: string | null;
+      /** @description Missing when there is nothing to turn on */
+      subtitles?: {
+        /** @description Nobody has corrected the text */
+        isAutomatic: boolean;
+      };
     };
     VideoInput: {
       title: string;
@@ -1926,14 +2034,15 @@ export interface components {
       /** Format: uuid */
       id: string;
       source: components['schemas']['QueueSource'];
-      contentType: components['schemas']['ContentType'];
+      /** @description Subtitles have the identifier of their video */
+      contentType: components['schemas']['ContentType'] | 'subtitles';
       /** Format: uuid */
       contentId: string;
       /** @description The version that this item shows */
       contentVersion: number;
       /**
        * Format: uuid
-       * @description The video itself or the video of the comment, null for channels and playlists
+       * @description The video itself or the video of the comment or of the subtitles, null for channels and playlists
        */
       videoId: string | null;
       author: {
@@ -1943,7 +2052,7 @@ export interface components {
       };
       /** @description The checked texts */
       texts: {
-        /** @description `title`, `description`, `tags` or `comment` */
+        /** @description `title`, `description`, `tags`, `comment` or `subtitles` */
         label: string;
         text: string;
       }[];
@@ -3068,7 +3177,7 @@ export interface operations {
   searchVideos: {
     parameters: {
       query?: {
-        /** @description Every word must be in the title or description. Endings of Ukrainian words do not matter. */
+        /** @description Every word must be in the title or description, or all of them must be said in the video close to each other. What is only said weighs less. Endings of Ukrainian words do not matter. */
         q?: string;
         /** @description Category */
         categoryId?: number;
@@ -3143,6 +3252,29 @@ export interface operations {
         };
         content: {
           'application/vnd.apple.mpegurl': string;
+        };
+      };
+      404: components['responses']['NotFound'];
+    };
+  };
+  getSubtitlesFile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description WebVTT file */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/vtt': string;
         };
       };
       404: components['responses']['NotFound'];
@@ -3339,6 +3471,92 @@ export interface operations {
       403: components['responses']['Forbidden'];
       404: components['responses']['NotFound'];
       409: components['responses']['Conflict'];
+    };
+  };
+  getMySubtitles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Subtitles'];
+        };
+      };
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  updateSubtitles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SubtitlesInput'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Subtitles'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+    };
+  };
+  setSubtitlesVisibility: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          isEnabled: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
     };
   };
   getChannelStats: {

@@ -71,6 +71,10 @@ type PlaylistEvent struct {
 	ContentVersion int32     `json:"contentVersion"`
 }
 
+// SubtitlesSubmitted asks to check a new text of subtitles. The payload is VideoEvent
+// with the version of the subtitles.
+const SubtitlesSubmitted Topic = "subtitles.submitted"
+
 // The events about results. The notification module tells the users about them.
 const (
 	// VideoStatusChanged says that a video has moved to another status.

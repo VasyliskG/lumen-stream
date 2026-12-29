@@ -389,6 +389,15 @@ export const studioVideoQuery = (videoId: string) =>
     refetchInterval: ({ state }) => (inProgress(state.data) ? pollInterval : false),
   });
 
+/** The check of a correction takes seconds, a moderator needs more time. */
+export const subtitlesQuery = (videoId: string) =>
+  queryOptions({
+    queryKey: [...studioKey, 'video', videoId, 'subtitles'],
+    queryFn: () =>
+      unwrap(api.GET('/studio/videos/{videoId}/subtitles', { params: { path: { videoId } } })),
+    refetchInterval: ({ state }) => (state.data?.status === 'moderation' ? pollInterval : false),
+  });
+
 /** Days of the statistics start at midnight where the author is. */
 export function timezone(): string {
   const { timeZone } = Intl.DateTimeFormat().resolvedOptions();

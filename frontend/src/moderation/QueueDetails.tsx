@@ -61,12 +61,15 @@ export function QueueDetails({ item, ref, onDone, onNext }: Props) {
 
   const { contentType, contentVersion, source, reports, appeal } = item;
   const isComment = contentType === 'comment';
+  const isSubtitles = contentType === 'subtitles';
   const ownTitle = item.texts.find(({ label }) => label === 'title')?.text;
   const title = ownTitle ?? t.moderation.untitled;
   const nameIn: Text = ({ moderation }) =>
     isComment
       ? moderation.commentName(item.author.displayName)
-      : moderation.names[contentType](ownTitle ?? moderation.untitled);
+      : isSubtitles
+        ? moderation.subtitlesName(item.author.displayName)
+        : moderation.names[contentType](ownTitle ?? moderation.untitled);
   const name = nameIn(t);
   // The title is the heading of the card.
   const texts = item.texts.filter(({ label }) => isComment || label !== 'title');
@@ -149,6 +152,8 @@ export function QueueDetails({ item, ref, onDone, onNext }: Props) {
       <h2 id={titleId}>
         {isComment ? (
           t.moderation.comment
+        ) : isSubtitles ? (
+          t.moderation.contentTypes.subtitles
         ) : contentType === 'playlist' ? (
           <Marked item={item} part="title" text={title} />
         ) : (
@@ -160,7 +165,7 @@ export function QueueDetails({ item, ref, onDone, onNext }: Props) {
       <p className="queue-facts">
         <span className="queue-source">{t.moderation.sources[source]}</span>
         <span>
-          {isComment ? (
+          {isComment || isSubtitles ? (
             <Link to={`/videos/${item.videoId}`}>{t.moderation.toVideo}</Link>
           ) : (
             t.moderation.contentTypes[contentType]

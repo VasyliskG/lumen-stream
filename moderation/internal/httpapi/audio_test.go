@@ -133,6 +133,53 @@ func TestSoftMatchInSound(t *testing.T) {
 	}
 }
 
+// The words come only on request, and a repeated request gets them without the model.
+func TestTranscript(t *testing.T) {
+	heard := 0
+	app := newSpeechApp(t, func(context.Context) (analysis.Transcript, error) {
+		heard++
+		return said("Добрий день", "усім"), nil
+	})
+	c := app.caller(t, 1000, client.ScopeCheck, client.ScopeReview)
+	plain := content(audioItem(sound(2)))
+	asked := content(audioItem(sound(2)))
+	asked["withTranscript"] = true
+
+	var got checkBody
+	c.wantWithKey(http.StatusCreated, "plain", "POST", "/v1/checks", plain, &got)
+	if got.Transcript != nil {
+		t.Errorf("transcript = %v, nobody has asked for it", *got.Transcript)
+	}
+	want := [][]wordBody{{{"Добрий", 1000, 1500}, {"день", 1500, 2000}}, {{"усім", 2000, 2500}}}
+	for _, status := range []int{http.StatusCreated, http.StatusOK} {
+		got = checkBody{}
+		c.wantWithKey(status, "asked", "POST", "/v1/checks", asked, &got)
+		if got.Transcript == nil || !reflect.DeepEqual(*got.Transcript, want) {
+			t.Errorf("status %d: transcript = %v, want %v", status, got.Transcript, want)
+		}
+	}
+	if heard != 2 {
+		t.Errorf("the model has listened %d times, want 2", heard)
+	}
+}
+
+func TestTranscriptWithoutWords(t *testing.T) {
+	asked := content(audioItem(sound(1)))
+	asked["withTranscript"] = true
+	silent := newSpeechApp(t, func(context.Context) (analysis.Transcript, error) { return nil, nil })
+	var got checkBody
+	silent.caller(t, 1000, client.ScopeCheck).wantWithKey(http.StatusCreated, "1", "POST", "/v1/checks", asked, &got)
+	if got.Transcript == nil || len(*got.Transcript) != 0 {
+		t.Errorf("silence: transcript = %v, want an empty one", got.Transcript)
+	}
+	deaf := newTestAppFrom(t, testenv.Redis(t), check.Deps{Dispatcher: analysis.NewDispatcher(time.Second), SkipAudio: true})
+	got = checkBody{}
+	deaf.caller(t, 1000, client.ScopeCheck).wantWithKey(http.StatusCreated, "1", "POST", "/v1/checks", asked, &got)
+	if got.Transcript != nil {
+		t.Errorf("without a model: transcript = %v, want none", *got.Transcript)
+	}
+}
+
 func TestSoundWithoutSpeech(t *testing.T) {
 	app := newSpeechApp(t, func(context.Context) (analysis.Transcript, error) { return nil, nil })
 	c := app.caller(t, 1000, client.ScopeCheck, client.ScopeReview)

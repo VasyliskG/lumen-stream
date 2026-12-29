@@ -118,6 +118,7 @@ var access = map[string][]string{
 	"GET /api/v1/videos":                                        everyone,
 	"GET /api/v1/videos/{videoId}":                              everyone,
 	"GET /api/v1/videos/{videoId}/hls/{playlist}":               everyone,
+	"GET /api/v1/videos/{videoId}/subtitles.vtt":                everyone,
 	"GET /api/v1/videos/{videoId}/similar":                      everyone,
 	"PUT /api/v1/videos/{videoId}/like":                         users,
 	"DELETE /api/v1/videos/{videoId}/like":                      users,
@@ -150,13 +151,16 @@ var access = map[string][]string{
 	"POST /api/v1/notifications/read":        users,
 	"GET /api/v1/notifications/stream":       users,
 
-	"POST /api/v1/studio/videos":                           authors,
-	"GET /api/v1/studio/videos":                            authors,
-	"GET /api/v1/studio/videos/{videoId}":                  authors,
-	"PUT /api/v1/studio/videos/{videoId}":                  authors,
-	"DELETE /api/v1/studio/videos/{videoId}":               authors,
-	"POST /api/v1/studio/videos/{videoId}/upload":          authors,
-	"POST /api/v1/studio/videos/{videoId}/upload/complete": authors,
+	"POST /api/v1/studio/videos":                               authors,
+	"GET /api/v1/studio/videos":                                authors,
+	"GET /api/v1/studio/videos/{videoId}":                      authors,
+	"PUT /api/v1/studio/videos/{videoId}":                      authors,
+	"DELETE /api/v1/studio/videos/{videoId}":                   authors,
+	"POST /api/v1/studio/videos/{videoId}/upload":              authors,
+	"POST /api/v1/studio/videos/{videoId}/upload/complete":     authors,
+	"GET /api/v1/studio/videos/{videoId}/subtitles":            authors,
+	"PUT /api/v1/studio/videos/{videoId}/subtitles":            authors,
+	"PUT /api/v1/studio/videos/{videoId}/subtitles/visibility": authors,
 	// Without a channel or for a foreign video the answer is 404, not 403.
 	"GET /api/v1/studio/stats":                  users,
 	"GET /api/v1/studio/videos/{videoId}/stats": users,
@@ -274,6 +278,7 @@ var foreign = map[string]struct {
 
 	"GET /api/v1/videos/{videoId}":                              {nil, 404},
 	"GET /api/v1/videos/{videoId}/hls/{playlist}":               {nil, 404},
+	"GET /api/v1/videos/{videoId}/subtitles.vtt":                {nil, 404},
 	"GET /api/v1/videos/{videoId}/similar":                      {nil, 404},
 	"PUT /api/v1/videos/{videoId}/like":                         {nil, 404},
 	"DELETE /api/v1/videos/{videoId}/like":                      {nil, 404},
@@ -306,10 +311,13 @@ var foreign = map[string]struct {
 	"GET /api/v1/studio/videos/{videoId}": {nil, 404},
 	"PUT /api/v1/studio/videos/{videoId}": {
 		object{"title": "Чуже", "description": "", "categoryId": 1, "tags": []string{}}, 404},
-	"DELETE /api/v1/studio/videos/{videoId}":               {nil, 404},
-	"POST /api/v1/studio/videos/{videoId}/upload":          {object{"contentType": "video/mp4", "sizeBytes": 10}, 404},
-	"POST /api/v1/studio/videos/{videoId}/upload/complete": {nil, 404},
-	"GET /api/v1/studio/videos/{videoId}/stats":            {nil, 404},
+	"DELETE /api/v1/studio/videos/{videoId}":                   {nil, 404},
+	"POST /api/v1/studio/videos/{videoId}/upload":              {object{"contentType": "video/mp4", "sizeBytes": 10}, 404},
+	"POST /api/v1/studio/videos/{videoId}/upload/complete":     {nil, 404},
+	"GET /api/v1/studio/videos/{videoId}/stats":                {nil, 404},
+	"GET /api/v1/studio/videos/{videoId}/subtitles":            {nil, 404},
+	"PUT /api/v1/studio/videos/{videoId}/subtitles":            {object{"version": 1, "lines": []object{{"startMs": 0, "text": "Чуже"}}}, 404},
+	"PUT /api/v1/studio/videos/{videoId}/subtitles/visibility": {object{"isEnabled": false}, 404},
 }
 
 func TestForeignContent(t *testing.T) {

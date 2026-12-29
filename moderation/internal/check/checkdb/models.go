@@ -10,15 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type CheckItem struct {
-	CheckID  uuid.UUID
-	Position int16
-	Label    string
-	Kind     string
-	Body     *string
-	ImageKey *string
-}
-
 type Decision struct {
 	CheckID      uuid.UUID
 	Outcome      string

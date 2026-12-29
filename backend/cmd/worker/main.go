@@ -5,6 +5,7 @@
 //
 //	worker healthcheck     check that the running worker is alive (container probe)
 //	worker measure-videos  store the size of the videos processed before it was kept
+//	worker subtitle-videos make subtitles for the videos processed before the platform had them
 package main
 
 import (
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/config"
@@ -53,12 +55,34 @@ func dispatch(args []string) error {
 		return healthcheck(aliveFile(), time.Now())
 	case args[0] == "measure-videos" && len(args) == 1:
 		return measureVideos()
+	case args[0] == "subtitle-videos" && len(args) == 1:
+		return subtitleVideos()
 	default:
-		return errors.New("usage: worker [healthcheck | measure-videos]")
+		return errors.New("usage: worker [healthcheck | measure-videos | subtitle-videos]")
 	}
 }
 
 func measureVideos() error {
+	return withStorage(func(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, files *storage.Storage) error {
+		return video.NewProcessor(pool, files, cfg.Logger()).MeasureOld(ctx)
+	})
+}
+
+func subtitleVideos() error {
+	return withStorage(func(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, files *storage.Storage) error {
+		if cfg.ModerationURL == "" {
+			return errors.New("MODERATION_URL is not set, and the moderation service recognizes the speech")
+		}
+		client, err := moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey)
+		if err != nil {
+			return err
+		}
+		return moderation.NewChecker(pool, files, client, cfg.Logger()).SubtitleOld(ctx)
+	})
+}
+
+// withStorage runs a command that needs only the database and the files.
+func withStorage(command func(context.Context, config.Config, *pgxpool.Pool, *storage.Storage) error) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -74,7 +98,7 @@ func measureVideos() error {
 	if err != nil {
 		return err
 	}
-	return video.NewProcessor(pool, files, cfg.Logger()).MeasureOld(ctx)
+	return command(ctx, cfg, pool, files)
 }
 
 func run() error {
@@ -144,12 +168,13 @@ func run() error {
 		}
 		checker := moderation.NewChecker(pool, files, client, logger)
 		for topic, handler := range map[outbox.Topic]stream.Handler{
-			outbox.VideoProcessed:    checker.HandleVideo,
-			outbox.VideoTextChanged:  checker.HandleVideo,
-			outbox.VideoAudioQueued:  checker.HandleVideoAudio,
-			outbox.CommentSubmitted:  checker.HandleComment,
-			outbox.ChannelSubmitted:  checker.HandleChannel,
-			outbox.PlaylistSubmitted: checker.HandlePlaylist,
+			outbox.VideoProcessed:     checker.HandleVideo,
+			outbox.VideoTextChanged:   checker.HandleVideo,
+			outbox.VideoAudioQueued:   checker.HandleVideoAudio,
+			outbox.CommentSubmitted:   checker.HandleComment,
+			outbox.ChannelSubmitted:   checker.HandleChannel,
+			outbox.PlaylistSubmitted:  checker.HandlePlaylist,
+			outbox.SubtitlesSubmitted: checker.HandleSubtitles,
 		} {
 			c := consumer(topic, moderation.Group, handler)
 			c.Deliveries = checkDeliveries

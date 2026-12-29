@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -30,6 +31,7 @@ const (
 	labelFrame       = "frame"
 	labelAudio       = "audio"
 	labelComment     = "comment"
+	labelSubtitles   = "subtitles"
 )
 
 // Statuses of content_checks.
@@ -42,18 +44,22 @@ const (
 // errStale means that the version is checked already, replaced or deleted.
 var errStale = errors.New("the check is no longer needed")
 
-// Checker decides whether videos, comments and names may be published.
+// Checker decides whether videos, comments, names and subtitles may be published.
 type Checker struct {
 	pool   *pgxpool.Pool
 	q      *moderationdb.Queries
 	files  *storage.Storage
 	client *Client
 	logger *slog.Logger
+	// hearPause is shorter in the tests.
+	hearPause time.Duration
 }
 
 // NewChecker returns a checker for the worker.
 func NewChecker(pool *pgxpool.Pool, files *storage.Storage, client *Client, logger *slog.Logger) *Checker {
-	return &Checker{pool: pool, q: moderationdb.New(pool), files: files, client: client, logger: logger}
+	return &Checker{
+		pool: pool, q: moderationdb.New(pool), files: files, client: client, logger: logger, hearPause: hearPause,
+	}
 }
 
 // HandleVideo checks a new video or a video with new texts. While the service
@@ -138,6 +144,7 @@ type outcome struct {
 	escalated  bool     // a moderator has to decide
 	// isPlatformReview means that the platform wants a moderator, not the service.
 	isPlatformReview bool
+	transcript       *Transcript // only for sound
 }
 
 // begin stores a pending check and returns what to send.
@@ -210,6 +217,7 @@ func (c *Checker) sendAs(ctx context.Context, key, reference string, items []Ite
 	result := outcome{
 		verdict: check.Verdict, checkID: &check.ID,
 		categories: make([]string, 0, len(check.Findings)), escalated: check.Verdict == VerdictReview,
+		transcript: check.Transcript,
 	}
 	for _, f := range check.Findings {
 		result.categories = append(result.categories, f.Category)

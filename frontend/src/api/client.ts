@@ -38,6 +38,7 @@ export type Rule = components['schemas']['Rule'];
 export type RuleInput = components['schemas']['RuleInput'];
 export type DayViews = components['schemas']['DayViews'];
 export type StudioVideo = components['schemas']['StudioVideo'];
+export type Subtitles = components['schemas']['Subtitles'];
 export type Threshold = components['schemas']['Threshold'];
 export type Video = components['schemas']['Video'];
 export type VideoCard = components['schemas']['VideoCard'];

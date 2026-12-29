@@ -9,6 +9,7 @@ import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { watchUrl } from '../watch/watchUrl.ts';
 
 type VideoList = UseInfiniteQueryResult<InfiniteData<{ items: VideoCard[] }>>;
 
@@ -90,7 +91,7 @@ type CardProps = {
 
 function Card({ video, progress, hideChannel, note, menu }: CardProps) {
   const t = useMessages();
-  const { title, channel, viewCount, publishedAt } = video;
+  const { title, channel, viewCount, publishedAt, moment } = video;
   return (
     <li className="card">
       <Thumbnail video={video} progress={progress} />
@@ -114,6 +115,17 @@ function Card({ video, progress, hideChannel, note, menu }: CardProps) {
         </div>
         {menu && <div className="card-menu">{menu}</div>}
       </div>
+      {moment && (
+        <p className="card-moment">
+          <Link
+            to={watchUrl(video.id, undefined, moment.startMs)}
+            aria-label={t.catalog.saidAt(moment.phrase, t.format.duration(moment.startMs))}
+          >
+            <span className="card-moment-time">{t.format.duration(moment.startMs)}</span>{' '}
+            {t.catalog.said(moment.phrase)}
+          </Link>
+        </p>
+      )}
       {note && (
         <p className="card-note">
           <Icon name="lamp" />

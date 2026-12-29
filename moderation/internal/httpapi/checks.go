@@ -53,7 +53,15 @@ type checkBody struct {
 	Verdict   policy.Verdict `json:"verdict"`
 	Findings  []findingBody  `json:"findings"`
 	Decision  *decisionBody  `json:"decision"`
-	CreatedAt time.Time      `json:"createdAt"`
+	// Transcript is left out unless the client asks for it.
+	Transcript *[][]wordBody `json:"transcript,omitempty"`
+	CreatedAt  time.Time     `json:"createdAt"`
+}
+
+type wordBody struct {
+	Text    string `json:"text"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
 }
 
 type checkedItemBody struct {
@@ -98,6 +106,17 @@ func newCheckBody(c check.Check) checkBody {
 			ModeratorRef: c.Decision.ModeratorRef, CreatedAt: c.Decision.CreatedAt,
 		}
 	}
+	if c.Transcript != nil {
+		phrases := make([][]wordBody, 0, len(*c.Transcript))
+		for _, u := range *c.Transcript {
+			words := make([]wordBody, 0, len(u))
+			for _, w := range u {
+				words = append(words, wordBody{w.Text, w.Start.Milliseconds(), w.End.Milliseconds()})
+			}
+			phrases = append(phrases, words)
+		}
+		body.Transcript = &phrases
+	}
 	return body
 }
 
@@ -137,8 +156,9 @@ func (c *checkItems) UnmarshalJSON(raw []byte) error {
 
 func (s *server) createCheck(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Items     checkItems `json:"items"`
-		Reference *string    `json:"reference"`
+		Items          checkItems `json:"items"`
+		Reference      *string    `json:"reference"`
+		WithTranscript bool       `json:"withTranscript"`
 	}
 	if !readJSONUpTo(w, r, &in, maxCheckBytes) {
 		return
@@ -171,6 +191,7 @@ func (s *server) createCheck(w http.ResponseWriter, r *http.Request) {
 
 	result, isNew, err := s.Checks.Create(r.Context(), currentCaller(r.Context()).ClientID, check.Input{
 		IdempotencyKey: r.Header.Get("Idempotency-Key"), Reference: in.Reference, Items: items,
+		WithTranscript: in.WithTranscript,
 	})
 	if err != nil {
 		s.fail(w, r, err)

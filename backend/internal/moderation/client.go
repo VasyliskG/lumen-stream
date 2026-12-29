@@ -11,11 +11,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
 )
 
 // Limits of the contract.
@@ -63,6 +66,8 @@ type Item struct {
 	Data  []byte `json:"data,omitempty"`
 }
 
+const kindAudio = "audio"
+
 // Text returns a text item.
 func Text(label, text string) Item {
 	return Item{Kind: "text", Label: label, Text: text}
@@ -75,7 +80,7 @@ func Image(label string, data []byte) Item {
 
 // Audio returns an item with the content of a WAV file.
 func Audio(label string, data []byte) Item {
-	return Item{Kind: "audio", Label: label, Data: data}
+	return Item{Kind: kindAudio, Label: label, Data: data}
 }
 
 // Finding is a problem that the service sees in one item.
@@ -111,7 +116,12 @@ type Check struct {
 	Verdict  Verdict   `json:"verdict"`
 	Findings []Finding `json:"findings"`
 	Decision *Decision `json:"decision"`
+	// Transcript is nil when nobody has listened to the sound.
+	Transcript *Transcript `json:"transcript"`
 }
+
+// Transcript is the recognized speech: phrases of words.
+type Transcript [][]subtitle.Word
 
 // CheckedItem is a part of the content as the service has stored it. Text is
 // set for texts and ImageURL, a signed link, for images.
@@ -159,16 +169,18 @@ func NewClient(baseURL, key string) (*Client, error) {
 }
 
 // Check asks for one verdict about all items. A repeated request with the same
-// idempotency key returns the first result. The error is ErrContent when the
-// service refuses the content; after other errors the request may be repeated.
+// idempotency key returns the first result. For sound the answer has the recognized
+// words. The error is ErrContent when the service refuses the content; after other
+// errors the request may be repeated.
 func (c *Client) Check(ctx context.Context, idempotencyKey, reference string, items []Item) (Check, error) {
 	if err := validate(items); err != nil {
 		return Check{}, err
 	}
 	body, err := json.Marshal(struct {
-		Items     []Item `json:"items"`
-		Reference string `json:"reference"`
-	}{items, reference})
+		Items          []Item `json:"items"`
+		Reference      string `json:"reference"`
+		WithTranscript bool   `json:"withTranscript,omitempty"`
+	}{items, reference, slices.ContainsFunc(items, func(item Item) bool { return item.Kind == kindAudio })})
 	if err != nil {
 		return Check{}, fmt.Errorf("encode check: %w", err)
 	}

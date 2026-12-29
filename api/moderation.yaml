@@ -732,6 +732,10 @@ components:
           type: string
           maxLength: 200
           description: Client's own identifier of the content
+        withTranscript:
+          type: boolean
+          default: false
+          description: Whether the answer has the recognized words with their times, for example to make subtitles
       required:
       - items
     Finding:
@@ -768,6 +772,23 @@ components:
       - confidence
       - explanation
       - ruleId
+    SpokenWord:
+      type: object
+      description: A recognized word. It can be wrong
+      properties:
+        text:
+          type: string
+        startMs:
+          type: integer
+          minimum: 0
+          description: Milliseconds from the start of the excerpt
+        endMs:
+          type: integer
+          minimum: 0
+      required:
+      - text
+      - startMs
+      - endMs
     SpeechMoment:
       type: object
       description: Where the problem is in the sound. Only findings about recognized speech have it
@@ -833,6 +854,14 @@ components:
           - $ref: '#/components/schemas/Decision'
           - type: 'null'
           description: Moderator decision; it overrides the verdict
+        transcript:
+          type: array
+          description: Phrases of the sound in the order of time, only in the answer to a request with `withTranscript`.
+            Empty without speech; missing when nothing listened to the sound
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/SpokenWord'
         createdAt:
           type: string
           format: date-time

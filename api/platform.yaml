@@ -811,7 +811,8 @@ paths:
       parameters:
       - name: q
         in: query
-        description: Every word must be in the title or description. Endings of Ukrainian words do not matter.
+        description: Every word must be in the title or description, or all of them must be said in the video close to
+          each other. What is only said weighs less. Endings of Ukrainian words do not matter.
         schema:
           type: string
           maxLength: 200
@@ -917,6 +918,33 @@ paths:
           description: Playlist
           content:
             application/vnd.apple.mpegurl:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /videos/{videoId}/subtitles.vtt:
+    get:
+      operationId: getSubtitlesFile
+      tags:
+      - catalog
+      summary: Subtitles for the player
+      description: Has the same access as the video. The answer is 404 when `subtitles` of the video is missing.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: WebVTT file
+          content:
+            text/vtt:
               schema:
                 type: string
         '404':
@@ -1127,6 +1155,107 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /studio/videos/{videoId}/subtitles:
+    get:
+      operationId: getMySubtitles
+      tags:
+      - studio
+      summary: Subtitles of an own video
+      description: Requires the `author` role.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subtitles'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      operationId: updateSubtitles
+      tags:
+      - studio
+      summary: Correct the text of subtitles
+      description: Requires the `author` role. The new text goes through moderation, and until the decision viewers see
+        the previous one. The answer is 409 if the subtitles have changed since they were read. Repeating a request
+        changes nothing.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubtitlesInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subtitles'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /studio/videos/{videoId}/subtitles/visibility:
+    put:
+      operationId: setSubtitlesVisibility
+      tags:
+      - studio
+      summary: Show subtitles to viewers or hide them
+      description: Requires the `author` role. Hidden subtitles do not take part in the search.
+      parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isEnabled:
+                  type: boolean
+              required:
+              - isEnabled
+      responses:
+        '204':
+          description: Saved
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /studio/stats:
     get:
       operationId: getChannelStats
@@ -3064,6 +3193,8 @@ components:
       - channel_not_checked
       - playlist_title
       - playlist_not_checked
+      - subtitles_violation
+      - subtitles_not_checked
     Reason:
       description: A code, or the words of a moderator, which are shown as they are written.
       anyOf:
@@ -3188,6 +3319,17 @@ components:
         publishedAt:
           type: string
           format: date-time
+        moment:
+          type: object
+          description: Where the words of the search are said; missing in other lists and when nobody says them
+          properties:
+            phrase:
+              type: string
+            startMs:
+              type: integer
+          required:
+          - phrase
+          - startMs
       required:
       - id
       - title
@@ -3197,6 +3339,84 @@ components:
       - isShort
       - viewCount
       - publishedAt
+    Subtitles:
+      type: object
+      properties:
+        version:
+          type: integer
+          description: Goes back with the corrections
+        status:
+          type: string
+          description: The state of the last correction. `missing` means that the speech is not recognized yet
+          enum:
+          - missing
+          - moderation
+          - review
+          - published
+          - rejected
+        reason:
+          description: Why the correction was rejected
+          anyOf:
+          - $ref: '#/components/schemas/Reason'
+          - type: 'null'
+        isEnabled:
+          type: boolean
+        isAutomatic:
+          type: boolean
+          description: Viewers see the text as it was recognized
+        lines:
+          type: array
+          description: In the order of time; empty when nobody speaks in the video
+          items:
+            type: object
+            properties:
+              startMs:
+                type: integer
+              endMs:
+                type: integer
+              text:
+                type: string
+                description: What viewers see; empty for a line that is not shown
+              draftText:
+                type:
+                - string
+                - 'null'
+                description: The correction that is not approved; an empty one removes the line
+            required:
+            - startMs
+            - endMs
+            - text
+            - draftText
+      required:
+      - version
+      - status
+      - reason
+      - isEnabled
+      - isAutomatic
+      - lines
+    SubtitlesInput:
+      type: object
+      properties:
+        version:
+          type: integer
+        lines:
+          type: array
+          description: Only the lines with a new text. The errors have fields like `lines.1500` with the start of the line
+          items:
+            type: object
+            properties:
+              startMs:
+                type: integer
+              text:
+                type: string
+                description: At most two rows of 42 characters; the platform breaks the text itself. An empty text
+                  removes the line, and the text that viewers see cancels the correction
+            required:
+            - startMs
+            - text
+      required:
+      - version
+      - lines
     Video:
       type: object
       properties:
@@ -3239,6 +3459,15 @@ components:
           - string
           - 'null'
           format: date-time
+        subtitles:
+          type: object
+          description: Missing when there is nothing to turn on
+          properties:
+            isAutomatic:
+              type: boolean
+              description: Nobody has corrected the text
+          required:
+          - isAutomatic
       required:
       - id
       - title
@@ -3915,7 +4144,10 @@ components:
         source:
           $ref: '#/components/schemas/QueueSource'
         contentType:
-          $ref: '#/components/schemas/ContentType'
+          description: Subtitles have the identifier of their video
+          anyOf:
+          - $ref: '#/components/schemas/ContentType'
+          - const: subtitles
         contentId:
           type: string
           format: uuid
@@ -3927,7 +4159,7 @@ components:
           - string
           - 'null'
           format: uuid
-          description: The video itself or the video of the comment, null for channels and playlists
+          description: The video itself or the video of the comment or of the subtitles, null for channels and playlists
         author:
           type: object
           properties:
@@ -3947,7 +4179,7 @@ components:
             properties:
               label:
                 type: string
-                description: '`title`, `description`, `tags` or `comment`'
+                description: '`title`, `description`, `tags`, `comment` or `subtitles`'
               text:
                 type: string
             required:

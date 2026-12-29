@@ -34,13 +34,24 @@ type videoCardBody struct {
 	IsShort      bool           `json:"isShort"`
 	ViewCount    int64          `json:"viewCount"`
 	PublishedAt  time.Time      `json:"publishedAt"`
+	Moment       *momentBody    `json:"moment,omitempty"`
+}
+
+type momentBody struct {
+	Phrase  string `json:"phrase"`
+	StartMs int32  `json:"startMs"`
 }
 
 func newVideoCardBody(c catalog.Card) videoCardBody {
-	return videoCardBody{
+	body := videoCardBody{
 		ID: c.ID, Title: c.Title, Channel: channelRefBody(c.Channel), ThumbnailURL: c.ThumbnailURL,
 		DurationMs: c.DurationMs, IsShort: c.IsShort, ViewCount: c.ViewCount, PublishedAt: c.PublishedAt,
 	}
+	if c.Moment != nil {
+		moment := momentBody(*c.Moment)
+		body.Moment = &moment
+	}
+	return body
 }
 
 // readFormat reads which videos a list has. Nil means all of them.

@@ -218,6 +218,28 @@ it('decides on names of channels and playlists', async () => {
   expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Цей текст побачить автор');
 });
 
+it('decides on corrected subtitles', async () => {
+  const item: QueueItem = {
+    ...videoItem,
+    contentType: 'subtitles',
+    contentId: 'v1',
+    videoId: 'v1',
+    frameUrls: [],
+    texts: [{ label: 'subtitles', text: 'Дивіться казино' }],
+  };
+  queueServer([[item]]);
+  openPage('/moderation');
+  const subtitles = await details('Субтитри');
+  expect(subtitles).toHaveTextContent('Дивіться казино');
+  expect(within(subtitles).getByRole('link', { name: 'До відео' })).toHaveAttribute(
+    'href',
+    '/videos/v1',
+  );
+  expect(
+    within(subtitles).getByRole('button', { name: /^Опублікувати субтитри, автор / }),
+  ).toBeVisible();
+});
+
 it('rejects only with a reason', async () => {
   const calls = queueServer([[videoItem]]);
   const { actions } = openPage('/moderation');

@@ -31,6 +31,8 @@ export const catalog: Messages['catalog'] = {
     </>
   ),
   nothingFound: (link) => <>Nothing found. Try other words or {link('see all videos')}.</>,
+  said: (phrase) => `“${phrase}”`,
+  saidAt: (phrase, time) => `Watch from ${time}: “${phrase}”`,
   empty: (link) => <>There are no videos here yet. {link('Add the first one')}.</>,
   order: 'Order',
   sorts: {

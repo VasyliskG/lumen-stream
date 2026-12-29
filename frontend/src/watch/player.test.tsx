@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Video, VideoCard } from '../api/client.ts';
 import { mockServer, openPage, user } from '../test/app.tsx';
 
@@ -295,4 +295,91 @@ it('has only the buttons that the browser can serve', async () => {
   } finally {
     Reflect.deleteProperty(document, 'fullscreenEnabled');
   }
+});
+
+describe('subtitles', () => {
+  /** jsdom has no text tracks. */
+  class FakeTrack extends EventTarget {
+    mode = 'disabled';
+    activeCues: { getCueAsHTML: () => { textContent: string } }[] = [];
+    say(...texts: string[]) {
+      this.activeCues = texts.map((textContent) => ({ getCueAsHTML: () => ({ textContent }) }));
+      act(() => void this.dispatchEvent(new Event('cuechange')));
+    }
+  }
+  let track: FakeTrack;
+  const withSubtitles = (isAutomatic: boolean) => ({
+    'GET /videos/v1': { status: 200, body: { ...video, subtitles: { isAutomatic } } },
+  });
+
+  beforeEach(() => {
+    track = new FakeTrack();
+    Object.defineProperty(HTMLTrackElement.prototype, 'track', {
+      configurable: true,
+      get: () => track,
+    });
+    localStorage.clear();
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLTrackElement.prototype, 'track');
+    localStorage.clear();
+  });
+
+  it('shows what is said and remembers the choice', async () => {
+    const { actions, player, element } = await open('/videos/v1', withSubtitles(true));
+    const button = within(player).getByRole('button', { name: 'Субтитри (автоматичні)' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    expect(track.mode).toBe('disabled');
+    expect(element.querySelector('track')).toHaveAttribute(
+      'src',
+      '/api/v1/videos/v1/subtitles.vtt',
+    );
+
+    await actions.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    // The browser must not draw the text a second time.
+    expect(track.mode).toBe('hidden');
+    expect(localStorage.getItem('subtitles')).toBe('on');
+    expect(within(player).getByText(/автоматичні, у них можуть бути помилки/)).toBeInTheDocument();
+    track.say('Ми вийшли о п’ятій ранку');
+    expect(within(player).getByText('Ми вийшли о п’ятій ранку')).toBeInTheDocument();
+    track.say();
+    expect(within(player).queryByText('Ми вийшли о п’ятій ранку')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, { key: 'с', code: 'KeyC' });
+    expect(track.mode).toBe('disabled');
+    expect(localStorage.getItem('subtitles')).toBe('off');
+  });
+
+  it('turns them on for the next video and names corrected ones without "automatic"', async () => {
+    localStorage.setItem('subtitles', 'on');
+    const { player } = await open('/videos/v1', withSubtitles(false));
+    expect(within(player).getByRole('button', { name: 'Субтитри' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(track.mode).toBe('hidden');
+  });
+
+  it('has no button and no key when nobody speaks', async () => {
+    const { player, element } = await open();
+    expect(within(player).queryByRole('button', { name: /Субтитри/ })).not.toBeInTheDocument();
+    expect(element.querySelector('track')).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'c', code: 'KeyC' });
+    expect(localStorage.getItem('subtitles')).toBeNull();
+  });
+
+  it('says that the file did not load and tries again', async () => {
+    const { actions, player, element } = await open('/videos/v1', withSubtitles(true));
+    const button = within(player).getByRole('button', { name: 'Субтитри (автоматичні)' });
+    await actions.click(button);
+    const failed = element.querySelector('track');
+    if (!failed) throw new Error('The video has no track');
+    fireEvent.error(failed);
+    expect(within(player).getByText('Субтитри не вдалося завантажити')).toBeInTheDocument();
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await actions.click(button);
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(element.querySelector('track')).not.toBe(failed);
+  });
 });

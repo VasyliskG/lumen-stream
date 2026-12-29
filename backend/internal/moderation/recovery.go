@@ -29,6 +29,9 @@ func Sources() []outbox.Source {
 		waitingSource((*moderationdb.Queries).ListWaitingPlaylists, func(r moderationdb.ListWaitingPlaylistsRow) outbox.PlaylistEvent {
 			return outbox.PlaylistEvent{PlaylistID: r.ID, ContentVersion: r.ContentVersion}
 		}, outbox.PlaylistSubmitted),
+		waitingSource((*moderationdb.Queries).ListWaitingSubtitles, func(r moderationdb.ListWaitingSubtitlesRow) outbox.VideoEvent {
+			return outbox.VideoEvent{VideoID: r.VideoID, ContentVersion: r.ContentVersion}
+		}, outbox.SubtitlesSubmitted),
 	}
 }
 

@@ -28,8 +28,9 @@ import (
 )
 
 type request struct {
-	Key   string
-	Items []struct{ Kind, Label, Text string }
+	Key            string
+	Items          []struct{ Kind, Label, Text string }
+	WithTranscript bool
 }
 
 func (r request) labels() string {
@@ -42,11 +43,12 @@ func (r request) labels() string {
 
 // answer is what the fake service returns next.
 type answer struct {
-	status   int
-	verdict  string
-	findings string
-	decision string
-	before   func() // runs while the check is in progress
+	status     int
+	verdict    string
+	findings   string
+	decision   string
+	transcript string // for sound
+	before     func() // runs while the check is in progress
 }
 
 type env struct {
@@ -116,7 +118,7 @@ func (e *env) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"id": uuid.New(), "verdict": a.verdict,
-		"findings": raw(a.findings, "[]"), "decision": raw(a.decision, "null"),
+		"findings": raw(a.findings, "[]"), "decision": raw(a.decision, "null"), "transcript": raw(a.transcript, "null"),
 	})
 }
 

@@ -6,7 +6,7 @@ import { Tabs } from '../ui/Tabs.tsx';
 type Props = {
   videoId: string;
   title: string;
-  /** A video that nobody can watch yet has no statistics. */
+  /** A video that nobody can watch yet has no statistics and subtitles. */
   hasStats: boolean;
   actions?: ReactNode;
 };
@@ -26,6 +26,7 @@ export function VideoHead({ videoId, title, hasStats, actions }: Props) {
             label={title}
             tabs={[
               { to: page, text: t.studio.editing, end: true },
+              { to: `${page}/subtitles`, text: t.studio.subtitles.title },
               { to: `${page}/stats`, text: t.studio.stats.title },
             ]}
           />

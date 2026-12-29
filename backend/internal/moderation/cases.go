@@ -66,10 +66,12 @@ type QueueAppeal struct {
 // target names the content of a check or a case. One identifier is set.
 type target struct {
 	videoID, commentID, channelID, playlistID *uuid.UUID
+	// subtitlesID is the video of the subtitles.
+	subtitlesID *uuid.UUID
 }
 
 func (t target) content() (ContentType, uuid.UUID) {
-	return contentOf(t.videoID, t.commentID, t.channelID, t.playlistID)
+	return contentOf(t.videoID, t.commentID, t.channelID, t.playlistID, t.subtitlesID)
 }
 
 // addCases adds the reports and the appeals to the items of a page and tells
@@ -178,7 +180,7 @@ func (s *Queue) decideCase(
 		// A report follows the content, so only the client knows what was on the screen.
 		return validation.Field("contentVersion", "is required for a report")
 	}
-	about := target{found.VideoID, found.CommentID, found.ChannelID, found.PlaylistID}
+	about := target{found.VideoID, found.CommentID, found.ChannelID, found.PlaylistID, nil}
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		content, err := lockContent(ctx, q, about)

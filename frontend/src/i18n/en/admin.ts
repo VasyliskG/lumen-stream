@@ -190,6 +190,7 @@ export const admin: Messages['admin'] = {
   decidedComment: (author) => `Decided on a comment by ${author}`,
   decidedChannel: (target) => `Decided on the title and description of the channel ${target}`,
   decidedPlaylist: (owner) => `Decided on the title of a playlist by ${owner}`,
+  decidedSubtitles: (target) => `Decided on the subtitles of the video “${target}”`,
   deleted: (id) => `deleted, ${id}`,
   target: 'Object',
   fields: {

@@ -55,10 +55,15 @@ var playlistReasons = reasons{
 	notChecked: "playlist_not_checked",
 }
 
+var subtitlesReasons = reasons{
+	general:    "subtitles_violation",
+	notChecked: "subtitles_not_checked",
+}
+
 // reasonCodes returns every code that the platform can store as a reason.
 func reasonCodes() []string {
 	codes := []string{reasonAllowed, noteReported}
-	for _, r := range []reasons{videoReasons, commentReasons, channelReasons, playlistReasons} {
+	for _, r := range []reasons{videoReasons, commentReasons, channelReasons, playlistReasons, subtitlesReasons} {
 		codes = append(codes, r.general, r.notChecked)
 		codes = slices.AppendSeq(codes, maps.Values(r.byLabel))
 	}

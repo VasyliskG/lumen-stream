@@ -105,6 +105,29 @@ export const studio: Messages['studio'] = {
   deleteQuestion: (title) => `Delete “${title}”?`,
   deleteText: 'The video and its files will be deleted. This cannot be undone.',
 
+  // Subtitles
+  subtitles: {
+    title: 'Subtitles',
+    ofVideo: (title) => `Subtitles: ${title}`,
+    loading: 'Loading the subtitles…',
+    missing:
+      'There are no subtitles yet. They appear when the check recognizes speech in the video. A video without sound will not have them.',
+    noSpeech: 'No words are heard in this video, so it has no subtitles.',
+    show: 'Show the subtitles to viewers',
+    hint: 'Press a time to hear that place. A corrected text is checked first, and until then viewers see the previous one. An empty line is not shown.',
+    video: 'Video for checking the subtitles',
+    playFrom: (time) => `Play from ${time}`,
+    lineAt: (time) => `Text at ${time}`,
+    nowShown: (text) => `Viewers still see: ${text}`,
+    nowHidden: 'Viewers do not see this line yet',
+    removed: 'This line is not shown',
+    long: (max) => `Make it shorter: the screen has two rows of ${max} characters`,
+    unsaved: (n) => `Not saved: ${count(n, { one: 'line', other: 'lines' })}`,
+    sent: 'Saved, the text is being checked',
+    changed:
+      'The subtitles have changed in another tab or after a new recognition. Look at your corrections and save them again.',
+  },
+
   // Channel
   yourChannel: 'Your channel',
   loadingChannel: 'Loading the channel…',

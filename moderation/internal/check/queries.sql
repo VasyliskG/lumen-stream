@@ -7,8 +7,8 @@ VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (client_id, idempotency_key) DO NOTHING;
 
 -- name: AddItems :copyfrom
-INSERT INTO check_items (check_id, position, label, kind, body, image_key)
-VALUES ($1, $2, $3, $4, $5, $6);
+INSERT INTO check_items (check_id, position, label, kind, body, image_key, words)
+VALUES ($1, $2, $3, $4, $5, $6, $7);
 
 -- name: LockRules :many
 -- A client may delete a rule while its content is analysed.
@@ -54,6 +54,10 @@ LIMIT @max_rows;
 SELECT check_id, position, label, kind, body, image_key FROM check_items
 WHERE check_id = ANY(@check_ids::uuid[])
 ORDER BY check_id, position;
+
+-- name: GetWords :one
+-- A check has at most one sound.
+SELECT words FROM check_items WHERE check_id = $1 AND words IS NOT NULL;
 
 -- name: ListFindings :many
 SELECT check_id, item_position, analyzer, category, confidence, explanation, rule_id,

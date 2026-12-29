@@ -33,6 +33,7 @@ type AddItemsParams struct {
 	Kind     string
 	Body     *string
 	ImageKey *string
+	Words    []byte
 }
 
 const checkExists = `-- name: CheckExists :one
@@ -143,6 +144,18 @@ func (q *Queries) GetCheck(ctx context.Context, arg GetCheckParams) (GetCheckRow
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getWords = `-- name: GetWords :one
+SELECT words FROM check_items WHERE check_id = $1 AND words IS NOT NULL
+`
+
+// A check has at most one sound.
+func (q *Queries) GetWords(ctx context.Context, checkID uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getWords, checkID)
+	var words []byte
+	err := row.Scan(&words)
+	return words, err
 }
 
 const listChecks = `-- name: ListChecks :many
@@ -296,15 +309,24 @@ WHERE check_id = ANY($1::uuid[])
 ORDER BY check_id, position
 `
 
-func (q *Queries) ListItems(ctx context.Context, checkIds []uuid.UUID) ([]CheckItem, error) {
+type ListItemsRow struct {
+	CheckID  uuid.UUID
+	Position int16
+	Label    string
+	Kind     string
+	Body     *string
+	ImageKey *string
+}
+
+func (q *Queries) ListItems(ctx context.Context, checkIds []uuid.UUID) ([]ListItemsRow, error) {
 	rows, err := q.db.Query(ctx, listItems, checkIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CheckItem
+	var items []ListItemsRow
 	for rows.Next() {
-		var i CheckItem
+		var i ListItemsRow
 		if err := rows.Scan(
 			&i.CheckID,
 			&i.Position,

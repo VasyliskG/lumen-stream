@@ -61,6 +61,8 @@ type Input struct {
 	IdempotencyKey string
 	Reference      *string
 	Items          []analysis.Item
+	// WithTranscript asks for the recognized words.
+	WithTranscript bool
 }
 
 // Finding is a problem in one item. Positions start from 0.
@@ -95,7 +97,9 @@ type Check struct {
 	Verdict   policy.Verdict
 	Findings  []Finding
 	Decision  *Decision
-	CreatedAt time.Time
+	// Transcript is set only by Create, when the client asks and something listened.
+	Transcript *analysis.Transcript
+	CreatedAt  time.Time
 }
 
 // Service checks content and stores the results.
@@ -135,6 +139,15 @@ func NewService(d Deps) *Service {
 // Create checks the content. A repeated idempotency key returns the first
 // result, and the second value is false.
 func (s *Service) Create(ctx context.Context, clientID uuid.UUID, in Input) (Check, bool, error) {
+	result, isNew, err := s.create(ctx, clientID, in)
+	if err != nil || !in.WithTranscript {
+		return result, isNew, err
+	}
+	result.Transcript, err = s.transcript(ctx, result.ID)
+	return result, isNew, err
+}
+
+func (s *Service) create(ctx context.Context, clientID uuid.UUID, in Input) (Check, bool, error) {
 	if err := validate(in); err != nil {
 		return Check{}, false, err
 	}
@@ -351,6 +364,9 @@ func (s *Service) save(
 			if transcript, ok := transcripts[i]; ok {
 				text := transcript.String()
 				row.Body = &text
+				if row.Words, err = encodeTranscript(transcript); err != nil {
+					return false, err
+				}
 			}
 		default:
 			key := fmt.Sprintf("%s%d", prefix, i)
