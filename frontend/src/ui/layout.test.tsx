@@ -101,7 +101,10 @@ it('shows a guest after signing out', async () => {
   const { actions } = openPage('/');
   await actions.click(await menuItem('button', 'Вийти'));
   expect(await screen.findByRole('link', { name: 'Увійти' })).toBeVisible();
-  expect(screen.queryByRole('link', { name: 'Студія', hidden: true })).not.toBeInTheDocument();
+  // The navigation follows the account only with the change of the page.
+  await waitFor(() =>
+    expect(screen.queryByRole('link', { name: 'Студія', hidden: true })).not.toBeInTheDocument(),
+  );
 });
 
 it('says that signing out has failed, until the message is closed', async () => {
