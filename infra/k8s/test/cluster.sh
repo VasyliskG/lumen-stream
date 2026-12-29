@@ -28,7 +28,7 @@ case ${1:-} in
       --kubeconfig-update-default=false --port 127.0.0.1:30080:30080@server:0:direct \
       --k3s-arg '--disable=traefik,servicelb,metrics-server@server:0'
     (umask 077 && .tools/k3d kubeconfig get $name >"$KUBECONFIG")
-    .tools/k3d image import -c $name $images-{backend,worker,moderation,frontend}:ci
+    infra/k8s/test/import.sh $images-{backend,worker,moderation,frontend}:ci
     "$KUBECTL" apply -f infra/k8s/base/data/namespace.yaml
     "$KUBECTL" -n lumen create secret generic lumen --from-env-file=infra/k8s/home/secret.env.example
     infra/k8s/deploy.sh ci

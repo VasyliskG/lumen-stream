@@ -8,7 +8,7 @@ images=ghcr.io/vasyliskg/lumen-stream
 # The new version of the api shows its name, the new web is the same files.
 docker build -q --target api --build-arg VERSION=next -t $images-backend:next backend
 docker tag $images-frontend:ci $images-frontend:next
-.tools/k3d image import -c lumen-k8s $images-{backend,frontend}:next >/dev/null
+infra/k8s/test/import.sh $images-{backend,frontend}:next
 version() { curl -fsS $site/api/v1/version | jq -r .version; }
 before=$(version)
 

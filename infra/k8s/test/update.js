@@ -32,11 +32,17 @@ export default function () {
   else {
     params.headers['Content-Type'] = 'application/json';
     expected = 401;
-    answer = http.post(
-      `${site}/api/v1/auth/login`,
-      '{"email":"nobody@example.com","password":"wrong password"}',
-      params,
-    );
+    const login = () =>
+      http.post(
+        `${site}/api/v1/auth/login`,
+        '{"email":"nobody@example.com","password":"wrong password"}',
+        params,
+      );
+    answer = login();
+    // A server that stops may close an idle connection at the moment when a request
+    // goes into it. Browsers send such a request again; k6 does it only for GET. A
+    // refused connection or an answer with an error is still a failure.
+    if (answer.status === 0 && /EOF|reset by peer/.test(answer.error)) answer = login();
   }
   if (answer.status !== expected) {
     failed.add(1);
