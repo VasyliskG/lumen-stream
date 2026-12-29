@@ -16,3 +16,8 @@ appId: ua.lumenstream.dev
     timeout: 30000
 - takeScreenshot: 6-video-dark-english
 - pressKey: Back
+- tapOn: Shorts
+- extendedWaitUntil:
+    visible: .*Like · .*
+    timeout: 30000
+- takeScreenshot: 6-shorts-dark-english

@@ -364,7 +364,9 @@ They need only Docker, Go and Node.js with pnpm. The tests start their own stack
 
 ### Mobile application
 
-`mobile/` is an application for viewers on Android: sign in, recommendations, search, watching with the position shared with the site, likes, subscriptions, comments, history and own playlists. It uses the same API types, TanStack Query and `openapi-fetch` as the site, and takes its texts from `frontend/src/i18n`; the texts of the application only are in `mobile/src/i18n`. The language and the theme follow the phone until the user chooses others in the account tab, and the size of the text always follows it.
+`mobile/` is an application for viewers on Android: sign in, recommendations, search, watching with the position shared with the site, the [feed of short videos](#short-videos), likes, subscriptions, comments, history and own playlists. It uses the same API types, TanStack Query and `openapi-fetch` as the site, and takes its texts from `frontend/src/i18n`; the texts of the application only are in `mobile/src/i18n`. The language and the theme follow the phone until the user chooses others in the account tab, and the size of the text always follows it.
+
+The feed of short videos keeps at most three players: the video on the screen and its neighbours, of which only the first seconds are loaded. While the phone saves mobile data (Data Saver of Android), only the list is loaded in advance. A small module in `mobile/modules/data-saver` asks the phone about this mode, because the packages of Expo do not tell it. With a screen reader the feed also has buttons for the next and the previous video.
 
 There are two versions, which can be installed side by side:
 
@@ -399,7 +401,7 @@ pnpm test && pnpm lint && pnpm typecheck
 pnpm android       # builds and starts the development version on a phone or an emulator
 ```
 
-`mobile/e2e/run.sh` goes the way of a viewer with [Maestro](https://maestro.dev) on the stack of the end-to-end tests: signing in, search, watching, a like, history, then a closed session, a hidden video and a lost network. CI runs it on an emulator and keeps the screenshots.
+`mobile/e2e/run.sh` goes the way of a viewer with [Maestro](https://maestro.dev) on the stack of the end-to-end tests: signing in, search, watching, a like, history, short videos, then a closed session, a hidden video and a lost network. CI runs it on an emulator and keeps the screenshots.
 
 ### Media files
 

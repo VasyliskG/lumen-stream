@@ -1,0 +1,79 @@
+# The feed of short videos: three moves on, a like, the comments and the way back.
+appId: ua.lumenstream.dev
+---
+- launchApp
+- tapOn: Короткі
+- extendedWaitUntil:
+    visible:
+      id: short-player
+    timeout: 30000
+- extendedWaitUntil:
+    visible: This text never appears
+    timeout: 4000
+    optional: true
+- takeScreenshot: 4-shorts-1
+- copyTextFrom:
+    id: short-title
+- evalScript: ${output.first = maestro.copiedText}
+# Much longer than a half of the screen: here the finger has no speed at the end, and the
+# list, which draws slowly, misses the beginning of the move.
+- repeat:
+    times: 3
+    commands:
+      - swipe:
+          start: 40%, 86%
+          end: 40%, 6%
+          duration: 600
+      - extendedWaitUntil:
+          visible: This text never appears
+          timeout: 4000
+          optional: true
+- assertNotVisible: ${output.first}
+- takeScreenshot: 4-shorts-4
+- tapOn: .*Подобається · 0.*
+- extendedWaitUntil:
+    visible: .*Подобається · 1.*
+    timeout: 10000
+- takeScreenshot: 4-shorts-liked
+# One touch stops the video.
+- tapOn:
+    id: short
+- extendedWaitUntil:
+    visible:
+      id: short-paused
+    timeout: 10000
+- takeScreenshot: 4-shorts-paused
+- tapOn: Коментарі · 0
+- extendedWaitUntil:
+    visible: Ваш коментар
+    timeout: 10000
+- takeScreenshot: 4-shorts-comments
+- pressKey: Back
+- extendedWaitUntil:
+    notVisible: Ваш коментар
+    timeout: 10000
+# Another tab and back: the same video with its like.
+- tapOn: Історія
+- extendedWaitUntil:
+    visible: 'Коротке.*'
+    timeout: 30000
+- takeScreenshot: 4-shorts-history
+- tapOn: Короткі
+- extendedWaitUntil:
+    visible: .*Подобається · 1.*
+    timeout: 30000
+# A short video from a list opens in the feed, too.
+- tapOn: Історія
+- tapOn: 'Коротке.*'
+- extendedWaitUntil:
+    visible: Назад
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: short-player
+    timeout: 30000
+- takeScreenshot: 4-shorts-from-history
+- tapOn: Назад
+- extendedWaitUntil:
+    visible: 'Коротке.*'
+    timeout: 30000

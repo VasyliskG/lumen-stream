@@ -1,4 +1,5 @@
-// Fills the stack of the tests through the API: an author with three videos and a viewer.
+// Fills the stack of the tests through the API: an author with ordinary and short videos and
+// a viewer.
 import { compose } from '../../tests/stack.ts';
 
 const api = `${process.env.SITE ?? 'http://localhost:3100'}/api/v1`;
@@ -25,11 +26,11 @@ async function signUp(email: string, displayName: string) {
 }
 
 /** FFmpeg of the worker draws the video, so the tests need no files. */
-const draw = (source: string) =>
+const draw = (source: string, seconds = 60) =>
   compose(
     ...['exec', '-T', 'worker', 'ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source],
     // The whole file goes through the memory, so it has to stay small.
-    ...['-t', '60', '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
+    ...['-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-pix_fmt', 'yuv420p'],
     ...['-b:v', '500k', '-maxrate', '700k', '-bufsize', '1400k'],
     ...['-f', 'mp4', '-movflags', '+frag_keyframe+empty_moov', 'pipe:1'],
   );
@@ -75,6 +76,24 @@ const videos = [
   ['Глибина фрактала', draw(`mandelbrot=${size}`)],
   ['Кольорові смуги', draw(`testsrc2=${size}`)],
 ] as const;
+// The viewer goes on through several of them, and the later flows need one more.
+const colours = [
+  '0xffffff',
+  '0x8c2f39',
+  '0x1f6f8b',
+  '0xf2f2f2',
+  '0x3d5a40',
+  '0x5c4d7d',
+  '0x2b2d42',
+  '0xb56576',
+];
+const shorts = colours.map(
+  (colour, index) =>
+    [
+      `Коротке ${index + 1}: колір`,
+      draw(`gradients=size=360x640:rate=25:speed=0.05:c0=${colour}:c1=0xffd97a`, 15),
+    ] as const,
+);
 
 const author = await signUp('mobile-author@example.com', 'Олена');
 await call(
@@ -83,5 +102,7 @@ await call(
   { handle: 'mobile-tests', title: 'Небо зблизька', description: '' },
   author,
 );
+// First, so the newest videos of the catalog are the ordinary ones.
+await Promise.all(shorts.map(([title, file]) => publish(author, title, file)));
 await Promise.all(videos.map(([title, file]) => publish(author, title, file)));
 await signUp('mobile-viewer@example.com', 'Іван');
