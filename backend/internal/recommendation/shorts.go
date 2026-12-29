@@ -22,7 +22,6 @@ type Short struct {
 	LikeCount     int64
 	CommentCount  int64
 	IsLiked       bool
-	IsSubscribed  bool
 }
 
 // Shorts returns a page of the feed of short videos. It works like Feed. The first
@@ -49,13 +48,21 @@ func (s *Service) Shorts(
 		return nil, nil, err
 	}
 	rows, err := s.q.ListPlacedShorts(ctx, recommendationdb.ListPlacedShortsParams{
-		Ids: o.rest(), ViewerID: viewer, MaxRows: limit + 1,
+		Ids: o.rest(), Opened: o.opened(), ViewerID: viewer, MaxRows: limit + 1,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("list short videos of a feed: %w", err)
 	}
 	rows, next := page.Cut(rows, limit, func(r recommendationdb.ListPlacedShortsRow) page.Position { return o.position(r.Place) })
 	if next, err = s.keep(ctx, o, next); err != nil {
+		return nil, nil, err
+	}
+	places := make([]int32, 0, len(rows))
+	for _, r := range rows {
+		places = append(places, r.Place)
+	}
+	similarTo, err := s.reasons(ctx, viewer, o, places)
+	if err != nil {
 		return nil, nil, err
 	}
 	found := make([]Short, 0, len(rows))
@@ -69,10 +76,21 @@ func (s *Service) Shorts(
 			return nil, nil, err
 		}
 		found = append(found, Short{
-			FeedItem: FeedItem{Card: card, Source: o.source(r.Place)}, Description: r.Description,
-			Width: r.Width, Height: r.Height, LikeCount: r.LikeCount, CommentCount: r.CommentCount,
-			IsLiked: r.IsLiked, IsSubscribed: r.IsSubscribed,
+			FeedItem: FeedItem{
+				Card: card, Source: o.at(r.Place).source, SimilarTo: similarTo[o.at(r.Place).because], IsSubscribed: r.IsSubscribed,
+			},
+			Description: r.Description,
+			Width:       r.Width, Height: r.Height, LikeCount: r.LikeCount, CommentCount: r.CommentCount,
+			IsLiked: r.IsLiked,
 		})
 	}
 	return found, next, nil
+}
+
+// opened returns the video that the viewer has opened by its address, or uuid.Nil.
+func (o openOrder) opened() uuid.UUID {
+	if len(o.places) > 0 && o.places[0].source == SourceLink {
+		return o.places[0].id
+	}
+	return uuid.Nil
 }

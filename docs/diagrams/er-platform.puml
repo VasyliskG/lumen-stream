@@ -249,6 +249,23 @@ entity video_similarities {
   --
   * score : real
 }
+entity hidden_videos {
+  * user_id : uuid <<PK, FK>>
+  * video_id : uuid <<PK, FK>>
+  --
+  * created_at : timestamptz
+}
+entity hidden_channels {
+  * user_id : uuid <<PK, FK>>
+  * channel_id : uuid <<PK, FK>>
+  --
+  * created_at : timestamptz
+}
+entity feed_resets {
+  * user_id : uuid <<PK, FK>>
+  --
+  * reset_at : timestamptz
+}
 entity recommendations {
   * user_id : uuid <<PK, FK>>
   * video_id : uuid <<PK, FK>>
@@ -320,6 +337,11 @@ review_cases ||--o{ reports
 users ||--o{ reports
 videos ||--o{ video_similarities
 videos ||--o{ video_similarities
+users ||--o{ hidden_videos
+videos ||--o{ hidden_videos
+users ||--o{ hidden_channels
+channels ||--o{ hidden_channels
+users ||--o| feed_resets
 users ||--o{ recommendations
 videos ||--o{ recommendations
 users |o--o{ audit_log

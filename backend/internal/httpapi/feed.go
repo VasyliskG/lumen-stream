@@ -9,10 +9,13 @@ import (
 type feedItemBody struct {
 	Video  videoCardBody         `json:"video"`
 	Source recommendation.Source `json:"source"`
+	// SimilarTo is the title of a video from the history.
+	SimilarTo    *string `json:"similarTo"`
+	IsSubscribed bool    `json:"isSubscribed"`
 }
 
 func newFeedItemBody(item recommendation.FeedItem) feedItemBody {
-	return feedItemBody{Video: newVideoCardBody(item.Card), Source: item.Source}
+	return feedItemBody{Video: newVideoCardBody(item.Card), Source: item.Source, SimilarTo: item.SimilarTo, IsSubscribed: item.IsSubscribed}
 }
 
 func (s *server) getFeed(w http.ResponseWriter, r *http.Request) {

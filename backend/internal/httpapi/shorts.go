@@ -18,7 +18,6 @@ type shortBody struct {
 	LikeCount    int64  `json:"likeCount"`
 	CommentCount int64  `json:"commentCount"`
 	IsLiked      bool   `json:"isLiked"`
-	IsSubscribed bool   `json:"isSubscribed"`
 }
 
 func newShortBody(v recommendation.Short) shortBody {
@@ -26,7 +25,7 @@ func newShortBody(v recommendation.Short) shortBody {
 		feedItemBody: newFeedItemBody(v.FeedItem), Description: v.Description,
 		PlaylistURL: "/api/v1/videos/" + v.Card.ID.String() + "/hls/master.m3u8",
 		Width:       v.Width, Height: v.Height, LikeCount: v.LikeCount, CommentCount: v.CommentCount,
-		IsLiked: v.IsLiked, IsSubscribed: v.IsSubscribed,
+		IsLiked: v.IsLiked,
 	}
 }
 

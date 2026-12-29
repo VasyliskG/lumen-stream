@@ -71,6 +71,7 @@ export const short = (id: string, title: string): Schemas['Short'] => ({
   isLiked: false,
   isSubscribed: false,
   source: 'popular',
+  similarTo: null,
 });
 
 export const page = (...items: unknown[]) => ({ body: { items, nextCursor: null } });

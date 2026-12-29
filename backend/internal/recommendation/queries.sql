@@ -12,20 +12,36 @@ FROM videos v WHERE v.status = 'published' ORDER BY v.id;
 -- of them together are still one. A half of a short video is only some seconds, so it
 -- must be watched to the end; is_repeated means that it was, more than once. A
 -- history that the user has cleared gives none. Without a user it returns the votes
--- of everyone.
+-- of everyone. For one user only the votes after the last reset count. finish_count
+-- does not know when a video was finished, so after a reset the events are counted.
+WITH reset AS (
+    SELECT COALESCE((SELECT f.reset_at FROM feed_resets f WHERE f.user_id = sqlc.narg(user_id)::uuid),
+                    '-infinity'::timestamptz) AS at
+)
 SELECT p.user_id, p.video_id, EXTRACT(epoch FROM max(p.at))::bigint AS at, bool_or(p.is_repeated)::boolean AS is_repeated
 FROM (
     SELECT l.user_id, l.video_id, l.created_at AS at, false AS is_repeated FROM likes l
     UNION ALL
     SELECT o.owner_id, i.video_id, o.created_at, false FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
     UNION ALL
-    SELECT w.user_id, w.video_id, w.watched_at, d.is_short AND w.finish_count > 1 FROM watch_progress w JOIN videos d ON d.id = w.video_id
-    WHERE CASE WHEN d.is_short THEN w.finish_count > 0
+    SELECT w.user_id, w.video_id, w.watched_at, d.is_short AND n.finished > 1
+    FROM watch_progress w
+    JOIN videos d ON d.id = w.video_id
+    CROSS JOIN reset
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN reset.at = '-infinity' OR NOT d.is_short THEN w.finish_count
+                    ELSE LEAST(w.finish_count, (
+                        SELECT count(DISTINCT e.view_id) FROM watch_events e
+                        WHERE e.user_id = w.user_id AND e.video_id = w.video_id
+                          AND e.kind = 'finish' AND e.created_at > reset.at)) END AS finished
+    ) n
+    WHERE CASE WHEN d.is_short THEN n.finished > 0
                ELSE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms END
 ) p
+CROSS JOIN reset
 JOIN videos v ON v.id = p.video_id AND v.status = 'published'
 JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
-WHERE sqlc.narg(user_id)::uuid IS NULL OR p.user_id = sqlc.narg(user_id)
+WHERE (sqlc.narg(user_id)::uuid IS NULL OR p.user_id = sqlc.narg(user_id)) AND p.at > reset.at
 GROUP BY p.user_id, p.video_id
 ORDER BY p.user_id, p.video_id;
 
@@ -49,6 +65,8 @@ FROM video_similarities s
 JOIN videos v ON v.id = s.similar_id
 JOIN channels c ON c.id = v.channel_id
 WHERE s.video_id = sqlc.arg(video_id) AND v.status = 'published'
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = sqlc.narg(viewer_id) AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = sqlc.narg(viewer_id) AND h.channel_id = v.channel_id)
 ORDER BY s.score DESC, v.view_count DESC, v.id
 LIMIT sqlc.arg(max_rows);
 
@@ -68,6 +86,8 @@ LEFT JOIN (
     GROUP BY other.video_id
 ) t ON t.video_id = v.id
 WHERE v.status = 'published' AND v.id <> own.id AND v.id <> ALL (sqlc.arg(picked)::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = sqlc.narg(viewer_id) AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = sqlc.narg(viewer_id) AND h.channel_id = v.channel_id)
 ORDER BY COALESCE(t.common, 0) DESC, v.category_id = own.category_id DESC,
          v.view_count DESC, v.published_at DESC, v.id
 LIMIT sqlc.arg(max_rows);
@@ -134,22 +154,27 @@ ORDER BY video_id, score DESC, similar_id;
 
 -- name: ListPlaced :many
 -- The next videos of a saved feed. A video that was hidden after the feed was
--- made is skipped, and the places of the others stay.
+-- made, by a moderator or by the viewer, is skipped, and the places of the others stay.
 SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
-       array_position(sqlc.arg(ids)::uuid[], v.id)::integer AS place
+       array_position(sqlc.arg(ids)::uuid[], v.id)::integer AS place,
+       EXISTS (SELECT 1 FROM subscriptions s
+               WHERE s.channel_id = v.channel_id AND s.user_id = sqlc.narg(viewer_id)) AS is_subscribed
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 WHERE v.id = ANY (sqlc.arg(ids)::uuid[]) AND v.status = 'published'
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = sqlc.narg(viewer_id) AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = sqlc.narg(viewer_id) AND h.channel_id = v.channel_id)
 ORDER BY place
 LIMIT sqlc.arg(max_rows);
 
 -- name: ListSkipped :many
--- Short videos that the viewer left at once, the latest first.
+-- Short videos that the viewer left at once after the last reset, the latest first.
 SELECT p.video_id
 FROM watch_progress p JOIN videos v ON v.id = p.video_id
 WHERE p.user_id = $1 AND p.skipped_at IS NOT NULL AND v.is_short AND v.status = 'published'
+  AND p.skipped_at > COALESCE((SELECT f.reset_at FROM feed_resets f WHERE f.user_id = $1), '-infinity'::timestamptz)
 ORDER BY p.skipped_at DESC, p.video_id;
 
 -- name: GetShortChannel :one
@@ -158,7 +183,8 @@ SELECT channel_id FROM videos WHERE id = $1 AND status = 'published' AND is_shor
 
 -- name: ListPlacedShorts :many
 -- The same as ListPlaced with everything that the feed of short videos shows. The
--- page is chosen first, so the counts are only for its videos.
+-- page is chosen first, so the counts are only for its videos. A video opened by its
+-- address is shown even when the viewer has hidden it.
 SELECT v.id, v.title, v.description, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count, v.like_count,
        v.width::integer AS width, v.height::integer AS height, v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, v.place,
@@ -171,8 +197,62 @@ FROM (
     SELECT o.*, array_position(sqlc.arg(ids)::uuid[], o.id)::integer AS place
     FROM videos o
     WHERE o.id = ANY (sqlc.arg(ids)::uuid[]) AND o.status = 'published'
+      AND (o.id = sqlc.arg(opened)::uuid
+           OR NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = sqlc.narg(viewer_id) AND h.video_id = o.id)
+           AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = sqlc.narg(viewer_id) AND h.channel_id = o.channel_id))
     ORDER BY place
     LIMIT sqlc.arg(max_rows)
 ) v
 JOIN channels c ON c.id = v.channel_id
 ORDER BY v.place;
+
+-- name: ListWatchedTitles :many
+-- Of the given videos only those that are still in the history of the viewer.
+SELECT v.id, v.title
+FROM watch_progress p JOIN videos v ON v.id = p.video_id
+WHERE p.user_id = sqlc.arg(user_id) AND v.id = ANY (sqlc.arg(ids)::uuid[]) AND v.status = 'published';
+
+-- name: ListHiddenVideoIDs :many
+SELECT video_id FROM hidden_videos WHERE user_id = $1 ORDER BY created_at DESC, video_id;
+
+-- name: ListHiddenChannelIDs :many
+SELECT channel_id FROM hidden_channels WHERE user_id = $1;
+
+-- name: HideVideo :exec
+INSERT INTO hidden_videos (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: ShowVideo :exec
+DELETE FROM hidden_videos WHERE user_id = $1 AND video_id = $2;
+
+-- name: HideChannel :exec
+INSERT INTO hidden_channels (user_id, channel_id) VALUES ($1, $2) ON CONFLICT DO NOTHING;
+
+-- name: ShowChannel :exec
+DELETE FROM hidden_channels WHERE user_id = $1 AND channel_id = $2;
+
+-- name: ListHiddenVideos :many
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
+       v.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, h.created_at AS hidden_at
+FROM hidden_videos h
+JOIN videos v ON v.id = h.video_id
+JOIN channels c ON c.id = v.channel_id
+WHERE h.user_id = sqlc.arg(user_id) AND v.status = 'published'
+  AND (sqlc.narg(before_id)::uuid IS NULL
+       OR (h.created_at, v.id) < (sqlc.narg(before_time)::timestamptz, sqlc.narg(before_id)::uuid))
+ORDER BY h.created_at DESC, v.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ListHiddenChannels :many
+SELECT c.id, c.handle, c.title, h.created_at AS hidden_at
+FROM hidden_channels h
+JOIN channels c ON c.id = h.channel_id
+WHERE h.user_id = sqlc.arg(user_id)
+  AND (sqlc.narg(before_id)::uuid IS NULL
+       OR (h.created_at, c.id) < (sqlc.narg(before_time)::timestamptz, sqlc.narg(before_id)::uuid))
+ORDER BY h.created_at DESC, c.id DESC
+LIMIT sqlc.arg(max_rows);
+
+-- name: ResetFeed :exec
+INSERT INTO feed_resets (user_id, reset_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET reset_at = excluded.reset_at;

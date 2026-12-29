@@ -39,6 +39,34 @@ func (q *Queries) GetShortChannel(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	return channel_id, err
 }
 
+const hideChannel = `-- name: HideChannel :exec
+INSERT INTO hidden_channels (user_id, channel_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type HideChannelParams struct {
+	UserID    uuid.UUID
+	ChannelID uuid.UUID
+}
+
+func (q *Queries) HideChannel(ctx context.Context, arg HideChannelParams) error {
+	_, err := q.db.Exec(ctx, hideChannel, arg.UserID, arg.ChannelID)
+	return err
+}
+
+const hideVideo = `-- name: HideVideo :exec
+INSERT INTO hidden_videos (user_id, video_id) VALUES ($1, $2) ON CONFLICT DO NOTHING
+`
+
+type HideVideoParams struct {
+	UserID  uuid.UUID
+	VideoID uuid.UUID
+}
+
+func (q *Queries) HideVideo(ctx context.Context, arg HideVideoParams) error {
+	_, err := q.db.Exec(ctx, hideVideo, arg.UserID, arg.VideoID)
+	return err
+}
+
 const keepVideos = `-- name: KeepVideos :many
 SELECT id FROM videos WHERE id = ANY ($1::uuid[]) ORDER BY id FOR KEY SHARE
 `
@@ -80,15 +108,18 @@ LEFT JOIN (
     GROUP BY other.video_id
 ) t ON t.video_id = v.id
 WHERE v.status = 'published' AND v.id <> own.id AND v.id <> ALL ($2::uuid[])
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = $3 AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = $3 AND h.channel_id = v.channel_id)
 ORDER BY COALESCE(t.common, 0) DESC, v.category_id = own.category_id DESC,
          v.view_count DESC, v.published_at DESC, v.id
-LIMIT $3
+LIMIT $4
 `
 
 type ListAlikeParams struct {
-	VideoID uuid.UUID
-	Picked  []uuid.UUID
-	MaxRows int32
+	VideoID  uuid.UUID
+	Picked   []uuid.UUID
+	ViewerID *uuid.UUID
+	MaxRows  int32
 }
 
 type ListAlikeRow struct {
@@ -107,7 +138,12 @@ type ListAlikeRow struct {
 // Videos with the most common tags, then of the same category, then the popular
 // ones. They fill the places that similar videos leave empty.
 func (q *Queries) ListAlike(ctx context.Context, arg ListAlikeParams) ([]ListAlikeRow, error) {
-	rows, err := q.db.Query(ctx, listAlike, arg.VideoID, arg.Picked, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listAlike,
+		arg.VideoID,
+		arg.Picked,
+		arg.ViewerID,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -243,6 +279,181 @@ func (q *Queries) ListFeedVideos(ctx context.Context, recentSince time.Time) ([]
 	return items, nil
 }
 
+const listHiddenChannelIDs = `-- name: ListHiddenChannelIDs :many
+SELECT channel_id FROM hidden_channels WHERE user_id = $1
+`
+
+func (q *Queries) ListHiddenChannelIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listHiddenChannelIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var channel_id uuid.UUID
+		if err := rows.Scan(&channel_id); err != nil {
+			return nil, err
+		}
+		items = append(items, channel_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHiddenChannels = `-- name: ListHiddenChannels :many
+SELECT c.id, c.handle, c.title, h.created_at AS hidden_at
+FROM hidden_channels h
+JOIN channels c ON c.id = h.channel_id
+WHERE h.user_id = $1
+  AND ($2::uuid IS NULL
+       OR (h.created_at, c.id) < ($3::timestamptz, $2::uuid))
+ORDER BY h.created_at DESC, c.id DESC
+LIMIT $4
+`
+
+type ListHiddenChannelsParams struct {
+	UserID     uuid.UUID
+	BeforeID   *uuid.UUID
+	BeforeTime *time.Time
+	MaxRows    int32
+}
+
+type ListHiddenChannelsRow struct {
+	ID       uuid.UUID
+	Handle   string
+	Title    string
+	HiddenAt time.Time
+}
+
+func (q *Queries) ListHiddenChannels(ctx context.Context, arg ListHiddenChannelsParams) ([]ListHiddenChannelsRow, error) {
+	rows, err := q.db.Query(ctx, listHiddenChannels,
+		arg.UserID,
+		arg.BeforeID,
+		arg.BeforeTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHiddenChannelsRow
+	for rows.Next() {
+		var i ListHiddenChannelsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Handle,
+			&i.Title,
+			&i.HiddenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHiddenVideoIDs = `-- name: ListHiddenVideoIDs :many
+SELECT video_id FROM hidden_videos WHERE user_id = $1 ORDER BY created_at DESC, video_id
+`
+
+func (q *Queries) ListHiddenVideoIDs(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listHiddenVideoIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var video_id uuid.UUID
+		if err := rows.Scan(&video_id); err != nil {
+			return nil, err
+		}
+		items = append(items, video_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHiddenVideos = `-- name: ListHiddenVideos :many
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
+       v.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, h.created_at AS hidden_at
+FROM hidden_videos h
+JOIN videos v ON v.id = h.video_id
+JOIN channels c ON c.id = v.channel_id
+WHERE h.user_id = $1 AND v.status = 'published'
+  AND ($2::uuid IS NULL
+       OR (h.created_at, v.id) < ($3::timestamptz, $2::uuid))
+ORDER BY h.created_at DESC, v.id DESC
+LIMIT $4
+`
+
+type ListHiddenVideosParams struct {
+	UserID     uuid.UUID
+	BeforeID   *uuid.UUID
+	BeforeTime *time.Time
+	MaxRows    int32
+}
+
+type ListHiddenVideosRow struct {
+	ID            uuid.UUID
+	Title         string
+	ThumbnailKey  *string
+	DurationMs    int32
+	IsShort       bool
+	ViewCount     int64
+	PublishedAt   time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+	HiddenAt      time.Time
+}
+
+func (q *Queries) ListHiddenVideos(ctx context.Context, arg ListHiddenVideosParams) ([]ListHiddenVideosRow, error) {
+	rows, err := q.db.Query(ctx, listHiddenVideos,
+		arg.UserID,
+		arg.BeforeID,
+		arg.BeforeTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHiddenVideosRow
+	for rows.Next() {
+		var i ListHiddenVideosRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.ThumbnailKey,
+			&i.DurationMs,
+			&i.IsShort,
+			&i.ViewCount,
+			&i.PublishedAt,
+			&i.ChannelID,
+			&i.ChannelHandle,
+			&i.ChannelTitle,
+			&i.HiddenAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNeighbours = `-- name: ListNeighbours :many
 SELECT video_id, similar_id, score FROM video_similarities
 WHERE video_id = ANY ($1::uuid[])
@@ -273,17 +484,22 @@ const listPlaced = `-- name: ListPlaced :many
 SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
-       array_position($1::uuid[], v.id)::integer AS place
+       array_position($1::uuid[], v.id)::integer AS place,
+       EXISTS (SELECT 1 FROM subscriptions s
+               WHERE s.channel_id = v.channel_id AND s.user_id = $2) AS is_subscribed
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 WHERE v.id = ANY ($1::uuid[]) AND v.status = 'published'
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = $2 AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = $2 AND h.channel_id = v.channel_id)
 ORDER BY place
-LIMIT $2
+LIMIT $3
 `
 
 type ListPlacedParams struct {
-	Ids     []uuid.UUID
-	MaxRows int32
+	Ids      []uuid.UUID
+	ViewerID *uuid.UUID
+	MaxRows  int32
 }
 
 type ListPlacedRow struct {
@@ -298,12 +514,13 @@ type ListPlacedRow struct {
 	ChannelHandle string
 	ChannelTitle  string
 	Place         int32
+	IsSubscribed  bool
 }
 
 // The next videos of a saved feed. A video that was hidden after the feed was
-// made is skipped, and the places of the others stay.
+// made, by a moderator or by the viewer, is skipped, and the places of the others stay.
 func (q *Queries) ListPlaced(ctx context.Context, arg ListPlacedParams) ([]ListPlacedRow, error) {
-	rows, err := q.db.Query(ctx, listPlaced, arg.Ids, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listPlaced, arg.Ids, arg.ViewerID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +540,7 @@ func (q *Queries) ListPlaced(ctx context.Context, arg ListPlacedParams) ([]ListP
 			&i.ChannelHandle,
 			&i.ChannelTitle,
 			&i.Place,
+			&i.IsSubscribed,
 		); err != nil {
 			return nil, err
 		}
@@ -347,8 +565,11 @@ FROM (
     SELECT o.id, o.channel_id, o.category_id, o.title, o.description, o.content_version, o.status, o.source_key, o.thumbnail_key, o.duration_ms, o.view_count, o.like_count, o.created_at, o.published_at, o.search, o.width, o.height, o.is_short, array_position($2::uuid[], o.id)::integer AS place
     FROM videos o
     WHERE o.id = ANY ($2::uuid[]) AND o.status = 'published'
+      AND (o.id = $3::uuid
+           OR NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = $1 AND h.video_id = o.id)
+           AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = $1 AND h.channel_id = o.channel_id))
     ORDER BY place
-    LIMIT $3
+    LIMIT $4
 ) v
 JOIN channels c ON c.id = v.channel_id
 ORDER BY v.place
@@ -357,6 +578,7 @@ ORDER BY v.place
 type ListPlacedShortsParams struct {
 	ViewerID *uuid.UUID
 	Ids      []uuid.UUID
+	Opened   uuid.UUID
 	MaxRows  int32
 }
 
@@ -381,9 +603,15 @@ type ListPlacedShortsRow struct {
 }
 
 // The same as ListPlaced with everything that the feed of short videos shows. The
-// page is chosen first, so the counts are only for its videos.
+// page is chosen first, so the counts are only for its videos. A video opened by its
+// address is shown even when the viewer has hidden it.
 func (q *Queries) ListPlacedShorts(ctx context.Context, arg ListPlacedShortsParams) ([]ListPlacedShortsRow, error) {
-	rows, err := q.db.Query(ctx, listPlacedShorts, arg.ViewerID, arg.Ids, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listPlacedShorts,
+		arg.ViewerID,
+		arg.Ids,
+		arg.Opened,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -504,13 +732,16 @@ FROM video_similarities s
 JOIN videos v ON v.id = s.similar_id
 JOIN channels c ON c.id = v.channel_id
 WHERE s.video_id = $1 AND v.status = 'published'
+  AND NOT EXISTS (SELECT 1 FROM hidden_videos h WHERE h.user_id = $2 AND h.video_id = v.id)
+  AND NOT EXISTS (SELECT 1 FROM hidden_channels h WHERE h.user_id = $2 AND h.channel_id = v.channel_id)
 ORDER BY s.score DESC, v.view_count DESC, v.id
-LIMIT $2
+LIMIT $3
 `
 
 type ListSimilarParams struct {
-	VideoID uuid.UUID
-	MaxRows int32
+	VideoID  uuid.UUID
+	ViewerID *uuid.UUID
+	MaxRows  int32
 }
 
 type ListSimilarRow struct {
@@ -527,7 +758,7 @@ type ListSimilarRow struct {
 }
 
 func (q *Queries) ListSimilar(ctx context.Context, arg ListSimilarParams) ([]ListSimilarRow, error) {
-	rows, err := q.db.Query(ctx, listSimilar, arg.VideoID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listSimilar, arg.VideoID, arg.ViewerID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -561,10 +792,11 @@ const listSkipped = `-- name: ListSkipped :many
 SELECT p.video_id
 FROM watch_progress p JOIN videos v ON v.id = p.video_id
 WHERE p.user_id = $1 AND p.skipped_at IS NOT NULL AND v.is_short AND v.status = 'published'
+  AND p.skipped_at > COALESCE((SELECT f.reset_at FROM feed_resets f WHERE f.user_id = $1), '-infinity'::timestamptz)
 ORDER BY p.skipped_at DESC, p.video_id
 `
 
-// Short videos that the viewer left at once, the latest first.
+// Short videos that the viewer left at once after the last reset, the latest first.
 func (q *Queries) ListSkipped(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listSkipped, userID)
 	if err != nil {
@@ -586,19 +818,34 @@ func (q *Queries) ListSkipped(ctx context.Context, userID uuid.UUID) ([]uuid.UUI
 }
 
 const listVotes = `-- name: ListVotes :many
+WITH reset AS (
+    SELECT COALESCE((SELECT f.reset_at FROM feed_resets f WHERE f.user_id = $1::uuid),
+                    '-infinity'::timestamptz) AS at
+)
 SELECT p.user_id, p.video_id, EXTRACT(epoch FROM max(p.at))::bigint AS at, bool_or(p.is_repeated)::boolean AS is_repeated
 FROM (
     SELECT l.user_id, l.video_id, l.created_at AS at, false AS is_repeated FROM likes l
     UNION ALL
     SELECT o.owner_id, i.video_id, o.created_at, false FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
     UNION ALL
-    SELECT w.user_id, w.video_id, w.watched_at, d.is_short AND w.finish_count > 1 FROM watch_progress w JOIN videos d ON d.id = w.video_id
-    WHERE CASE WHEN d.is_short THEN w.finish_count > 0
+    SELECT w.user_id, w.video_id, w.watched_at, d.is_short AND n.finished > 1
+    FROM watch_progress w
+    JOIN videos d ON d.id = w.video_id
+    CROSS JOIN reset
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN reset.at = '-infinity' OR NOT d.is_short THEN w.finish_count
+                    ELSE LEAST(w.finish_count, (
+                        SELECT count(DISTINCT e.view_id) FROM watch_events e
+                        WHERE e.user_id = w.user_id AND e.video_id = w.video_id
+                          AND e.kind = 'finish' AND e.created_at > reset.at)) END AS finished
+    ) n
+    WHERE CASE WHEN d.is_short THEN n.finished > 0
                ELSE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms END
 ) p
+CROSS JOIN reset
 JOIN videos v ON v.id = p.video_id AND v.status = 'published'
 JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
-WHERE $1::uuid IS NULL OR p.user_id = $1
+WHERE ($1::uuid IS NULL OR p.user_id = $1) AND p.at > reset.at
 GROUP BY p.user_id, p.video_id
 ORDER BY p.user_id, p.video_id
 `
@@ -614,7 +861,8 @@ type ListVotesRow struct {
 // of them together are still one. A half of a short video is only some seconds, so it
 // must be watched to the end; is_repeated means that it was, more than once. A
 // history that the user has cleared gives none. Without a user it returns the votes
-// of everyone.
+// of everyone. For one user only the votes after the last reset count. finish_count
+// does not know when a video was finished, so after a reset the events are counted.
 func (q *Queries) ListVotes(ctx context.Context, userID *uuid.UUID) ([]ListVotesRow, error) {
 	rows, err := q.db.Query(ctx, listVotes, userID)
 	if err != nil {
@@ -638,6 +886,81 @@ func (q *Queries) ListVotes(ctx context.Context, userID *uuid.UUID) ([]ListVotes
 		return nil, err
 	}
 	return items, nil
+}
+
+const listWatchedTitles = `-- name: ListWatchedTitles :many
+SELECT v.id, v.title
+FROM watch_progress p JOIN videos v ON v.id = p.video_id
+WHERE p.user_id = $1 AND v.id = ANY ($2::uuid[]) AND v.status = 'published'
+`
+
+type ListWatchedTitlesParams struct {
+	UserID uuid.UUID
+	Ids    []uuid.UUID
+}
+
+type ListWatchedTitlesRow struct {
+	ID    uuid.UUID
+	Title string
+}
+
+// Of the given videos only those that are still in the history of the viewer.
+func (q *Queries) ListWatchedTitles(ctx context.Context, arg ListWatchedTitlesParams) ([]ListWatchedTitlesRow, error) {
+	rows, err := q.db.Query(ctx, listWatchedTitles, arg.UserID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWatchedTitlesRow
+	for rows.Next() {
+		var i ListWatchedTitlesRow
+		if err := rows.Scan(&i.ID, &i.Title); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const resetFeed = `-- name: ResetFeed :exec
+INSERT INTO feed_resets (user_id, reset_at) VALUES ($1, now())
+ON CONFLICT (user_id) DO UPDATE SET reset_at = excluded.reset_at
+`
+
+func (q *Queries) ResetFeed(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetFeed, userID)
+	return err
+}
+
+const showChannel = `-- name: ShowChannel :exec
+DELETE FROM hidden_channels WHERE user_id = $1 AND channel_id = $2
+`
+
+type ShowChannelParams struct {
+	UserID    uuid.UUID
+	ChannelID uuid.UUID
+}
+
+func (q *Queries) ShowChannel(ctx context.Context, arg ShowChannelParams) error {
+	_, err := q.db.Exec(ctx, showChannel, arg.UserID, arg.ChannelID)
+	return err
+}
+
+const showVideo = `-- name: ShowVideo :exec
+DELETE FROM hidden_videos WHERE user_id = $1 AND video_id = $2
+`
+
+type ShowVideoParams struct {
+	UserID  uuid.UUID
+	VideoID uuid.UUID
+}
+
+func (q *Queries) ShowVideo(ctx context.Context, arg ShowVideoParams) error {
+	_, err := q.db.Exec(ctx, showVideo, arg.UserID, arg.VideoID)
+	return err
 }
 
 const tryLockUpdate = `-- name: TryLockUpdate :one

@@ -12,6 +12,11 @@ const (
 	// latestSkips have an influence, so an old mood is forgotten. All skips still hide
 	// their videos.
 	latestSkips = 100
+	// latestDislikes is the same for the videos that do not interest the viewer.
+	latestDislikes = 100
+	// dislikeWeight makes a clear "not interested" stronger than a skip, which may be
+	// chance.
+	dislikeWeight = 2
 )
 
 // channelFactor is what the scores of a channel are multiplied by. It depends on
@@ -29,13 +34,15 @@ func channelFactor(decided, rejected int64) float64 {
 	return min(1, max(minFactor, 1-(share-allowedShare)))
 }
 
-// skipFactor is what the score of a short video is multiplied by when the viewer has
-// skipped similar ones. It depends on the sum of its similarities to them:
+// interestFactor is what the score of a video is multiplied by when the viewer has
+// skipped similar short ones or is not interested in similar ones. It depends on the sum
+// of its similarities to them, where a video without interest counts dislikeWeight times:
 //
 //	factor = 1 / (1 + sum), not less than minFactor
 //
 // Videos with the same topics are similar by 0.3 at most, so one skip takes away less
-// than a quarter, and no number of skips removes a topic.
-func skipFactor(similarity float64) float64 {
+// than a quarter and one "not interested" less than two fifths. No number of them
+// removes a topic.
+func interestFactor(similarity float64) float64 {
 	return max(minFactor, 1/(1+similarity))
 }
