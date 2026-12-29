@@ -1,8 +1,0 @@
-appId: ua.lumenstream.dev
----
-- launchApp
-- tapOn: Короткі
-- extendedWaitUntil:
-    visible:
-      id: short-player
-    timeout: 30000

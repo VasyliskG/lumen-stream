@@ -8,18 +8,6 @@ export function pageAt(offset: number, height: number): number | null {
   return Math.abs(offset / height - page) <= tolerance ? Math.max(0, page) : null;
 }
 
-/** Pixels in a millisecond. A slower finger does not flick, it lets the page go. */
-const flickSpeed = 0.15;
-
-/** The page where a movement has to end after the finger has left the screen. */
-export function pageAfter(offset: number, height: number, fingerSpeed: number): number {
-  const place = offset / height;
-  // A finger that goes up moves the list down.
-  if (fingerSpeed < -flickSpeed) return Math.floor(place) + 1;
-  if (fingerSpeed > flickSpeed) return Math.max(0, Math.ceil(place) - 1);
-  return Math.max(0, Math.round(place));
-}
-
 /** The part of a picture that may be cut off to fill the screen. */
 const maxLoss = 0.25;
 

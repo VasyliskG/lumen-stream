@@ -15,14 +15,15 @@ appId: ua.lumenstream.dev
 - copyTextFrom:
     id: short-title
 - evalScript: ${output.first = maestro.copiedText}
-# Longer than a half of the screen: on a slow emulator the finger has no speed at the end.
+# Much longer than a half of the screen: here the finger has no speed at the end, and the
+# list, which draws slowly, misses the beginning of the move.
 - repeat:
     times: 3
     commands:
       - swipe:
-          start: 40%, 72%
-          end: 40%, 12%
-          duration: 300
+          start: 40%, 86%
+          end: 40%, 6%
+          duration: 600
       - extendedWaitUntil:
           visible: This text never appears
           timeout: 4000
