@@ -141,6 +141,27 @@ Since DYP-99 the service also listens to a video. In the videos with speech some
 - Before the change nobody listened to the sound, so its check ended in less than a second and most of the comments came after it.
 - The service with three models took up to 2.2 GiB of memory, before it was 0.8 GiB with two.
 
+## Viewers behind the connection of the home server
+
+The home server sends at most 100 Mbit/s. How many people can watch 720p at the same time without stops? The way from the web server is limited to 100 Mbit/s with a delay of 20 ms, first without the [gateway](../../infra/edge/README.md) and then through it with an empty cache. Every viewer watches for 60 s with one segment in reserve, and a stop is a segment that comes later than it has to play. The video is noise that takes all the allowed bitrate, 3.08 Mbit/s with the sound and the container. Raw data: [`results/edge.csv`](results/edge.csv).
+
+| Way | Videos | Viewers | Had stops | Viewers got, MB | Left home, MB |
+| --- | --- | --- | --- | --- | --- |
+| without the gateway | 20 | 26 | 0 | 597 | 606 |
+| without the gateway | 20 | 29 | 0 | 658 | 668 |
+| without the gateway | 20 | 32 | 15 | 721 | 736 |
+| without the gateway | 20 | 35 | 30 | 752 | 768 |
+| through the gateway | 1 | 300 | 0 | 6941 | 15 |
+| through the gateway | 1 | 1000 | 0 | 23137 | 15 |
+| through the gateway | 20 | 300 | 0 | 6937 | 313 |
+| through the gateway | 20 | 1000 | 0 | 23111 | 313 |
+
+- **Without the gateway the connection holds between 29 and 32 viewers**, a little less than the 34 that follow from the limits of the bitrate alone, because of the container and the headers.
+- **With the gateway every file leaves home once**, so the number of viewers does not matter to the home server: 313 MB are the twenty videos themselves.
+- **1000 is not the limit of the gateway, and a real one will have less.** Its own way to the viewers was not limited here, and 1000 viewers take about 3 Gbit/s. A VPS with 1 Gbit/s holds about 320.
+- **New videos still need the connection.** Home can send about 30 different streams of 720p at once, whoever asks for them. Twenty new videos at the same moment fit.
+- The viewers began within 4 seconds. If they watch different parts of a new video, each part still leaves home once, only earlier.
+
 ## Conditions
 
 | | |
@@ -151,7 +172,7 @@ Since DYP-99 the service also listens to a video. In the videos with speech some
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
 
-The table with sound is from 29 December 2026: `907b803` before and the branch of DYP-99 after, one after the other on the same virtual machine, which now has 17 GB of memory. Every kind of video had a new stack.
+The table with sound is from 29 December 2026: `907b803` before and the branch of DYP-99 after, one after the other on the same virtual machine, which now has 17 GB of memory. Every kind of video had a new stack. The table with the gateway is from the same day and the branch of DYP-128, on this machine with 10 virtual cores.
 
 - **The browser, k6 and the scripts ran on the same machine as the servers** and took a part of its processor, k6 up to 1.7 cores. With another computer for them the numbers would be higher. No other work ran at the same time.
 - **The catalog of the demo is small**, 18 published videos. Search and feeds of a large catalog are slower.
@@ -163,6 +184,8 @@ The table with sound is from 29 December 2026: `907b803` before and the branch o
 make moderation-model   # once
 make load               # about 30 minutes
 cd tests && node load/capacity.ts search   # one action, on a running stack
+# The viewers behind the gateway, about 11 minutes and 2 GB of disk, without the models:
+EDGE=1 tests/scripts/stack.sh up && (cd tests && EDGE=1 node load/edge.ts); tests/scripts/stack.sh down
 cd tests && node load/capacity.ts proxy    # only nginx, about 6 minutes
 cd tests && node load/moderation.ts "10 min with speech"   # only these videos, on a new stack
 ```
