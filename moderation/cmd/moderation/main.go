@@ -39,6 +39,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/speech"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/toxicity"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
@@ -97,7 +98,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	slog.SetDefault(logger)
 
 	// The models come first: a wrong file must stop the start at once.
-	analyzers, err := loadAnalyzers(cfg, logger)
+	dispatcher, err := loadModels(cfg, logger)
 	if err != nil {
 		return err
 	}
@@ -127,6 +128,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 	if cfg.SkipImages {
 		logger.Warn("MODERATION_SKIP_IMAGES is on: images pass without a check")
 	}
+	if cfg.SkipAudio {
+		logger.Warn("MODERATION_SKIP_AUDIO is on: sound passes without a check")
+	}
 	settings := policy.NewService(pool)
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
@@ -142,8 +146,9 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Pool:       pool,
 			Files:      files,
 			Policy:     settings,
-			Dispatcher: analysis.NewDispatcher(analysisTimeout, analyzers...),
+			Dispatcher: dispatcher,
 			SkipImages: cfg.SkipImages,
+			SkipAudio:  cfg.SkipAudio,
 			Logger:     logger,
 		}),
 		Limiter: ratelimit.New(rdb),
@@ -176,11 +181,16 @@ func prepare(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
-// loadAnalyzers returns the analyzers that the settings turn on. New analyzers
-// are added here.
-func loadAnalyzers(cfg config.Config, logger *slog.Logger) ([]analysis.Analyzer, error) {
+// loadModels returns a dispatcher with the analyzers that the settings turn on. New
+// analyzers are added here.
+func loadModels(cfg config.Config, logger *slog.Logger) (*analysis.Dispatcher, error) {
 	var analyzers []analysis.Analyzer
 	cores := 0
+	report := func(name string, model onnx.Config, started time.Time) {
+		cores += model.Threads * model.Parallel
+		logger.Info("the model is ready", "analyzer", name, "threads", model.Threads,
+			"parallel", model.Parallel, "took", time.Since(started))
+	}
 	add := func(name string, model onnx.Config, load func() (analysis.Analyzer, error)) error {
 		started := time.Now()
 		analyzer, err := load()
@@ -188,9 +198,7 @@ func loadAnalyzers(cfg config.Config, logger *slog.Logger) ([]analysis.Analyzer,
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		analyzers = append(analyzers, analyzer)
-		cores += model.Threads * model.Parallel
-		logger.Info("the model is ready", "analyzer", analyzer.Name(), "threads", model.Threads,
-			"parallel", model.Parallel, "took", time.Since(started))
+		report(analyzer.Name(), model, started)
 		return nil
 	}
 
@@ -208,11 +216,27 @@ func loadAnalyzers(cfg config.Config, logger *slog.Logger) ([]analysis.Analyzer,
 	}); err != nil {
 		return nil, err
 	}
+	var transcriber analysis.Transcriber
+	if cfg.SpeechModel.Dir == "" {
+		logger.Warn("MODERATION_SPEECH_MODEL is not set: nothing listens to sound")
+	} else {
+		started := time.Now()
+		recognizer, err := speech.Load(cfg.SpeechModel)
+		if err != nil {
+			return nil, fmt.Errorf("MODERATION_SPEECH_MODEL: %w", err)
+		}
+		transcriber = recognizer
+		report(recognizer.Name(), cfg.SpeechModel, started)
+	}
 	if available := runtime.GOMAXPROCS(0); cores > available {
 		logger.Warn("the models may take more processor cores than there are, so they will slow each other down",
 			"models", cores, "available", available)
 	}
-	return analyzers, nil
+	dispatcher := analysis.NewDispatcher(analysisTimeout, analyzers...)
+	if transcriber != nil {
+		dispatcher.WithSpeech(transcriber)
+	}
+	return dispatcher, nil
 }
 
 // waitForBucket creates the bucket. The storage may start later than the

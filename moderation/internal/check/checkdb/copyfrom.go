@@ -36,6 +36,10 @@ func (r iteratorForAddFindings) Values() ([]any, error) {
 		r.rows[0].Confidence,
 		r.rows[0].Explanation,
 		r.rows[0].RuleID,
+		r.rows[0].Phrase,
+		r.rows[0].StartMs,
+		r.rows[0].EndMs,
+		r.rows[0].IsExact,
 	}, nil
 }
 
@@ -44,7 +48,7 @@ func (r iteratorForAddFindings) Err() error {
 }
 
 func (q *Queries) AddFindings(ctx context.Context, arg []AddFindingsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"findings"}, []string{"check_id", "item_position", "analyzer", "category", "confidence", "explanation", "rule_id"}, &iteratorForAddFindings{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"findings"}, []string{"check_id", "item_position", "analyzer", "category", "confidence", "explanation", "rule_id", "phrase", "start_ms", "end_ms", "is_exact"}, &iteratorForAddFindings{rows: arg})
 }
 
 // iteratorForAddItems implements pgx.CopyFromSource.

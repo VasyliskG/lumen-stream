@@ -64,18 +64,24 @@ func newTestApp(t *testing.T) *testApp {
 
 func newTestAppWith(t *testing.T, rdb *redis.Client, skipImages bool, analyzers ...analysis.Analyzer) *testApp {
 	t.Helper()
+	return newTestAppFrom(t, rdb, check.Deps{
+		Dispatcher: analysis.NewDispatcher(time.Second, analyzers...), SkipImages: skipImages,
+	})
+}
+
+// newTestAppFrom adds the shared parts to the given ones.
+func newTestAppFrom(t *testing.T, rdb *redis.Client, deps check.Deps) *testApp {
+	t.Helper()
 	pool := testenv.Database(t)
 	app := &testApp{pool: pool, clients: client.NewService(pool), files: testenv.Storage(t), log: &syncBuffer{}}
 	logger := slog.New(slog.NewTextHandler(app.log, nil))
 	settings := policy.NewService(pool)
+	deps.Pool, deps.Files, deps.Policy, deps.Logger = pool, app.files, settings, logger
 	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
 		Logger:  logger,
 		Clients: app.clients,
 		Policy:  settings,
-		Checks: check.NewService(check.Deps{
-			Pool: pool, Files: app.files, Policy: settings,
-			Dispatcher: analysis.NewDispatcher(time.Second, analyzers...), SkipImages: skipImages, Logger: logger,
-		}),
+		Checks:  check.NewService(deps),
 		Limiter: ratelimit.New(rdb),
 	})))
 	t.Cleanup(srv.Close)

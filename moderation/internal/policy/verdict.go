@@ -27,6 +27,14 @@ func Stricter(a, b Verdict) Verdict {
 	return b
 }
 
+// Milder returns the milder of two verdicts.
+func Milder(a, b Verdict) Verdict {
+	if Stricter(a, b) == a {
+		return b
+	}
+	return a
+}
+
 // Thresholds of the categories for which the client has set none.
 const (
 	defaultReviewAt = 0.5

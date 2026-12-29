@@ -15,8 +15,9 @@ VALUES ($1, $2, $3, $4, $5, $6);
 SELECT id FROM rules WHERE id = ANY(@ids::uuid[]) FOR KEY SHARE;
 
 -- name: AddFindings :copyfrom
-INSERT INTO findings (check_id, item_position, analyzer, category, confidence, explanation, rule_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO findings (check_id, item_position, analyzer, category, confidence, explanation, rule_id,
+                      phrase, start_ms, end_ms, is_exact)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
 
 -- name: CheckExists :one
 SELECT EXISTS (SELECT 1 FROM checks WHERE id = $1);
@@ -55,7 +56,9 @@ WHERE check_id = ANY(@check_ids::uuid[])
 ORDER BY check_id, position;
 
 -- name: ListFindings :many
-SELECT check_id, item_position, analyzer, category, confidence, explanation, rule_id FROM findings
+SELECT check_id, item_position, analyzer, category, confidence, explanation, rule_id,
+       phrase, start_ms, end_ms, is_exact
+FROM findings
 WHERE check_id = ANY(@check_ids::uuid[])
 ORDER BY check_id, item_position, id;
 

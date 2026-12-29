@@ -26,6 +26,9 @@ const (
 	VideoUploaded Topic = "video.uploaded"
 	// VideoProcessed asks to check the texts and frames of a new video.
 	VideoProcessed Topic = "video.processed"
+	// VideoAudioQueued asks to check the sound of a video whose texts and frames are
+	// checked already. It takes minutes, so it has its own queue.
+	VideoAudioQueued Topic = "video.audio_queued"
 	// VideoTextChanged asks to check the texts of the video again.
 	VideoTextChanged Topic = "video.text_changed"
 	// VideoDeleted asks to delete the files of the video.

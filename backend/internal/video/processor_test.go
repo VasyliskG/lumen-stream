@@ -309,6 +309,15 @@ func TestProcessVideo(t *testing.T) {
 	e := newEnv(t)
 	id := e.uploaded("-f", "lavfi", "-i", "testsrc2=size=426x240:rate=25:duration=6")
 
+	// An earlier try has left sound that the new one does not have.
+	old := filepath.Join(t.TempDir(), "old.wav")
+	if err := os.WriteFile(old, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.files.Upload(e.ctx, video.AudioKey(id, time.Minute), old, "audio/wav"); err != nil {
+		t.Fatal(err)
+	}
+
 	for range 2 { // a repeated event must change nothing
 		e.process(id)
 	}
@@ -331,6 +340,17 @@ func TestProcessVideo(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM outbox_events WHERE topic = '"+string(outbox.VideoProcessed)+"' AND payload->>'videoId' = $1::uuid::text", id); n != 1 {
 		t.Errorf("events = %d, want 1", n)
+	}
+}
+
+func TestProcessKeepsSoundForModeration(t *testing.T) {
+	e := newEnv(t)
+	id := e.uploaded("-f", "lavfi", "-i", "testsrc2=size=128x72:rate=5:duration=61", "-f", "lavfi", "-i", "sine=duration=61")
+	e.process(id)
+	e.wantStatus(video.StatusModeration, id)
+	got := slices.DeleteFunc(e.keys(id), func(key string) bool { return !strings.HasPrefix(key, "audio/") })
+	if !slices.Equal(got, []string{"audio/00000000.wav", "audio/00058000.wav"}) {
+		t.Errorf("sound = %v", got)
 	}
 }
 

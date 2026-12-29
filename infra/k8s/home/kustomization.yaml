@@ -26,6 +26,7 @@ configMapGenerator:
       - API_TRUSTED_PROXIES=1
       - MODERATION_TEXT_MODEL=/models/text
       - MODERATION_IMAGE_MODEL=/models/image
+      - MODERATION_SPEECH_MODEL=/models/speech
 patches:
   - target: { kind: StatefulSet }
     patch: |

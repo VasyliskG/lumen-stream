@@ -16,8 +16,8 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
 
-// Item is a stored part of the content. Text is set for texts, and ImageURL, a
-// signed link, for images.
+// Item is a stored part of the content. Text is set for texts and recognized speech,
+// and ImageURL, a signed link, for images.
 type Item struct {
 	Position int
 	Label    string
@@ -115,10 +115,17 @@ func (s *Service) complete(ctx context.Context, rows []checkdb.GetCheckRow) ([]C
 	}
 	findings := map[uuid.UUID][]Finding{}
 	for _, f := range findingRows {
-		findings[f.CheckID] = append(findings[f.CheckID], Finding{
+		finding := Finding{
 			ItemPosition: int(f.ItemPosition), Analyzer: f.Analyzer, Category: f.Category,
 			Confidence: f.Confidence, Explanation: f.Explanation, RuleID: f.RuleID,
-		})
+		}
+		if f.Phrase != nil && f.StartMs != nil && f.EndMs != nil {
+			finding.Speech = &analysis.Moment{
+				Phrase: *f.Phrase, IsExact: f.IsExact,
+				Start: time.Duration(*f.StartMs) * time.Millisecond, End: time.Duration(*f.EndMs) * time.Millisecond,
+			}
+		}
+		findings[f.CheckID] = append(findings[f.CheckID], finding)
 	}
 	decisionRows, err := s.q.ListDecisions(ctx, ids)
 	if err != nil {

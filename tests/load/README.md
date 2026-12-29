@@ -121,6 +121,26 @@ From sending to the automatic decision with both models, one at a time, millisec
 - **A video waits for FFmpeg.** The check takes a tenth of the time.
 - The time of a comment comes from the database. The time of a whole video is measured by a client that asks every 100 ms.
 
+### With sound
+
+Since DYP-99 the service also listens to a video. In the videos with speech somebody talks all the time, which is the worst case, and the picture is 360p. Milliseconds, [`results/moderation.csv`](results/moderation.csv) after and [`results/sound-before.csv`](results/sound-before.csv) before.
+
+| Content | Times | Before: p50 | After: p50 | Before: longest | After: longest |
+| --- | --- | --- | --- | --- | --- |
+| video of 1 min without sound: conversion and check | 20 | 6471 | 6377 | 10692 | 7511 |
+| only the check | 20 | 619 | 624 | 911 | 843 |
+| video of 1 min with speech: conversion and check | 10 | 3805 | 6482 | 4615 | 6995 |
+| only the check | 10 | 598 | 3004 | 773 | 3117 |
+| video of 10 min with speech: conversion and check | 3 | 24325 | 44832 | 24539 | 45199 |
+| only the check | 3 | 616 | 20207 | 655 | 20343 |
+| comment during the check of the 10 minutes | 30 | 509 | 624 | 1003 | 1020 |
+
+- **A minute of speech adds about 2.5 s, ten minutes add about 20 s.** The author sees the usual state "under review" meanwhile.
+- **A video without sound waits as before.** It takes longer than the one with speech only because its picture is 720p.
+- **Comments do not wait for the recognition.** They share only the processor with it, which adds about 0.1 s.
+- Before the change nobody listened to the sound, so its check ended in less than a second and most of the comments came after it.
+- The service with three models took up to 2.2 GiB of memory, before it was 0.8 GiB with two.
+
 ## Conditions
 
 | | |
@@ -130,6 +150,8 @@ From sending to the automatic decision with both models, one at a time, millisec
 | Machine | Intel Core Ultra 7 255H, a KVM virtual machine with 8 virtual cores and 9.7 GiB of memory, no GPU |
 | Software | Docker 29.10.2, Chromium of Playwright 1.66.1, k6 2.4.0 |
 | Command | `make load` |
+
+The table with sound is from 29 December 2026: `907b803` before and the branch of DYP-99 after, one after the other on the same virtual machine, which now has 17 GB of memory. Every kind of video had a new stack.
 
 - **The browser, k6 and the scripts ran on the same machine as the servers** and took a part of its processor, k6 up to 1.7 cores. With another computer for them the numbers would be higher. No other work ran at the same time.
 - **The catalog of the demo is small**, 18 published videos. Search and feeds of a large catalog are slower.
@@ -142,6 +164,7 @@ make moderation-model   # once
 make load               # about 30 minutes
 cd tests && node load/capacity.ts search   # one action, on a running stack
 cd tests && node load/capacity.ts proxy    # only nginx, about 6 minutes
+cd tests && node load/moderation.ts "10 min with speech"   # only these videos, on a new stack
 ```
 
 The first start downloads the demo videos and may wait ten minutes for Wikimedia.

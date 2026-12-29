@@ -6,8 +6,10 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -204,5 +206,43 @@ func TestDescriptionHasTheAskedLength(t *testing.T) {
 	text := description(3, descriptionRunes)
 	if n := len([]rune(text)); n < descriptionRunes-1 || n > descriptionRunes || text == description(4, descriptionRunes) {
 		t.Errorf("%d characters", n)
+	}
+}
+
+func TestNewHeard(t *testing.T) {
+	word := func(isExact bool) finding {
+		f := finding{Category: "stop_word", Confidence: 1}
+		f.Speech = &struct {
+			IsExact *bool `json:"isExact"`
+		}{&isExact}
+		return f
+	}
+	for _, tc := range []struct {
+		findings []finding
+		word     string
+		toxicity float64
+	}{
+		{nil, "", 0},
+		{[]finding{word(false)}, "near", 0},
+		{[]finding{word(true), word(false)}, "exact", 0},
+		{[]finding{word(false), word(true)}, "exact", 0},
+		{[]finding{{Category: "toxicity", Confidence: 0.4}, {Category: "toxicity", Confidence: 0.7}}, "", 0.7},
+	} {
+		if h := newHeard("set", "file", "review", tc.findings); h.word != tc.word || h.toxicity != tc.toxicity {
+			t.Errorf("newHeard(%+v) = %+v", tc.findings, h)
+		}
+	}
+}
+
+func TestExcerptIsAtMostAMinute(t *testing.T) {
+	file := slices.Concat([]byte("RIFF\x00\x00\x00\x00WAVEfmt "), make([]byte, 20), []byte("LIST\x04\x00\x00\x00note"),
+		[]byte("data\x00\x00\x00\x00"), make([]byte, minuteSize+100))
+	name := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(name, file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := excerpt(name)
+	if err != nil || len(got) != 44+minuteSize || string(got[36:40]) != "data" {
+		t.Errorf("excerpt() = %d bytes, %v", len(got), err)
 	}
 }

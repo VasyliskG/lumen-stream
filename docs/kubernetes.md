@@ -17,7 +17,7 @@ The platform on one node of [k3s](https://k3s.io) 1.37.4. The manifests are in `
 
 ## Installation
 
-The server needs Linux with systemd. Memory: about 2 GB for the platform, up to 4 GB more for each of the two conversions and up to 2 GB for the models. The ports 6443, 10250 and 30080 must be free; the stack of Docker Compose uses others and may keep running. Close 6443 and 10250 to other computers with the firewall.
+The server needs Linux with systemd. Memory: about 2 GB for the platform, up to 4 GB more for each of the two conversions and up to 3 GB for the models. The ports 6443, 10250 and 30080 must be free; the stack of Docker Compose uses others and may keep running. Close 6443 and 10250 to other computers with the firewall.
 
 1. Settings and k3s, with a fixed version:
 
@@ -35,6 +35,8 @@ The server needs Linux with systemd. Memory: about 2 GB for the platform, up to 
    ```bash
    sudo mkdir -p /srv/lumen-stream && sudo cp -r moderation/models /srv/lumen-stream/
    ```
+
+   A new version may need one more model, as the version with speech did. Repeat both commands before you deploy it, or the new copy of the service does not start and the old one goes on working.
 
 3. The secret. PostgreSQL keeps the first password, so do not change it later only here:
 

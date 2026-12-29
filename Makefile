@@ -52,13 +52,14 @@ moderation: ## Run the moderation service on :8090 (needs make services)
 moderation-client: ## Add a moderation client: make moderation-client NAME=platform SCOPES=check,review
 	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation create-client "$(NAME)" --scopes "$(SCOPES)"
 
-moderation-model: ## Prepare both models in moderation/models (needs Docker and 6 GB of disk)
+moderation-model: ## Prepare the models in moderation/models (needs Docker and 6 GB of disk)
 	moderation/scripts/prepare-model.sh
 
 moderation-model-test: ## Test the moderation service with the prepared models
 	docker build --target test -t lumen-stream-moderation-test moderation
 	docker run --rm -v '$(CURDIR)/moderation/models:/models:ro' \
-		-e TEST_TEXT_MODEL=/models/text -e TEST_IMAGE_MODEL=/models/image lumen-stream-moderation-test
+		-e TEST_TEXT_MODEL=/models/text -e TEST_IMAGE_MODEL=/models/image \
+		-e TEST_SPEECH_MODEL=/models/speech lumen-stream-moderation-test
 
 web: ## Run the frontend dev server (proxies /api to :8080)
 	cd frontend && pnpm dev

@@ -418,7 +418,7 @@ func (p *Processor) download(ctx context.Context, id uuid.UUID, dir string) (inf
 func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, out media.Output) (processed, error) {
 	prefix := FilePrefix(id)
 	// A previous attempt may have left more segments than this one.
-	for _, old := range []string{"hls/", "frames/"} {
+	for _, old := range []string{"hls/", "frames/", "audio/"} {
 		if err := p.files.DeletePrefix(ctx, prefix+old); err != nil {
 			return processed{}, err
 		}
@@ -430,6 +430,11 @@ func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, o
 	}
 	for i, frame := range out.Frames {
 		if err := p.files.Upload(ctx, fmt.Sprintf("%sframes/%02d.jpg", prefix, i+1), frame, "image/jpeg"); err != nil {
+			return processed{}, err
+		}
+	}
+	for _, excerpt := range out.Audio {
+		if err := p.files.Upload(ctx, AudioKey(id, excerpt.Start), excerpt.Path, "audio/wav"); err != nil {
 			return processed{}, err
 		}
 	}

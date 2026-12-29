@@ -61,6 +61,7 @@ type env struct {
 
 	mu       sync.Mutex
 	answer   answer
+	sound    []answer // for the excerpts in turn; the last one stays
 	requests []request
 }
 
@@ -94,6 +95,12 @@ func (e *env) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	e.requests = append(e.requests, got)
 	a := e.answer // the hook may prepare the next answer
+	if len(got.Items) > 0 && got.Items[0].Kind == "audio" && len(e.sound) > 0 {
+		a = e.sound[0]
+		if len(e.sound) > 1 {
+			e.sound = e.sound[1:]
+		}
+	}
 	if a.before != nil {
 		a.before()
 	}
@@ -147,11 +154,18 @@ func (e *env) uploadFrame(id uuid.UUID, name string, size int) {
 
 func (e *env) handle(id uuid.UUID, version int32) error {
 	e.t.Helper()
+	return e.handleWith(e.checker.HandleVideo, id, version)
+}
+
+func (e *env) handleWith(
+	handler func(context.Context, json.RawMessage) error, id uuid.UUID, version int32,
+) error {
+	e.t.Helper()
 	payload, err := json.Marshal(outbox.VideoEvent{VideoID: id, ContentVersion: version})
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return e.checker.HandleVideo(e.ctx, payload)
+	return handler(e.ctx, payload)
 }
 
 // check handles an event that must succeed.

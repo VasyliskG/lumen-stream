@@ -3,7 +3,7 @@
 # of a developer stays untouched.
 #
 #   tests/scripts/stack.sh up            rules only, images pass without a check
-#   tests/scripts/stack.sh up models     with both moderation models
+#   tests/scripts/stack.sh up models     with all moderation models
 #   tests/scripts/stack.sh demo          fills the running stack with the demo data
 #   tests/scripts/stack.sh compose ...   any docker compose command for this stack
 #   tests/scripts/stack.sh down          removes the stack with its data
@@ -18,12 +18,13 @@ compose() { docker compose -p lumen-tests -f infra/compose.yaml "$@"; }
 
 case ${1:-} in
   up)
-    export MODERATION_SKIP_IMAGES=true
+    export MODERATION_SKIP_IMAGES=true MODERATION_SKIP_AUDIO=true
     if [[ ${2:-} == models ]]; then
-      for model in text image; do
+      for model in text image speech; do
         [[ -d moderation/models/$model ]] || { echo "no moderation/models/$model, run make moderation-model" >&2; exit 1; }
       done
       export MODERATION_SKIP_IMAGES=false MODERATION_TEXT_MODEL=/models/text MODERATION_IMAGE_MODEL=/models/image
+      export MODERATION_SKIP_AUDIO=false MODERATION_SPEECH_MODEL=/models/speech
     fi
     # A key is shown only once, so every start is from the beginning.
     compose down -v --remove-orphans

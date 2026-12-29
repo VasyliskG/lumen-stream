@@ -21,8 +21,9 @@ import (
 // Limits of the contract.
 const (
 	maxItems     = 20
+	maxListIDs   = 100
 	maxTextChars = 20_000
-	maxImageSize = 2_000_000
+	maxImageSize = 2_000_000 // excerpts of sound are smaller
 )
 
 const (
@@ -53,7 +54,8 @@ const (
 	VerdictReject Verdict = "reject"
 )
 
-// Item is one text or one image. Create it with Text or Image.
+// Item is one text, one image or one excerpt of sound. Create it with Text, Image or
+// Audio.
 type Item struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
@@ -71,6 +73,11 @@ func Image(label string, data []byte) Item {
 	return Item{Kind: "image", Label: label, Data: data}
 }
 
+// Audio returns an item with the content of a WAV file.
+func Audio(label string, data []byte) Item {
+	return Item{Kind: "audio", Label: label, Data: data}
+}
+
 // Finding is a problem that the service sees in one item.
 type Finding struct {
 	ItemPosition int     `json:"itemPosition"`
@@ -78,6 +85,17 @@ type Finding struct {
 	Category     string  `json:"category"`
 	Confidence   float64 `json:"confidence"`
 	Explanation  string  `json:"explanation"`
+	// Speech is set for findings about recognized speech.
+	Speech *Speech `json:"speech"`
+}
+
+// Speech is what was recognized and where.
+type Speech struct {
+	Phrase  string `json:"phrase"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	// IsExact is nil for the findings of models.
+	IsExact *bool `json:"isExact"`
 }
 
 // Decision is what a moderator decided. It overrides the verdict.
@@ -165,7 +183,7 @@ func (c *Client) Check(ctx context.Context, idempotencyKey, reference string, it
 	return check, nil
 }
 
-// List returns the checks with the given IDs, at most 100, and their content in
+// List returns the checks with the given IDs, at most maxListIDs, and their content in
 // one request. Checks that the service does not have are left out.
 func (c *Client) List(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]CheckDetails, error) {
 	query := url.Values{"limit": {strconv.Itoa(len(ids))}}

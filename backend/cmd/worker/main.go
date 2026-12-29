@@ -123,6 +123,7 @@ func run() error {
 		for topic, handler := range map[outbox.Topic]stream.Handler{
 			outbox.VideoProcessed:    checker.HandleVideo,
 			outbox.VideoTextChanged:  checker.HandleVideo,
+			outbox.VideoAudioQueued:  checker.HandleVideoAudio,
 			outbox.CommentSubmitted:  checker.HandleComment,
 			outbox.ChannelSubmitted:  checker.HandleChannel,
 			outbox.PlaylistSubmitted: checker.HandlePlaylist,

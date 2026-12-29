@@ -100,6 +100,9 @@ func TestConvert(t *testing.T) {
 			if len(out.Frames) != tc.frames {
 				t.Errorf("frames = %d, want %d", len(out.Frames), tc.frames)
 			}
+			if (len(out.Audio) == 1) != tc.audio {
+				t.Errorf("excerpts of sound = %v", out.Audio)
+			}
 		})
 	}
 }

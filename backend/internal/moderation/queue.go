@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -68,6 +69,8 @@ type QueueFinding struct {
 	Category    string
 	Confidence  float64
 	Explanation string
+	// Speech has its times from the start of the video.
+	Speech *Speech
 }
 
 // QueueItem is content that waits for a moderator.
@@ -143,7 +146,11 @@ func (s *Queue) List(
 		return page.Position{Time: r.CreatedAt, ID: r.ID}
 	})
 
-	checks, err := s.details(ctx, rows)
+	audio, err := s.suspiciousAudio(ctx, rows)
+	if err != nil {
+		return nil, nil, err
+	}
+	checks, err := s.details(ctx, rows, audio)
 	hasDetails := err == nil
 	if err != nil && !errors.Is(err, ErrUnavailable) {
 		return nil, nil, err
@@ -151,12 +158,21 @@ func (s *Queue) List(
 	items := make([]QueueItem, 0, len(rows))
 	for _, r := range rows {
 		item := toQueueItem(r)
-		item.HasDetails = hasDetails || r.ExternalID == nil
+		var excerpts []moderationdb.ListSuspiciousAudioRow
+		if r.CheckID != nil {
+			excerpts = audio[*r.CheckID]
+		}
+		item.HasDetails = hasDetails || r.ExternalID == nil && len(excerpts) == 0
 		if r.ExternalID != nil && hasDetails {
 			if check, ok := checks[*r.ExternalID]; ok {
 				item.addDetails(check)
 			} else {
 				s.logger.Warn("the moderation service does not know a check", "check", r.ID, "external", *r.ExternalID)
+			}
+		}
+		for _, excerpt := range excerpts {
+			if check, ok := checks[excerpt.ExternalID]; ok {
+				item.addAudio(check, int64(excerpt.StartMs))
 			}
 		}
 		items = append(items, item)
@@ -167,13 +183,47 @@ func (s *Queue) List(
 	return items, next, nil
 }
 
-// details asks the service about all checks of a page at once: the limit of
-// requests is shared with the worker.
-func (s *Queue) details(ctx context.Context, rows []moderationdb.ListQueueRow) (map[uuid.UUID]CheckDetails, error) {
+// maxShownExcerpts bounds the requests for one page. A video that swears for hours
+// needs no more examples.
+const maxShownExcerpts = 10
+
+// suspiciousAudio returns the first excerpts to hear by the ID of the check.
+func (s *Queue) suspiciousAudio(
+	ctx context.Context, rows []moderationdb.ListQueueRow,
+) (map[uuid.UUID][]moderationdb.ListSuspiciousAudioRow, error) {
+	var ids []uuid.UUID
+	for _, r := range rows {
+		if r.CheckID != nil {
+			ids = append(ids, *r.CheckID)
+		}
+	}
+	found, err := s.q.ListSuspiciousAudio(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list the checks of sound: %w", err)
+	}
+	audio := map[uuid.UUID][]moderationdb.ListSuspiciousAudioRow{}
+	for _, excerpt := range found {
+		if len(audio[excerpt.CheckID]) < maxShownExcerpts {
+			audio[excerpt.CheckID] = append(audio[excerpt.CheckID], excerpt)
+		}
+	}
+	return audio, nil
+}
+
+// details asks the service about all checks of a page with as few requests as
+// possible: the limit of requests is shared with the worker.
+func (s *Queue) details(
+	ctx context.Context, rows []moderationdb.ListQueueRow, audio map[uuid.UUID][]moderationdb.ListSuspiciousAudioRow,
+) (map[uuid.UUID]CheckDetails, error) {
 	var ids []uuid.UUID
 	for _, r := range rows {
 		if r.ExternalID != nil {
 			ids = append(ids, *r.ExternalID)
+		}
+	}
+	for _, excerpts := range audio {
+		for _, excerpt := range excerpts {
+			ids = append(ids, excerpt.ExternalID)
 		}
 	}
 	if len(ids) == 0 {
@@ -184,9 +234,13 @@ func (s *Queue) details(ctx context.Context, rows []moderationdb.ListQueueRow) (
 	}
 	ctx, cancel := context.WithTimeout(ctx, queueTimeout)
 	defer cancel()
-	checks, err := s.client.List(ctx, ids)
-	if err != nil {
-		return nil, unavailable(ctx, s.logger, err)
+	checks := make(map[uuid.UUID]CheckDetails, len(ids))
+	for part := range slices.Chunk(ids, maxListIDs) {
+		found, err := s.client.List(ctx, part)
+		if err != nil {
+			return nil, unavailable(ctx, s.logger, err)
+		}
+		maps.Copy(checks, found)
 	}
 	return checks, nil
 }
@@ -259,6 +313,31 @@ func (item *QueueItem) addDetails(check CheckDetails) {
 	}
 }
 
+// addAudio adds what was heard in an excerpt. The excerpts overlap, so the same
+// words may come twice.
+func (item *QueueItem) addAudio(check CheckDetails, startMs int64) {
+	const sameMoment = 1000
+	for _, f := range check.Findings {
+		added := QueueFinding{
+			Label: labelAudio, Analyzer: f.Analyzer, Category: f.Category,
+			Confidence: f.Confidence, Explanation: f.Explanation,
+		}
+		if f.Speech != nil {
+			speech := *f.Speech
+			speech.StartMs += startMs
+			speech.EndMs += startMs
+			added.Speech = &speech
+		}
+		if !slices.ContainsFunc(item.Findings, func(old QueueFinding) bool {
+			return old.Label == labelAudio && old.Category == added.Category && old.Explanation == added.Explanation &&
+				(old.Speech == nil) == (added.Speech == nil) &&
+				(old.Speech == nil || max(old.Speech.StartMs-added.Speech.StartMs, added.Speech.StartMs-old.Speech.StartMs) < sameMoment)
+		}) {
+			item.Findings = append(item.Findings, added)
+		}
+	}
+}
+
 // Decide publishes or rejects the content of a check. The service gets the
 // decision first, because it keeps the examples for training. If the next step
 // fails, a repeated call finishes the work. When the service already has another
@@ -285,8 +364,12 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	if err != nil {
 		return fmt.Errorf("get check: %w", err)
 	}
+	audio, err := s.q.ListSuspiciousAudio(ctx, []uuid.UUID{id})
+	if err != nil {
+		return fmt.Errorf("list the checks of sound: %w", err)
+	}
 	isStoredInService := check.ExternalID != nil && !check.IsPlatformReview
-	if s.client == nil && isStoredInService {
+	if s.client == nil && (isStoredInService || len(audio) > 0) {
 		return ErrUnavailable
 	}
 	// The service must not get a decision about content that is gone.
@@ -302,9 +385,9 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	}
 
 	stored := wanted
+	callCtx, cancelCalls := context.WithTimeout(ctx, queueTimeout)
+	defer cancelCalls()
 	if isStoredInService {
-		callCtx, cancel := context.WithTimeout(ctx, queueTimeout)
-		defer cancel()
 		stored, err = s.client.Decide(callCtx, *check.ExternalID, wanted)
 		if errors.Is(err, errUnknownCheck) {
 			// The content would wait forever, so the platform decides alone.
@@ -314,6 +397,9 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 			return unavailable(ctx, s.logger, err)
 		}
 	}
+	if err := s.decideAudio(callCtx, id, audio, stored); err != nil {
+		return unavailable(ctx, s.logger, err)
+	}
 	// The service has the decision, so a closed browser must not stop the rest.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), applyTimeout)
 	defer cancel()
@@ -321,7 +407,7 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 	if stored != wanted && err == nil {
 		return ErrNotInQueue
 	}
-	if errors.Is(err, ErrNotInQueue) && stored == wanted && isStoredInService {
+	if errors.Is(err, ErrNotInQueue) && stored == wanted && (isStoredInService || len(audio) > 0) {
 		// A parallel request may have applied this decision from the service.
 		current, readErr := s.q.GetCheck(ctx, id)
 		if readErr == nil && current.Status == checkStatus(wanted.Outcome) {
@@ -329,6 +415,26 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 		}
 	}
 	return err
+}
+
+// decideAudio gives the decision about the video to the checks of its sound. They
+// are examples too, but the result does not depend on them, so another decision or a
+// lost check stops nothing.
+func (s *Queue) decideAudio(
+	ctx context.Context, id uuid.UUID, audio []moderationdb.ListSuspiciousAudioRow, decision Decision,
+) error {
+	for _, excerpt := range audio {
+		stored, err := s.client.Decide(ctx, excerpt.ExternalID, decision)
+		if errors.Is(err, errUnknownCheck) || err == nil && stored != decision {
+			s.logger.Warn("the decision about the sound is not saved in the moderation service",
+				"check", id, "external", excerpt.ExternalID, "error", err)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // clean checks the input and adds the default reason.
