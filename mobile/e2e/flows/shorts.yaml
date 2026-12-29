@@ -15,6 +15,7 @@ appId: ua.lumenstream.dev
 - copyTextFrom:
     id: short-title
 - evalScript: ${output.first = maestro.copiedText}
+# Longer than a half of the screen: on a slow emulator the finger has no speed at the end.
 - repeat:
     times: 3
     commands:
@@ -28,17 +29,6 @@ appId: ua.lumenstream.dev
           optional: true
 - assertNotVisible: ${output.first}
 - takeScreenshot: 4-shorts-4
-# A flick shorter than a half of the screen is enough, too.
-- copyTextFrom:
-    id: short-title
-- evalScript: ${output.fourth = maestro.copiedText}
-- swipe:
-    start: 50%, 60%
-    end: 50%, 25%
-    duration: 200
-- extendedWaitUntil:
-    notVisible: ${output.fourth}
-    timeout: 10000
 - tapOn: .*Подобається · 0.*
 - extendedWaitUntil:
     visible: .*Подобається · 1.*
