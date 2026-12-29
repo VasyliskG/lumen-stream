@@ -2,15 +2,28 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, unwrap, type Video } from '../api/client.ts';
 import { videoQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { changeShorts } from '../shorts/shortCache.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { useSignInRedirect } from './signIn.ts';
 
-export function LikeButton({ video }: { video: Video }) {
+type Props = { video: Pick<Video, 'id' | 'likeCount' | 'isLiked'> };
+
+export function LikeButton({ video }: Props) {
   const t = useMessages();
   const queryClient = useQueryClient();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const key = videoQuery(video.id).queryKey;
+
+  /** The video can be on its page and in the feed of short ones. */
+  function show(isLiked: boolean) {
+    const change = <T extends Pick<Video, 'likeCount' | 'isLiked'>>(old: T): T =>
+      old.isLiked === isLiked
+        ? old
+        : { ...old, isLiked, likeCount: Math.max(0, old.likeCount + (isLiked ? 1 : -1)) };
+    queryClient.setQueryData<Video>(key, (old) => old && change(old));
+    changeShorts(queryClient, (item) => (item.video.id === video.id ? change(item) : item));
+  }
 
   const toggle = useMutation({
     mutationFn: (nextLiked: boolean) => {
@@ -23,18 +36,10 @@ export function LikeButton({ video }: { video: Video }) {
     },
     onMutate: async (nextLiked) => {
       await queryClient.cancelQueries({ queryKey: key, exact: true });
-      const previous = queryClient.getQueryData<Video>(key);
-      if (previous) {
-        queryClient.setQueryData<Video>(key, {
-          ...previous,
-          isLiked: nextLiked,
-          likeCount: Math.max(0, previous.likeCount + (nextLiked ? 1 : -1)),
-        });
-      }
-      return { previous };
+      show(nextLiked);
     },
-    onError: (error, _nextLiked, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous);
+    onError: (error, nextLiked) => {
+      show(!nextLiked);
       recover401(error);
     },
   });

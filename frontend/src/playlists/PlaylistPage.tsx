@@ -5,6 +5,7 @@ import { meQuery, playlistQuery, playlistsKey } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { cardUrl } from '../shorts/shortUrl.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -13,7 +14,6 @@ import { NameStatus } from '../ui/NameStatus.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
-import { watchUrl } from '../watch/watchUrl.ts';
 import { playlistFacts } from './playlistInput.ts';
 import { useDragOrder } from './useDragOrder.ts';
 
@@ -106,7 +106,7 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
             <Thumbnail video={video} />
             <div className="video-text">
               <h2>
-                <Link to={watchUrl(video.id, playlist.id)}>{video.title}</Link>
+                <Link to={cardUrl(video, playlist.id)}>{video.title}</Link>
               </h2>
               <p>
                 <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>

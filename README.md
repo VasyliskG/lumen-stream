@@ -554,6 +554,8 @@ cd backend && go run ./cmd/worker measure-videos                              # 
 docker compose -f infra/compose.yaml exec worker /worker measure-videos       # Docker stack
 ```
 
+On the site the feed is the page `/shorts`, one video on the screen. A swipe, the wheel, the keys `↑` and `↓` or the buttons go to the next one; the space bar stops the video and `M` turns the sound off. The page has three players, for the video on the screen and its neighbours. The next video loads its playlists and the first segment in advance, but not when the browser asks to save traffic or the network is slow. A browser may refuse to start with sound; then the videos play without it until the viewer turns it on.
+
 ### Evaluation of recommendations
 
 `backend/cmd/receval` measures the recommendation methods of the platform on open data, see [the protocol and the results](experiments/recommendations/README.md):

@@ -17,10 +17,15 @@ const letters: Record<string, Command> = {
 };
 
 /** Here letters are typed or choose an option, or another window is open. */
-const typing =
+export const typing =
   'dialog, [popover], textarea, select, [contenteditable], input:not([type="range"], [type="checkbox"], [type="radio"])';
 /** These do their own work when the space bar is pressed. */
-const pressable = 'button, a, summary, input:not([type="range"])';
+export const pressable = 'button, a, summary, input:not([type="range"])';
+
+/** With the Ukrainian layout the key K gives another letter, so its place counts. */
+export function letterOf({ key, code }: KeyboardEvent): string | undefined {
+  return (/^[a-z]$/i.test(key) ? key : /^Key([A-Z])$/.exec(code)?.[1])?.toLowerCase();
+}
 
 /** What a pressed key asks the player to do. The keys work on the whole page. */
 export function commandOf(event: KeyboardEvent, player: Element): Command | undefined {
@@ -44,9 +49,8 @@ export function commandOf(event: KeyboardEvent, player: Element): Command | unde
     return { kind: 'volumeBy', change: key === 'ArrowUp' ? 0.05 : -0.05 };
   }
 
-  // With the Ukrainian layout the key K gives another letter, so its place counts.
-  const letter = /^[a-z]$/i.test(key) ? key : /^Key([A-Z])$/.exec(code)?.[1];
-  if (letter) return letters[letter.toLowerCase()];
+  const letter = letterOf(event);
+  if (letter) return letters[letter];
   const digit = /^\d$/.test(key) ? key : /^Digit(\d)$/.exec(code)?.[1];
   return digit === undefined ? undefined : { kind: 'seekTo', share: Number(digit) / 10 };
 }

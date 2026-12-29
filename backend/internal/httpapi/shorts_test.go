@@ -99,6 +99,30 @@ func TestShortsHaveOwnFeed(t *testing.T) {
 	}
 }
 
+func TestStudioMarksShortVideos(t *testing.T) {
+	app := newTestApp(t)
+	owner, _ := app.author(t)
+	category := app.categoryID(t)
+	short := app.publishShort(t, owner, published{title: "Коротке", category: category, at: old()})
+	app.publish(t, owner, published{title: "Довге", category: category, at: old()})
+
+	var list pageBody[studioVideoBody]
+	owner.want(http.StatusOK, "GET", "/studio/videos", nil, &list)
+	if len(list.Items) != 2 {
+		t.Fatalf("%d videos, want 2", len(list.Items))
+	}
+	for _, v := range list.Items {
+		if v.IsShort != (v.ID == short) {
+			t.Errorf("%s: isShort = %v", v.Title, v.IsShort)
+		}
+	}
+	var one studioVideoBody
+	owner.want(http.StatusOK, "GET", "/studio/videos/"+short.String(), nil, &one)
+	if !one.IsShort {
+		t.Error("the page of the video does not know that it is short")
+	}
+}
+
 func TestShortsItem(t *testing.T) {
 	app := newTestApp(t)
 	owner, channel := app.author(t)

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { api, ApiError, unwrap, type HistoryItem } from '../api/client.ts';
 import { historyQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { cardUrl } from '../shorts/shortUrl.ts';
 import { useSignInRedirect } from '../social/signIn.ts';
 import { ConfirmButton } from '../ui/ConfirmButton.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
@@ -83,7 +84,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
       <Thumbnail video={video} progress={isFinished ? 1 : watchedPart(item)} />
       <div className="video-text">
         <h3>
-          <Link to={`/videos/${video.id}`}>{video.title}</Link>
+          <Link to={cardUrl(video)}>{video.title}</Link>
         </h3>
         <p>
           <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>

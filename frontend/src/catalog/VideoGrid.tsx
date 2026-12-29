@@ -1,9 +1,10 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { InfiniteData, UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import type { VideoCard } from '../api/client.ts';
 import { useProgress } from '../history/useProgress.ts';
 import { useMessages } from '../i18n/context.ts';
+import { cardUrl } from '../shorts/shortUrl.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon } from '../ui/Icon.tsx';
@@ -19,9 +20,14 @@ type VideoGridProps = {
   hideChannel?: boolean;
   /** A short remark under a video. */
   note?: (video: VideoCard) => string | undefined;
+  /** An item of the list that stands among the first videos. */
+  shelf?: ReactNode;
 };
 
-export function VideoGrid({ list, empty, hideChannel, note }: VideoGridProps) {
+/** How many videos stand before the shelf. */
+const beforeShelf = 4;
+
+export function VideoGrid({ list, empty, hideChannel, note, shelf }: VideoGridProps) {
   const t = useMessages();
   const progress = useProgress();
   const videos = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -34,15 +40,18 @@ export function VideoGrid({ list, empty, hideChannel, note }: VideoGridProps) {
       </div>
       {list.data && videos.length === 0 && empty}
       <ul className="cards" aria-busy={list.isPlaceholderData}>
-        {videos.map((video) => (
-          <Card
-            key={video.id}
-            video={video}
-            progress={progress.get(video.id)}
-            hideChannel={hideChannel}
-            note={note?.(video)}
-          />
+        {videos.map((video, i) => (
+          <Fragment key={video.id}>
+            {i === beforeShelf && shelf}
+            <Card
+              video={video}
+              progress={progress.get(video.id)}
+              hideChannel={hideChannel}
+              note={note?.(video)}
+            />
+          </Fragment>
         ))}
+        {list.data && videos.length <= beforeShelf && shelf}
       </ul>
       {list.hasNextPage && (
         <button
@@ -62,12 +71,12 @@ type CardProps = { video: VideoCard; progress?: number; hideChannel?: boolean; n
 
 function Card({ video, progress, hideChannel, note }: CardProps) {
   const t = useMessages();
-  const { id, title, channel, viewCount, publishedAt } = video;
+  const { title, channel, viewCount, publishedAt } = video;
   return (
     <li className="card">
       <Thumbnail video={video} progress={progress} />
       <h2>
-        <Link to={`/videos/${id}`}>{title}</Link>
+        <Link to={cardUrl(video)}>{title}</Link>
       </h2>
       <div className="card-about">
         {!hideChannel && <Avatar name={channel.title} />}

@@ -190,6 +190,7 @@ it('changes the status of a video without a reload', async () => {
     reason: null,
     thumbnailUrl: null,
     durationMs: 1000,
+    isShort: false,
     viewCount: 0,
     likeCount: 0,
     createdAt: '2026-12-24T09:00:00Z',
