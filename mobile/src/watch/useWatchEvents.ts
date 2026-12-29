@@ -7,12 +7,12 @@ import { historyQuery, videoQuery } from '../api/queries.ts';
 import { getSession } from '../session/session.ts';
 import { trackWatching, type Tracker } from './trackWatching.ts';
 
-/** Sends the events of one page of a video. */
-function createReporter(queryClient: QueryClient, videoId: string) {
+/** Sends the events of the videos of one page. */
+export function createReporter(queryClient: QueryClient) {
   let isOpen = true;
   const { queryKey } = historyQuery;
 
-  async function send(event: WatchEvent) {
+  async function send(videoId: string, event: WatchEvent) {
     if (!getSession().token) return;
     // Whoever comes back to this page soon gets the video from the cache.
     queryClient.setQueryData(
@@ -30,7 +30,8 @@ function createReporter(queryClient: QueryClient, videoId: string) {
 
   return {
     // A lost event must not disturb the viewer; the next one brings a newer position.
-    tracker: trackWatching((event) => void send(event).catch(() => undefined), randomUUID),
+    trackerFor: (videoId: string) =>
+      trackWatching((event) => void send(videoId, event).catch(() => undefined), randomUUID),
     open() {
       isOpen = true;
     },
@@ -42,22 +43,25 @@ function createReporter(queryClient: QueryClient, videoId: string) {
   };
 }
 
+export type Reporter = ReturnType<typeof createReporter>;
+
 /** Sends what a signed-in user watches to the server. Guests have no history. */
 export function useWatchEvents(videoId: string): Tracker {
   const queryClient = useQueryClient();
-  const [reporter] = useState(() => createReporter(queryClient, videoId));
+  const [reporter] = useState(() => createReporter(queryClient));
+  const [tracker] = useState(() => reporter.trackerFor(videoId));
 
   useEffect(() => {
     reporter.open();
     const { remove } = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') reporter.tracker.flush();
+      if (state !== 'active') tracker.flush();
     });
     return () => {
       remove();
       reporter.close();
-      reporter.tracker.flush();
+      tracker.flush();
     };
-  }, [reporter]);
+  }, [reporter, tracker]);
 
-  return reporter.tracker;
+  return tracker;
 }

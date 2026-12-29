@@ -56,6 +56,15 @@ jq -c '.items[] | {title: .video.title, views: .video.viewCount, positionMs, isF
 jq -e --argjson before "$before" \
   '.items[0] | (.isFinished or .positionMs >= $before) and .video.viewCount == 1' <<<"$history" >/dev/null
 
+flow shorts
+sleep 2
+history=$(curl -fsS -H "Authorization: Bearer $token" "$api/history")
+jq -c '.items[] | {title: .video.title, isShort: .video.isShort, positionMs, isFinished}' <<<"$history"
+# Three moves through the feed: four videos were watched, and one of them is liked.
+jq -e '[.items[] | select(.video.isShort)] | length >= 4' <<<"$history" >/dev/null
+likes=$(sql "SELECT count(*) FROM likes JOIN videos ON videos.id = video_id WHERE is_short")
+[[ $likes == 1 ]] || { echo "short videos have $likes likes, not 1" >&2; exit 1; }
+
 adb shell cmd uimode night yes
 adb shell settings put system font_scale 1.5
 language en-US

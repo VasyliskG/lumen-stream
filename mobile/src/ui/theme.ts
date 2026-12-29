@@ -43,7 +43,10 @@ export const darkColors: Colors = {
 /** The colours of the theme that is chosen in the application or in the phone. */
 export const useColors = (): Colors => (useColorScheme() === 'dark' ? darkColors : lightColors);
 
+/** On a video, which can be white or black: white on this shade is readable on both. */
+export const overVideo = { ink: '#ffffff', shade: 'rgba(0, 0, 0, 0.6)' };
+
 export const space = { xs: 4, s: 8, m: 16, l: 24, xl: 32 };
-export const radius = { s: 6, m: 12, full: 100 };
+export const radius = { s: 6, m: 12, l: 24, full: 100 };
 /** A finger needs this much. */
 export const touchSize = 48;

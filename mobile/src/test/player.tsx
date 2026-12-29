@@ -1,5 +1,5 @@
 import type { VideoPlayer, VideoPlayerEvents, VideoSource } from 'expo-video';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 type Listener = (payload: unknown) => void;
@@ -10,8 +10,15 @@ class FakePlayer {
   duration = 65;
   currentTime = 0;
   sources: VideoSource[] = [];
-  play = jest.fn();
-  pause = jest.fn();
+  playing = false;
+  loop = false;
+  isReleased = false;
+  play = jest.fn(() => {
+    this.playing = true;
+  });
+  pause = jest.fn(() => {
+    this.playing = false;
+  });
   private readonly listeners = new Map<string, Set<Listener>>();
 
   replace(source: VideoSource) {
@@ -43,7 +50,13 @@ export function useVideoPlayer(source: VideoSource, setup: (player: VideoPlayer)
     players.push(created);
     return created;
   });
+  useEffect(
+    () => () => {
+      player.isReleased = true;
+    },
+    [player],
+  );
   return player;
 }
 
-export const VideoView = () => <View testID="player" />;
+export const VideoView = ({ testID = 'player' }: { testID?: string }) => <View testID={testID} />;

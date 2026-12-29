@@ -1,11 +1,12 @@
 import {
   infiniteQueryOptions,
+  type InfiniteData,
   keepPreviousData,
   QueryClient,
   queryOptions,
 } from '@tanstack/react-query';
 import { getSession, subscribe } from '../session/session.ts';
-import { api, ApiError, unwrap, type VideoFilter } from './client.ts';
+import { api, ApiError, unwrap, type Short, type VideoFilter } from './client.ts';
 
 export function newQueryClient() {
   return new QueryClient({
@@ -64,6 +65,51 @@ export const feedQuery = infiniteQueryOptions({
   // The videos must not move while the user looks at them.
   refetchOnWindowFocus: false,
 });
+
+const shortsKey = ['shorts'];
+
+/** The feed of short videos, which can begin with a given one. */
+export const shortsQuery = (start: string | null) =>
+  infiniteQueryOptions({
+    queryKey: [...shortsKey, start],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/shorts', {
+          params: {
+            query: {
+              start: pageParam ? undefined : (start ?? undefined),
+              cursor: pageParam ?? undefined,
+              limit: pageSize,
+            },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    // A new answer leaves out what was just watched, and the videos would move under the
+    // viewer. Only the viewer asks for a new feed.
+    staleTime: Infinity,
+  });
+
+/** Changes the videos of all loaded feeds. */
+export function updateShorts(queryClient: QueryClient, change: (short: Short) => Short) {
+  queryClient.setQueriesData<InfiniteData<{ items: Short[] }>>(
+    { queryKey: shortsKey },
+    (old) =>
+      old && {
+        ...old,
+        pages: old.pages.map((page) => ({ ...page, items: page.items.map(change) })),
+      },
+  );
+}
+
+/** A page on its way would bring back the feed as it was before a change. */
+export const cancelShorts = (queryClient: QueryClient) =>
+  queryClient.cancelQueries({
+    queryKey: shortsKey,
+    // Without the first page nothing would ask for it again.
+    predicate: ({ state }) => state.data !== undefined,
+  });
 
 export const catalogQuery = (filter: VideoFilter) =>
   infiniteQueryOptions({

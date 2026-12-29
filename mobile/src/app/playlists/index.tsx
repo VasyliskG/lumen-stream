@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { FlatList, Pressable, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { playlistsQuery } from '../../api/queries.ts';
 import { useMessages } from '../../i18n/messages.ts';
 import { useSession } from '../../session/session.ts';
@@ -13,6 +14,7 @@ export default function PlaylistsScreen() {
   const t = useMessages();
   const colors = useColors();
   const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
   const { token } = useSession();
   const { data, error, refetch } = useQuery({ ...playlistsQuery, enabled: token !== null });
 
@@ -23,7 +25,7 @@ export default function PlaylistsScreen() {
     <FlatList
       data={data}
       keyExtractor={({ id }) => id}
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[styles.list, { paddingBottom: space.m + bottom }]}
       refreshing={false}
       onRefresh={() => void refetch()}
       ListEmptyComponent={<Empty text={t.playlists.none} />}

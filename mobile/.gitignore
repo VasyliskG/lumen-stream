@@ -6,3 +6,4 @@ expo-env.d.ts
 *.apk
 *.keystore
 *.jks
+/modules/*/android/build/

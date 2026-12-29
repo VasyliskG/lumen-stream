@@ -37,6 +37,14 @@ export default function AccountScreen() {
       {token && (
         <Button
           isQuiet
+          icon="playlists"
+          label={t.common.playlists}
+          onPress={() => router.push('/playlists')}
+        />
+      )}
+      {token && (
+        <Button
+          isQuiet
           label={t.common.signOut}
           isDisabled={leave.isPending}
           onPress={() => leave.mutate()}

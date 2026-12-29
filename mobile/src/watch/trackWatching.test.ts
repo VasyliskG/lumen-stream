@@ -72,3 +72,48 @@ test('a video that never played reports nothing', () => {
   tracker.flush();
   expect(events).toEqual([]);
 });
+
+test('going on right after the start is a skip, and coming back is a new viewing', () => {
+  const { events, tracker } = watch();
+  tracker.playing(0);
+  tracker.moved(1500);
+  tracker.left(true);
+  tracker.playing(0);
+  expect(summary(events)).toEqual(['view-1 start 0', 'view-1 skip 1500', 'view-2 start 0']);
+});
+
+test('only going on to the next video in the first three seconds is a skip', () => {
+  const later = watch();
+  later.tracker.playing(0);
+  later.tracker.moved(3000);
+  later.tracker.left(true);
+  expect(summary(later.events).at(-1)).toBe('view-1 progress 3000');
+
+  const back = watch();
+  back.tracker.playing(0);
+  back.tracker.moved(1500);
+  back.tracker.left(false);
+  expect(summary(back.events).at(-1)).toBe('view-1 progress 1500');
+});
+
+test('a video that was watched to the end is not skipped in its next round', () => {
+  const { events, tracker } = watch();
+  tracker.playing(0);
+  tracker.ended(20_000);
+  tracker.playing(0);
+  tracker.moved(1000);
+  tracker.left(true);
+  expect(summary(events)).toEqual([
+    'view-1 start 0',
+    'view-1 finish 20000',
+    'view-2 start 0',
+    'view-2 progress 1000',
+  ]);
+});
+
+test('a short video that did not start before the viewer left reports nothing', () => {
+  const { events, tracker } = watch();
+  tracker.left(true);
+  tracker.flush();
+  expect(events).toEqual([]);
+});

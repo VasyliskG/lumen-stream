@@ -51,6 +51,8 @@ export default function RootLayout() {
             <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal' }}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="videos/[videoId]" options={{ title: t.common.video }} />
+              <Stack.Screen name="shorts/[videoId]" options={{ headerShown: false }} />
+              <Stack.Screen name="playlists/index" options={{ title: t.common.playlists }} />
               <Stack.Screen
                 name="playlists/[playlistId]"
                 options={{ title: t.playlists.playlist }}

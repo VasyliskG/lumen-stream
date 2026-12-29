@@ -60,4 +60,17 @@ export const video = (id: string, title: string): Schemas['Video'] => ({
   resumeAtMs: 30_000,
 });
 
+export const short = (id: string, title: string): Schemas['Short'] => ({
+  video: { ...card(id, title), durationMs: 20_000, isShort: true },
+  description: '',
+  playlistUrl: `/api/v1/videos/${id}/hls/master.m3u8`,
+  width: 720,
+  height: 1280,
+  likeCount: 4,
+  commentCount: 2,
+  isLiked: false,
+  isSubscribed: false,
+  source: 'popular',
+});
+
 export const page = (...items: unknown[]) => ({ body: { items, nextCursor: null } });

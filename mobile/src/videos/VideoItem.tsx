@@ -18,7 +18,7 @@ export function VideoItem({ video, progress, note }: Props) {
   const t = useMessages();
   const colors = useColors();
   const router = useRouter();
-  const { id, title, channel, viewCount, publishedAt, durationMs } = video;
+  const { id, title, channel, viewCount, publishedAt, durationMs, isShort } = video;
   const facts = `${t.common.views(viewCount)} · ${t.format.ago(publishedAt)}`;
   const watched =
     progress === undefined ? undefined : `${t.common.watchedPart}: ${t.format.percent(progress)}`;
@@ -27,7 +27,7 @@ export function VideoItem({ video, progress, note }: Props) {
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={label.filter(Boolean).join(', ')}
-      onPress={() => router.push(`/videos/${id}`)}
+      onPress={() => router.push(isShort ? `/shorts/${id}` : `/videos/${id}`)}
       style={({ pressed }) => [styles.item, pressed && styles.pressed]}
     >
       <Thumbnail video={video} progress={progress} />

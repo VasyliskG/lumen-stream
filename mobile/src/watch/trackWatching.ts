@@ -1,6 +1,8 @@
 import type { WatchEvent } from '../api/client.ts';
 
 const progressInterval = 10_000;
+/** The server takes a skip only before this moment. */
+const skipLimitMs = 3000;
 
 export type Tracker = {
   playing: (positionMs: number) => void;
@@ -9,6 +11,11 @@ export type Tracker = {
   /** Comes about twice a second and carries the time for the regular reports. */
   moved: (positionMs: number) => void;
   ended: (positionMs: number) => void;
+  /**
+   * The viewer went to another short video, and coming back starts a new viewing. Going on
+   * to the next one right after the start tells that this one is not interesting.
+   */
+  left: (isForward: boolean) => void;
   /** Reports the last known position, when the application or the page is closed. */
   flush: () => void;
 };
@@ -30,6 +37,7 @@ export function trackWatching(
   let positionMs = 0;
   let reportedMs = -1;
   let reportedAt = 0;
+  let hasEnded = false;
 
   function send(kind: WatchEvent['kind']) {
     if (!viewId || (kind === 'progress' && positionMs === reportedMs)) return;
@@ -60,6 +68,13 @@ export function trackWatching(
       isPlaying = false;
       send('finish');
       viewId = null;
+      hasEnded = true;
+    },
+    left(isForward) {
+      send(isForward && !hasEnded && positionMs < skipLimitMs ? 'skip' : 'progress');
+      viewId = null;
+      isPlaying = false;
+      hasEnded = false;
     },
     flush: () => send('progress'),
   };

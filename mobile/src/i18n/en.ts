@@ -28,5 +28,18 @@ export const en: Messages = {
     feedEmpty: 'There are no new recommendations yet. All videos are in the catalog.',
     nothingFound: 'Nothing found. Try other words or another category.',
     clearSearch: 'Clear the search',
+
+    shorts: {
+      title: 'Shorts',
+      loading: 'Loading short videos…',
+      none: 'There are no short videos yet.',
+      end: 'These are all short videos for now.',
+      refresh: 'Refresh the feed',
+      comments: (n) => `Comments · ${site.format.number(n)}`,
+      share: 'Share',
+      next: 'Next video',
+      previous: 'Previous video',
+      back: 'Back',
+    },
   },
 };

@@ -5,6 +5,7 @@ import type { components, paths } from './platform.ts';
 export type Comment = components['schemas']['Comment'];
 export type Credentials = components['schemas']['Credentials'];
 export type Registration = components['schemas']['Registration'];
+export type Short = components['schemas']['Short'];
 export type Video = components['schemas']['Video'];
 export type VideoCard = components['schemas']['VideoCard'];
 export type VideoFilter = NonNullable<paths['/videos']['get']['parameters']['query']>;

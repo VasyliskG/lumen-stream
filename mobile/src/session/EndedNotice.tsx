@@ -6,8 +6,13 @@ import { Txt } from '../ui/Txt.tsx';
 import { space, useColors } from '../ui/theme.ts';
 import { hideEnded, useSession } from './session.ts';
 
+type Props = {
+  /** On a page without a header: the height of the bar of the system. */
+  topInset: number;
+};
+
 /** Without it the application would quietly turn into the one of a guest. */
-export function EndedNotice() {
+export function EndedNotice({ topInset }: Props) {
   const t = useMessages();
   const colors = useColors();
   const router = useRouter();
@@ -16,7 +21,7 @@ export function EndedNotice() {
   return (
     <View
       accessibilityLiveRegion="polite"
-      style={[styles.notice, { backgroundColor: colors.raised }]}
+      style={[styles.notice, { backgroundColor: colors.raised, paddingTop: space.m + topInset }]}
     >
       <Txt>{t.common.sessionExpired}</Txt>
       <View style={styles.buttons}>
