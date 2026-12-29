@@ -14,6 +14,8 @@ x-backend-environment: &backend-environment
   S3_ENDPOINT: http://s3:8333
   # Browsers reach the bucket through the web server, on the same address as the site.
   S3_PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}
+  # Thumbnails can have an own address, for example behind a CDN.
+  S3_THUMBNAIL_URL: ${THUMBNAIL_URL:-}
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:-lumen}
   S3_SECRET_KEY: ${S3_SECRET_KEY:-lumen-dev-secret}
   S3_BUCKET: media
@@ -219,6 +221,7 @@ services:
     environment:
       API_UPSTREAM: api:8080
       S3_UPSTREAM: s3:8333
+      THUMBNAIL_URL: ${THUMBNAIL_URL:-}
     depends_on:
       api:
         condition: service_healthy

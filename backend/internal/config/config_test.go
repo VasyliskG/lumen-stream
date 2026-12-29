@@ -67,6 +67,7 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		"no database":       {"DATABASE_URL": ""},
 		"no redis":          {"REDIS_URL": ""},
 		"no storage":        {"S3_ENDPOINT": ""},
+		"short edge key":    {"EDGE_KEY": "secret"},
 		"no moderation key": {"MODERATION_URL": "http://localhost:8090", "MODERATION_API_KEY": ""},
 	}
 	for name, env := range tests {

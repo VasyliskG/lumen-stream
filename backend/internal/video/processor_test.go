@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -309,13 +310,15 @@ func TestProcessVideo(t *testing.T) {
 	e := newEnv(t)
 	id := e.uploaded("-f", "lavfi", "-i", "testsrc2=size=426x240:rate=25:duration=6")
 
-	// An earlier try has left sound that the new one does not have.
+	// An earlier try has left files that the new one does not have.
 	old := filepath.Join(t.TempDir(), "old.wav")
 	if err := os.WriteFile(old, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.files.Upload(e.ctx, video.AudioKey(id, time.Minute), old, "audio/wav"); err != nil {
-		t.Fatal(err)
+	for _, key := range []string{video.AudioKey(id, time.Minute), video.FilePrefix(id) + "hls/old/144/0009.ts", video.FilePrefix(id) + "thumbnails/old.jpg"} {
+		if err := e.files.Upload(e.ctx, key, old, "audio/wav"); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	for range 2 { // a repeated event must change nothing
@@ -328,11 +331,11 @@ func TestProcessVideo(t *testing.T) {
 	}
 	want := []string{
 		"frames/01.jpg", "frames/02.jpg",
-		"hls/144/0000.ts", "hls/144/0001.ts", "hls/144/index.m3u8",
-		"hls/240/0000.ts", "hls/240/0001.ts", "hls/240/index.m3u8",
-		"thumbnail.jpg",
+		"hls/*/144/0000.ts", "hls/*/144/0001.ts", "hls/*/144/index.m3u8",
+		"hls/*/240/0000.ts", "hls/*/240/0001.ts", "hls/*/240/index.m3u8",
+		"thumbnails/*.jpg",
 	}
-	if got := e.keys(id); !slices.Equal(got, want) {
+	if got := withoutVersion(e.keys(id)); !slices.Equal(got, want) {
 		t.Errorf("files = %v, want %v", got, want)
 	}
 	if n := e.count("SELECT count(*) FROM video_renditions WHERE video_id = $1", id); n != 2 {
@@ -340,6 +343,44 @@ func TestProcessVideo(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM outbox_events WHERE topic = '"+string(outbox.VideoProcessed)+"' AND payload->>'videoId' = $1::uuid::text", id); n != 1 {
 		t.Errorf("events = %d, want 1", n)
+	}
+}
+
+var version = regexp.MustCompile(`^(hls|thumbnails)/[0-9a-f]{8}`)
+
+func withoutVersion(keys []string) []string {
+	replaced := make([]string, len(keys))
+	for i, key := range keys {
+		replaced[i] = version.ReplaceAllString(key, "$1/*")
+	}
+	return replaced
+}
+
+// Browsers and the gateway keep files by their keys, so a key must never get new content.
+func TestRepeatedConversionUsesNewKeys(t *testing.T) {
+	e := newEnv(t)
+	id := e.uploaded(tiny...)
+	source := filepath.Join(t.TempDir(), "source")
+	if err := e.files.Download(e.ctx, video.SourceKey(id), source); err != nil {
+		t.Fatal(err)
+	}
+	e.process(id)
+	first := e.keys(id)
+
+	if err := e.files.Upload(e.ctx, video.SourceKey(id), source, "video/mp4"); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE videos SET status = 'uploaded' WHERE id = $1", id)
+	e.exec("UPDATE transcode_jobs SET status = 'queued', attempts = 0 WHERE video_id = $1", id)
+	e.process(id)
+	second := e.keys(id)
+	if !slices.Equal(withoutVersion(first), withoutVersion(second)) {
+		t.Errorf("files = %v, then %v", first, second)
+	}
+	for _, key := range second {
+		if !strings.HasPrefix(key, "frames/") && slices.Contains(first, key) {
+			t.Errorf("%s was written twice", key)
+		}
 	}
 }
 

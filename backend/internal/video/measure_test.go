@@ -1,6 +1,7 @@
 package video_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -34,8 +35,12 @@ func TestSizeOfVideos(t *testing.T) {
 	// The videos look like those from before the migration. One has a size already.
 	e.exec("UPDATE videos SET width = NULL, height = NULL, is_short = false")
 	e.exec("UPDATE videos SET width = 1, height = 1 WHERE id = $1", lying)
-	if err := e.files.Delete(e.ctx, video.FilePrefix(broken)+"hls/64/0000.ts"); err != nil {
-		t.Fatal(err)
+	for _, key := range e.keys(broken) {
+		if strings.HasSuffix(key, "/64/0000.ts") {
+			if err := e.files.Delete(e.ctx, video.FilePrefix(broken)+key); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	for range 2 {
 		if err := e.processor.MeasureOld(e.ctx); err == nil {

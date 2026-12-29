@@ -14,7 +14,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/video/videodb"
 )
 
-// segmentTTL is how long the links in a playlist work. The player asks for a
+// segmentTTL is how long the links in a playlist work at least. The player asks for a
 // new playlist when they expire, for example after a long pause.
 const segmentTTL = 2 * time.Hour
 
