@@ -80,6 +80,15 @@ sudo k3s kubectl -n lumen rollout restart deployment/api
 
 `S3_PUBLIC_URL` must be the real address of the site, because the links in the letters lead to it. The network policy lets `api` out only to the ports 465, 587 and 2525.
 
+The key of the [gateway](edge.md), if there is one. The API adds its signature to links:
+
+```bash
+openssl rand -hex 32   # the same value goes into EDGE_KEY on the VPS
+sudo k3s kubectl -n lumen create secret generic edge --from-literal=EDGE_KEY=<the key>
+```
+
+Thumbnails on an own address need `S3_THUMBNAIL_URL` in `home/kustomization.yaml`.
+
 ## Update and return
 
 ```bash

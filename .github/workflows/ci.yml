@@ -222,6 +222,8 @@ jobs:
         run: .tools/actionlint
       - name: Lint Dockerfiles
         run: .tools/hadolint backend/Dockerfile moderation/Dockerfile frontend/Dockerfile
+      - name: Lint the command of the gateway
+        run: shellcheck infra/edge/lumen-edge
 
   migrations:
     name: Migrations (Squawk)
@@ -467,7 +469,7 @@ jobs:
         working-directory: tests
       - run: pnpm typecheck
         working-directory: tests
-      - name: The gateway with a cache
+      - name: The gateway with a cache, its limits and the installation
         run: pnpm edge
         working-directory: tests
       # The models are too big for CI, "make e2e-models" checks them.

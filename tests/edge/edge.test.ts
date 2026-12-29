@@ -2,18 +2,10 @@
 // Needs only Docker: node --test edge/edge.test.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
-
-const image = 'nginxinc/nginx-unprivileged:1.29-alpine';
-const key = 'only for the tests of the gateway';
-const folder = fileURLToPath(new URL('../../infra/edge', import.meta.url));
-const docker = (...args: string[]) =>
-  execFileSync('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+import { docker, link, now, startGateway, uploadLink } from './gateway.ts';
 
 type Seen = { method: string; url: string; headers: IncomingMessage['headers']; body: number };
 const seen: Seen[] = [];
@@ -43,15 +35,6 @@ const home = createServer(async (request, response) => {
   response.end(content);
 });
 
-const now = () => Math.floor(Date.now() / 1000);
-
-/** A link as the platform makes it; the storage has its own parameters. */
-function link(path: string, life = 3600, secret = key): string {
-  const expires = now() + life;
-  const signature = createHmac('sha256', secret).update(`${path}\n${expires}`).digest('base64url');
-  return `${path}?X-Amz-Signature=${crypto.randomUUID()}&edge-expires=${expires}&edge-signature=${signature}`;
-}
-
 let container = '';
 let edge = '';
 
@@ -62,34 +45,8 @@ const get = async (path: string, headers: Record<string, string> = {}) => {
 };
 
 before(async () => {
-  const listen = (server: typeof home) =>
-    new Promise<number>((done) =>
-      server.listen(0, '127.0.0.1', () => done((server.address() as AddressInfo).port)),
-    );
-  // A firewall may stop a container on its way to the host, so both share the network.
-  const free = createServer();
-  const port = await listen(free);
-  await new Promise((done) => free.close(done));
-  edge = `http://127.0.0.1:${port}`;
-  container = docker(
-    ...['run', '-d', '--rm', '--network', 'host', '--cap-drop', 'ALL'],
-    ...['-e', `EDGE_KEY=${key}`, '-e', 'EDGE_CACHE_SIZE=2m'],
-    ...['-e', `EDGE_LISTEN=127.0.0.1:${port}`],
-    ...['-e', `HOME_UPSTREAM=127.0.0.1:${await listen(home)}`],
-    ...['-e', 'NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1'],
-    ...['-v', `${folder}/nginx.conf:/etc/nginx/nginx.conf:ro`],
-    ...['-v', `${folder}/edge.js:/etc/nginx/edge/edge.js:ro`],
-    ...['-v', `${folder}/templates:/etc/nginx/templates:ro`, image],
-  );
-  for (let i = 0; ; i++) {
-    try {
-      await get('/');
-      return;
-    } catch (error) {
-      if (i > 50) throw error;
-      await sleep(100);
-    }
-  }
+  // As in the local stack: the limits have their own tests in guard.test.ts.
+  ({ container, edge } = await startGateway(home, { EDGE_GUARD: 'off', EDGE_CACHE_SIZE: '2m' }));
 });
 
 after(() => {
@@ -181,8 +138,9 @@ test('errors are not kept', async () => {
 
 test('an upload goes home as it is', async () => {
   const path = '/media/videos/8/source';
+  const target = uploadLink(path);
   for (const _ of [1, 2]) {
-    const response = await fetch(`${edge}${path}?X-Amz-Signature=a%2Fb`, {
+    const response = await fetch(edge + target, {
       method: 'PUT',
       body: new Uint8Array(3_000_000),
       headers: { 'Content-Type': 'video/mp4' },
@@ -193,7 +151,7 @@ test('an upload goes home as it is', async () => {
   assert.equal(uploads.length, 2);
   assert.deepEqual(
     [uploads[0]?.method, uploads[0]?.url, uploads[0]?.body, uploads[0]?.headers['content-type']],
-    ['PUT', `${path}?X-Amz-Signature=a%2Fb`, 3_000_000, 'video/mp4'],
+    ['PUT', target, 3_000_000, 'video/mp4'],
   );
   assert.equal((await fetch(edge + link(path), { method: 'DELETE' })).status, 403);
 });

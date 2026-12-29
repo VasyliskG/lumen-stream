@@ -22,6 +22,8 @@ configMapGenerator:
       - APP_ENV=production
       # The address of the site in the browser; upload links are signed for it.
       - S3_PUBLIC_URL=http://localhost:30080
+      # An own address for thumbnails, for example behind a CDN. Empty: the same as above.
+      - S3_THUMBNAIL_URL=
       # nginx is one, a gateway in front of it adds one more.
       - API_TRUSTED_PROXIES=1
       - MODERATION_TEXT_MODEL=/models/text

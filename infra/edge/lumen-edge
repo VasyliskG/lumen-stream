@@ -1,0 +1,521 @@
+#!/usr/bin/env bash
+# Runs the gateway on a VPS and keeps its traffic inside the limits. More in docs/edge.md.
+#
+#   lumen-edge install              install or update everything; can be repeated
+#   lumen-edge open 2027-06-15 20:00   let everyone in until this time (EDGE_TIMEZONE)
+#   lumen-edge close                ask for the access code again
+#   lumen-edge usage                traffic of the day and the month, a forecast
+#   lumen-edge set-usage DAY MONTH  correct the counter, in GB
+#   lumen-edge apply                use the changed settings from /etc/lumen-edge/edge.conf
+#   lumen-edge update               the same with a fresh image of nginx
+#   lumen-edge unblock              forget all blocked addresses
+#   lumen-edge uninstall            remove everything except the settings and the counter
+#
+# The services use: firewall, tick, watch.
+set -euo pipefail
+export LC_ALL=C
+
+readonly config=/etc/lumen-edge/edge.conf
+readonly data=/var/lib/lumen-edge
+readonly gate=$data/gate # the gateway reads this folder
+readonly program=/opt/lumen-edge
+readonly image=nginxinc/nginx-unprivileged:1.29-alpine
+readonly container=lumen-edge
+readonly GB=1000000000
+readonly period=10     # seconds between two looks at the counter
+readonly permission=45 # seconds that videos stay open after a look
+
+fail() {
+  echo "lumen-edge: $*" >&2
+  exit 1
+}
+need_root() { [[ $(id -u) == 0 ]] || fail "run it with sudo"; }
+
+# Not "source": a value is only text, also with spaces or a $ in it.
+load_config() {
+  [[ -r $config ]] || fail "no $config"
+  EDGE_DAY_LIMIT_GB=80 EDGE_MONTH_LIMIT_GB=2500 EDGE_SHUTDOWN_GB=2800
+  EDGE_RATE_MBIT=200 EDGE_RATE_AFTER_LIMIT_MBIT=10 EDGE_CACHE_SIZE=33g
+  EDGE_SSH_PORT=22 EDGE_WIREGUARD_PORT=51820 EDGE_INTERFACE='' EDGE_TIMEZONE=Europe/Kyiv
+  EDGE_SERVER_SINCE='' EDGE_NOTIFY_URL='' EDGE_HOSTS='' EDGE_KEY='' EDGE_ACCESS_CODE='' HOME_UPSTREAM=''
+  local line name
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ $line =~ ^(EDGE_[A-Z_]+|HOME_UPSTREAM)=(.*)$ ]] || fail "$config: not a setting: ${line%%=*}"
+    name=${BASH_REMATCH[1]}
+    [[ -v $name ]] || fail "$config: unknown setting $name"
+    printf -v "$name" '%s' "${BASH_REMATCH[2]}"
+  done <"$config"
+
+  for name in EDGE_DAY_LIMIT_GB EDGE_MONTH_LIMIT_GB EDGE_SHUTDOWN_GB EDGE_RATE_MBIT \
+    EDGE_RATE_AFTER_LIMIT_MBIT EDGE_SSH_PORT EDGE_WIREGUARD_PORT; do
+    [[ ${!name} =~ ^[1-9][0-9]{0,5}$ ]] || fail "$config: $name must be a whole number"
+  done
+  ((EDGE_MONTH_LIMIT_GB < EDGE_SHUTDOWN_GB)) || fail "$config: EDGE_SHUTDOWN_GB must be above EDGE_MONTH_LIMIT_GB"
+  [[ -z $EDGE_SERVER_SINCE || $EDGE_SERVER_SINCE =~ ^20[0-9]{2}-[01][0-9]-[0-3][0-9]$ ]] ||
+    fail "$config: EDGE_SERVER_SINCE must be like 2027-01-31"
+}
+
+interface() {
+  local name=$EDGE_INTERFACE
+  [[ -n $name ]] || name=$(ip -o route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+  [[ -n $name && -e /sys/class/net/$name ]] || fail "no network interface to count"
+  echo "$name"
+}
+
+# --- The counter ---------------------------------------------------------------------
+
+# A power cut in the middle leaves the old file, not a half of the new one.
+write_file() { # path, content
+  local new
+  new=$(mktemp "$1.XXXXXX")
+  printf '%s\n' "$2" >"$new"
+  chmod 644 "$new"
+  sync "$new"
+  mv "$new" "$1"
+}
+
+raw_bytes() { # interface: both directions, because the limit of the plan counts both
+  local rx tx
+  rx=$(<"/sys/class/net/$1/statistics/rx_bytes")
+  tx=$(<"/sys/class/net/$1/statistics/tx_bytes")
+  echo $((rx + tx))
+}
+
+boot_id() { cat /proc/sys/kernel/random/boot_id; }
+
+save_usage() { # interface, raw bytes, day, bytes of the day, month, bytes of the month
+  write_file "$data/usage" "v1 $1 $(boot_id) $2 $3 $4 $5 $6"
+}
+
+# Sets day_bytes and month_bytes. A file that cannot be read is an error, never a zero.
+load_usage() {
+  local version
+  [[ -r $data/usage ]] || fail "the counter is lost: look at the Lightsail console and run lumen-edge set-usage"
+  read -r version last_interface last_boot last_raw last_day day_bytes last_month month_bytes <"$data/usage" || true
+  [[ ${version:-} == v1 && $last_raw =~ ^[0-9]{1,18}$ && $day_bytes =~ ^[0-9]{1,18}$ &&
+    ${month_bytes:-} =~ ^[0-9]{1,18}$ && $last_day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ &&
+    $last_month =~ ^[0-9]{4}-[0-9]{2}$ ]] ||
+    fail "$data/usage is broken: look at the Lightsail console and run lumen-edge set-usage"
+  local today
+  today=$(date -u +%F)
+  # A clock that goes back must not begin a new day with a clean counter.
+  if [[ $today > $last_day ]]; then day_bytes=0; else today=$last_day; fi
+  if [[ ${today%-*} != "$last_month" ]]; then month_bytes=0; fi
+  day=$today month=${today%-*}
+}
+
+count() {
+  local name raw delta
+  name=$(interface)
+  raw=$(raw_bytes "$name")
+  load_usage
+  # After a restart the system counts from zero again.
+  if [[ $name == "$last_interface" && $(boot_id) == "$last_boot" ]] && ((raw >= last_raw)); then
+    delta=$((raw - last_raw))
+  else
+    delta=$raw
+  fi
+  day_bytes=$((day_bytes + delta))
+  month_bytes=$((month_bytes + delta))
+  save_usage "$name" "$raw" "$day" "$day_bytes" "$month" "$month_bytes"
+}
+
+# The plan of the first month is probably shorter, so the limits of the month are too.
+month_limits() {
+  local days first
+  month_limit=$((EDGE_MONTH_LIMIT_GB * GB))
+  shutdown_limit=$((EDGE_SHUTDOWN_GB * GB))
+  if [[ ${EDGE_SERVER_SINCE%-*} == "$month" ]]; then
+    days=$(date -u -d "$month-01 +1 month -1 day" +%-d)
+    first=$((10#${EDGE_SERVER_SINCE##*-}))
+    month_limit=$((month_limit * (days - first + 1) / days))
+    shutdown_limit=$((shutdown_limit * (days - first + 1) / days))
+  fi
+}
+
+# --- The network ---------------------------------------------------------------------
+
+firewall() {
+  # Ports of the site are open only while they are in the set "web", and the counter puts
+  # them there for an hour. So without the counter the site closes, and SSH stays.
+  nft -f - <<END
+table inet lumen_edge
+delete table inet lumen_edge
+table inet lumen_edge {
+  set web { type inet_service; flags timeout; }
+  set conn4 { type ipv4_addr; size 65535; flags dynamic; }
+  set conn6 { type ipv6_addr; size 65535; flags dynamic; }
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif "lo" accept
+    meta l4proto { tcp, udp } th dport { 80, 443 } th dport != @web drop
+    ct state established,related accept
+    ct state invalid drop
+    icmp type echo-request limit rate over 20/second drop
+    icmpv6 type echo-request limit rate over 20/second drop
+    meta l4proto { 1, 58 } accept comment "ICMP"
+    udp sport 67 udp dport 68 accept
+    ip6 saddr fe80::/10 udp dport 546 accept
+    tcp dport $EDGE_SSH_PORT accept
+    udp dport $EDGE_WIREGUARD_PORT accept
+    tcp dport { 80, 443 } ct state new add @conn4 { ip saddr ct count over 500 } drop
+    tcp dport { 80, 443 } ct state new add @conn6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 500 } drop
+    tcp dport { 80, 443 } accept
+    udp dport 443 accept
+  }
+  chain output {
+    type filter hook output priority filter; policy accept;
+    oif "lo" accept
+    meta l4proto { tcp, udp } th sport { 80, 443 } th sport != @web drop
+    tcp sport $EDGE_SSH_PORT meta priority set 1:10
+    udp sport $EDGE_WIREGUARD_PORT meta priority set 1:10
+  }
+}
+END
+}
+
+open_ports() {
+  nft -f - <<'END'
+add element inet lumen_edge web { 80, 443 }
+delete element inet lumen_edge web { 80, 443 }
+add element inet lumen_edge web { 80 timeout 1h, 443 timeout 1h }
+END
+}
+
+limit_rate() { # interface, Mbit/s for everything together
+  if ! grep -q '^qdisc htb 1: ' <<<"$(tc qdisc show dev "$1" root)"; then
+    tc qdisc replace dev "$1" root handle 1: htb default 20
+  fi
+  tc class replace dev "$1" parent 1: classid 1:1 htb rate "$2mbit" ceil "$2mbit" quantum 15000
+  # SSH and the tunnel go first, the rest has at least three quarters.
+  tc class replace dev "$1" parent 1:1 classid 1:10 htb rate "$(($2 * 250))kbit" ceil "$2mbit" quantum 15000 prio 0
+  tc class replace dev "$1" parent 1:1 classid 1:20 htb rate "$(($2 * 750))kbit" ceil "$2mbit" quantum 15000 prio 1
+  tc qdisc replace dev "$1" parent 1:10 handle 10: fq_codel
+  tc qdisc replace dev "$1" parent 1:20 handle 20: fq_codel
+}
+
+# --- The decision --------------------------------------------------------------------
+
+notify() {
+  echo "$*" >&2
+  if [[ -n ${EDGE_NOTIFY_URL:-} ]]; then
+    curl -fsS -m 5 -o /dev/null -d "lumen-edge: $*" "$EDGE_NOTIFY_URL" || echo "the notice was not sent" >&2
+  fi
+}
+
+warn_once() { # period, what, bytes, limit
+  local level
+  for level in 100 80 50; do
+    (($3 * 100 >= $4 * level)) || continue
+    if ! grep -qxF "$1 $level" "$data/warned" 2>/dev/null; then
+      # The lower levels are passed as well. Old lines are not needed any more.
+      write_file "$data/warned" "$({
+        grep -F "$month" "$data/warned" 2>/dev/null || true
+        for passed in 50 80 100; do ((passed > level)) || echo "$1 $passed"; done
+      })"
+      notify "$level % of the limit of the $2 is used: $(in_gb "$3") of $(in_gb "$4") GB"
+    fi
+    return 0
+  done
+}
+
+# One look at the counter. Any error stops it before the permission for videos is renewed.
+tick() {
+  local name now midnight
+  load_config
+  exec 9>"$data/lock"
+  flock -w 5 9 || fail "another look at the counter has not ended"
+  count
+  month_limits
+  name=$(interface)
+  now=$(date +%s)
+  nft list set inet lumen_edge web >/dev/null 2>&1 || firewall
+
+  if ((month_bytes >= month_limit)); then
+    nft flush set inet lumen_edge web
+    rm -f "$gate/video"
+    limit_rate "$name" "$EDGE_RATE_AFTER_LIMIT_MBIT"
+  elif ((day_bytes >= EDGE_DAY_LIMIT_GB * GB)); then
+    midnight=$(date -u -d "$day +1 day" +%s)
+    write_file "$gate/video" "paused $midnight $(TZ=$EDGE_TIMEZONE date -d "@$midnight" +%H:%M)"
+    limit_rate "$name" "$EDGE_RATE_AFTER_LIMIT_MBIT"
+    open_ports
+  else
+    limit_rate "$name" "$EDGE_RATE_MBIT"
+    open_ports
+    write_file "$gate/video" "open $((now + permission))"
+  fi
+
+  warn_once "$day" day "$day_bytes" $((EDGE_DAY_LIMIT_GB * GB))
+  warn_once "$month" month "$month_bytes" "$month_limit"
+  # After a start by hand there is half an hour to look around and to change the limit.
+  if ((month_bytes >= shutdown_limit)) && (($(cut -d. -f1 /proc/uptime) > 1800)); then
+    notify "the last limit is reached, the server turns itself off"
+    systemctl poweroff
+  fi
+}
+
+watch() {
+  local failed=''
+  while true; do
+    if "$0" tick; then
+      failed=''
+    elif [[ -z $failed ]]; then
+      failed=yes
+      (load_config && notify "the counter of traffic does not work, videos are closed") || true
+    fi
+    sleep "$period"
+  done
+}
+
+# --- Commands ------------------------------------------------------------------------
+
+in_gb() { printf '%d.%d' $(($1 / GB)) $(($1 % GB * 10 / GB)); }
+both_times() { echo "$(TZ=$EDGE_TIMEZONE date -d "@$1" '+%F %H:%M %Z') ($(date -u -d "@$1" '+%F %H:%M') UTC)"; }
+
+open_site() {
+  local until
+  load_config
+  [[ $# -gt 0 ]] || fail "say until when: lumen-edge open 2027-06-15 20:00"
+  until=$(TZ=$EDGE_TIMEZONE date -d "$*" +%s) || fail "cannot read this time: $*"
+  ((until > $(date +%s))) || fail "this time is in the past: $(both_times "$until")"
+  ((until < $(date +%s) + 31 * 86400)) || fail "at most 31 days: $(both_times "$until")"
+  write_file "$gate/open-until" "$until"
+  echo "Open for everyone until $(both_times "$until")."
+}
+
+usage() {
+  local now start since forecast until state
+  load_config
+  load_usage
+  month_limits
+  now=$(date +%s)
+  start=$(date -u -d "$month-01" +%s)
+  if [[ ${EDGE_SERVER_SINCE%-*} == "$month" ]]; then
+    since=$(date -u -d "$EDGE_SERVER_SINCE" +%s)
+  else
+    since=$start
+  fi
+  # The first hours say little about a month.
+  ((now - since >= 86400)) || since=$((now - 86400))
+  # shellcheck disable=SC2017 # the other order does not fit into 64 bits
+  forecast=$((month_bytes + month_bytes / (now - since) * ($(date -u -d "$month-01 +1 month" +%s) - now)))
+  echo "Day $day (UTC):   $(in_gb "$day_bytes") of $EDGE_DAY_LIMIT_GB GB, $((day_bytes * 100 / (EDGE_DAY_LIMIT_GB * GB))) %"
+  echo "Month $month:       $(in_gb "$month_bytes") of $(in_gb "$month_limit") GB, $((month_bytes * 100 / month_limit)) %"
+  echo "Forecast for the month: $(in_gb "$forecast") GB; the server turns off at $(in_gb "$shutdown_limit") GB"
+  state=$(cat "$gate/video" 2>/dev/null || true)
+  case $state in
+    open\ *) if ((${state#open } > now)); then echo "Videos: open"; else echo "Videos: closed, THE COUNTER DOES NOT WORK"; fi ;;
+    paused\ *) echo "Videos: paused until $(both_times "$(cut -d' ' -f2 <<<"$state")")" ;;
+    *) echo "Videos: closed" ;;
+  esac
+  until=$(cat "$gate/open-until" 2>/dev/null || echo 0)
+  if ((until > now)); then echo "Site: open until $(both_times "$until")"; else echo "Site: asks for the code"; fi
+}
+
+set_usage() {
+  local name
+  load_config
+  [[ ${1:-} =~ ^[0-9]{1,6}$ && ${2:-} =~ ^[0-9]{1,6}$ ]] || fail "two whole numbers in GB: lumen-edge set-usage 3 120"
+  (($1 <= $2)) || fail "the month has at least as much as the day"
+  exec 9>"$data/lock"
+  flock -w 5 9 || fail "another look at the counter has not ended"
+  name=$(interface)
+  save_usage "$name" "$(raw_bytes "$name")" "$(date -u +%F)" $(($1 * GB)) "$(date -u +%Y-%m)" $(($2 * GB))
+  rm -f "$data/warned"
+  exec 9>&- # "install" goes on and looks at the counter itself
+  echo "Saved: $1 GB for the day, $2 GB for the month."
+}
+
+# The secrets go through the environment: arguments are visible in the list of processes.
+run_gateway() { # arguments of docker run, then --, then the command
+  local options=()
+  while [[ $1 != -- ]]; do options+=("$1") && shift; done
+  shift
+  EDGE_KEY=$EDGE_KEY EDGE_ACCESS_CODE=$EDGE_ACCESS_CODE docker run "${options[@]}" \
+    --network host --cap-drop ALL --security-opt no-new-privileges --memory 1200m \
+    -e EDGE_KEY -e EDGE_ACCESS_CODE -e "EDGE_HOSTS=$EDGE_HOSTS" -e "HOME_UPSTREAM=$HOME_UPSTREAM" \
+    -e "EDGE_CACHE_SIZE=$EDGE_CACHE_SIZE" -e EDGE_LISTEN=80 -e 'EDGE_LISTEN_IPV6=[::]:80' \
+    -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
+    -v "$program/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$program/edge.js:/etc/nginx/edge/edge.js:ro" \
+    -v "$program/templates:/etc/nginx/templates:ro" -v "$gate:$gate:ro" \
+    -v lumen-edge-cache:/var/cache/nginx "$image" "$@"
+}
+
+apply() {
+  load_config
+  [[ -n $EDGE_HOSTS ]] || fail "$config: EDGE_HOSTS is empty"
+  [[ -n $HOME_UPSTREAM ]] || fail "$config: HOME_UPSTREAM is empty"
+  ((${#EDGE_KEY} >= 32)) || fail "$config: EDGE_KEY must have at least 32 characters, the same as in the API"
+  ((${#EDGE_ACCESS_CODE} >= 8)) || fail "$config: EDGE_ACCESS_CODE must have at least 8 characters"
+  # A mistake must not replace a gateway that works.
+  run_gateway --rm -- nginx -t -q || fail "nginx does not accept the settings, the old gateway goes on working"
+  firewall
+  "$0" tick
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  run_gateway -d --name "$container" --restart unless-stopped --log-driver journald -- \
+    nginx -g 'daemon off;' >/dev/null
+  echo "The gateway works with the settings from $config."
+}
+
+write_config() {
+  local code
+  # 31 characters without similar ones; 12 of them cannot be guessed.
+  code=$(tr -dc 'a-hjkmnp-z2-9' </dev/urandom | head -c 12 || true)
+  install -d -m 700 /etc/lumen-edge
+  (umask 077 && sed -e "s|^EDGE_HOSTS=.*|EDGE_HOSTS=${EDGE_HOSTS:-}|" \
+    -e "s|^HOME_UPSTREAM=.*|HOME_UPSTREAM=${HOME_UPSTREAM:-}|" \
+    -e "s|^EDGE_KEY=.*|EDGE_KEY=${EDGE_KEY:-}|" \
+    -e "s|^EDGE_ACCESS_CODE=.*|EDGE_ACCESS_CODE=$code|" \
+    -e "s|^EDGE_SERVER_SINCE=.*|EDGE_SERVER_SINCE=${EDGE_SERVER_SINCE:-$(date -u +%F)}|" \
+    "$program/edge.conf.example" >"$config")
+}
+
+# Without a key for some user the new settings of SSH would lock everyone out.
+can_sign_in_with_key() {
+  local file
+  grep -qi '^trustedusercakeys /' <<<"$(sshd -T 2>/dev/null)" && return 0
+  for file in /home/*/.ssh/authorized_keys; do [[ -s $file ]] && return 0; done
+  return 1
+}
+
+install_all() {
+  local here packages=(nftables iproute2 curl unattended-upgrades tzdata)
+  here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+  [[ -r /etc/debian_version ]] || fail "only Debian is supported"
+  can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"
+  command -v docker >/dev/null || packages+=(docker.io)
+  apt-get update -q
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "${packages[@]}"
+
+  if [[ $here != "$program" ]]; then
+    install -d "$program/templates"
+    install -m 755 "$here/lumen-edge" "$program/lumen-edge"
+    install -m 644 "$here/nginx.conf" "$here/edge.js" "$here/edge.conf.example" "$program/"
+    install -m 644 "$here"/templates/*.template "$program/templates/"
+  fi
+  ln -sf "$program/lumen-edge" /usr/local/sbin/lumen-edge
+  install -d -m 755 "$data" "$gate"
+  [[ -e $config ]] || write_config
+  load_config
+  # Only the first time: later a lost counter has to be noticed, not replaced by a zero.
+  if [[ ! -e $data/installed ]]; then
+    [[ -e $data/usage ]] || set_usage 0 0
+    touch "$data/installed"
+  fi
+
+  install -m 644 /dev/stdin /etc/ssh/sshd_config.d/00-lumen-edge.conf <<'END'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+END
+  sshd -t || { rm /etc/ssh/sshd_config.d/00-lumen-edge.conf && fail "sshd does not accept the settings, they are removed"; }
+  systemctl reload ssh
+
+  # The log has addresses of viewers. A file of one day is deleted after six more.
+  install -D -m 644 /dev/stdin /etc/systemd/journald.conf.d/lumen-edge.conf <<'END'
+[Journal]
+Storage=persistent
+SystemMaxUse=1G
+MaxFileSec=1day
+MaxRetentionSec=6day
+END
+  systemctl restart systemd-journald
+  install -m 644 /dev/stdin /etc/apt/apt.conf.d/52lumen-edge <<'END'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+END
+  # The user of nginx in the container is not root.
+  echo 'net.ipv4.ip_unprivileged_port_start = 80' >/etc/sysctl.d/60-lumen-edge.conf
+  sysctl -q -p /etc/sysctl.d/60-lumen-edge.conf
+
+  install -m 644 /dev/stdin /etc/systemd/system/lumen-edge-firewall.service <<END
+[Unit]
+Description=Firewall of the gateway
+DefaultDependencies=no
+After=local-fs.target nftables.service
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$program/lumen-edge firewall
+
+[Install]
+WantedBy=multi-user.target
+END
+  install -m 644 /dev/stdin /etc/systemd/system/lumen-edge.service <<END
+[Unit]
+Description=Limits of traffic of the gateway
+After=lumen-edge-firewall.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=$program/lumen-edge watch
+# The last bytes before a restart are counted too.
+ExecStopPost=-$program/lumen-edge tick
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+END
+  systemctl daemon-reload
+  systemctl enable -q docker lumen-edge-firewall lumen-edge
+  systemctl restart lumen-edge-firewall lumen-edge
+
+  if [[ -z $EDGE_HOSTS || -z $HOME_UPSTREAM || -z $EDGE_KEY ]]; then
+    echo "The server is protected. Fill in EDGE_HOSTS, HOME_UPSTREAM and EDGE_KEY in $config, then: sudo lumen-edge apply"
+    return
+  fi
+  apply
+  echo "The access code: sudo grep EDGE_ACCESS_CODE $config"
+}
+
+uninstall_all() {
+  load_config
+  systemctl disable -q --now lumen-edge lumen-edge-firewall || true
+  docker rm -f "$container" >/dev/null 2>&1 || true
+  docker volume rm -f lumen-edge-cache >/dev/null || true
+  nft delete table inet lumen_edge 2>/dev/null || true
+  tc qdisc del dev "$(interface)" root 2>/dev/null || true
+  rm -f /etc/systemd/system/lumen-edge.service /etc/systemd/system/lumen-edge-firewall.service \
+    /etc/ssh/sshd_config.d/00-lumen-edge.conf /etc/systemd/journald.conf.d/lumen-edge.conf \
+    /etc/apt/apt.conf.d/52lumen-edge /etc/sysctl.d/60-lumen-edge.conf /usr/local/sbin/lumen-edge "$gate/video"
+  rm -rf "$program"
+  sysctl -q net.ipv4.ip_unprivileged_port_start=1024
+  systemctl daemon-reload
+  systemctl reload ssh
+  systemctl restart systemd-journald
+  echo "Removed. The settings are still in ${config%/*}, the counter in $data, the packages are installed."
+}
+
+command=${1:-}
+[[ $# -eq 0 ]] || shift
+case $command in
+  install | uninstall) need_root && "${command}_all" ;;
+  open) need_root && open_site "$@" ;;
+  close)
+    need_root
+    write_file "$gate/open-until" 0
+    echo "The site asks for the access code."
+    ;;
+  usage) need_root && usage ;;
+  set-usage) need_root && set_usage "$@" ;;
+  apply) need_root && apply ;;
+  update) need_root && docker pull -q "$image" && apply ;;
+  unblock) need_root && docker restart "$container" >/dev/null ;;
+  firewall) need_root && load_config && firewall ;;
+  tick) need_root && tick ;;
+  watch) need_root && watch ;;
+  *)
+    sed -n 's/^#   //p' "$0" >&2
+    exit 1
+    ;;
+esac

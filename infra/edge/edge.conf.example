@@ -1,0 +1,33 @@
+# Settings of the gateway on the VPS, /etc/lumen-edge/edge.conf. "lumen-edge install" makes
+# that file from this one. Limits of traffic work ten seconds after a change, the rest after
+# "sudo lumen-edge apply". Values stand as they are, without quotes.
+
+# Names of the site, separated by spaces. Requests with other names get no answer.
+EDGE_HOSTS=
+# The web server at home, address:port in the tunnel.
+HOME_UPSTREAM=
+# The same key as the API has, openssl rand -hex 32.
+EDGE_KEY=
+# What people enter while the site is closed. A new code ends all entered ones.
+EDGE_ACCESS_CODE=
+
+# Traffic in both directions, 1 GB is 10^9 bytes. After the first limit videos wait for the
+# next day (UTC), after the second one the ports 80 and 443 close until the next month,
+# after the third one the server turns itself off.
+EDGE_DAY_LIMIT_GB=80
+EDGE_MONTH_LIMIT_GB=2500
+EDGE_SHUTDOWN_GB=2800
+# The day when the plan began. In that month the limits are smaller, by the days that are left.
+EDGE_SERVER_SINCE=
+# Everything that the server sends together, and the same after a limit is reached.
+EDGE_RATE_MBIT=200
+EDGE_RATE_AFTER_LIMIT_MBIT=10
+
+# Videos on the disk.
+EDGE_CACHE_SIZE=33g
+EDGE_SSH_PORT=22
+EDGE_WIREGUARD_PORT=51820
+# For the command "open" and the notice for viewers.
+EDGE_TIMEZONE=Europe/Kyiv
+# An address that gets warnings as the body of a POST, for example a secret topic of ntfy.sh.
+EDGE_NOTIFY_URL=
