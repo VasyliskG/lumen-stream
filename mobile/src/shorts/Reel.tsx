@@ -100,6 +100,7 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
           scrollEventThrottle={16}
           onScroll={({ nativeEvent }) => {
             const page = pageAt(nativeEvent.contentOffset.y, height);
+            console.warn('REEL scroll', Math.round(nativeEvent.contentOffset.y), page, Date.now());
             if (page !== null) show(page);
           }}
           onScrollBeginDrag={() => {
@@ -107,6 +108,7 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
           }}
           onScrollEndDrag={({ nativeEvent: { contentOffset, velocity } }) => {
             const page = pageAfter(contentOffset.y, height, velocity?.y ?? 0);
+            console.warn('REEL end-drag', contentOffset.y / height, velocity?.y, page);
             flickedTo.current = Math.min(page, shorts.length);
           }}
           onMomentumScrollEnd={({ nativeEvent }) => {
@@ -114,6 +116,7 @@ export function Reel({ shorts, reporter, bottomInset, footer, onNearEnd, onRefre
             // movement and goes back to the nearest page.
             const page = flickedTo.current;
             flickedTo.current = null;
+            console.warn('REEL momentum-end', nativeEvent.contentOffset.y / height, page);
             if (page !== null && page !== pageAt(nativeEvent.contentOffset.y, height)) {
               list.current?.scrollToOffset({ offset: page * height, animated: true });
             }
