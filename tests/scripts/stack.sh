@@ -3,7 +3,7 @@
 # of a developer stays untouched.
 #
 #   tests/scripts/stack.sh up            rules only, images pass without a check
-#   tests/scripts/stack.sh up models     with both moderation models
+#   tests/scripts/stack.sh up models     with all moderation models
 #   tests/scripts/stack.sh demo          fills the running stack with the demo data
 #   tests/scripts/stack.sh compose ...   any docker compose command for this stack
 #   tests/scripts/stack.sh down          removes the stack with its data
