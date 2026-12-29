@@ -8,19 +8,29 @@
 #   lumen-edge set-usage DAY MONTH  correct the counter, in GB
 #   lumen-edge apply                use the changed settings from /etc/lumen-edge/edge.conf
 #   lumen-edge update               the same with a fresh image of nginx
+#   lumen-edge tunnel KEY ADDRESS   connect home: its public key, the static IP of this server
+#   lumen-edge certificate          ask for a certificate now, not in an hour
 #   lumen-edge unblock              forget all blocked addresses
 #   lumen-edge uninstall            remove everything except the settings and the counter
 #
-# The services use: firewall, tick, watch.
+# The services use: firewall, tick, watch. The tests use prepare-certificate.
 set -euo pipefail
 export LC_ALL=C
 
 readonly config=/etc/lumen-edge/edge.conf
 readonly data=/var/lib/lumen-edge
 readonly gate=$data/gate # the gateway reads this folder
+readonly acme=$data/acme # and the proofs for the authority from this one
+# Only root gets into the folder above, and the user of nginx in the container reads the file.
+readonly tls=/etc/lumen-edge/tls
+readonly nginx_user=101
 readonly program=/opt/lumen-edge
 readonly image=nginxinc/nginx-unprivileged:1.29-alpine
 readonly container=lumen-edge
+readonly tunnel=lumen-home # the network interface on this server, at home it is lumen-edge
+readonly tunnel_config=/etc/wireguard/$tunnel.conf
+readonly tunnel_key=/etc/lumen-edge/wireguard.key
+readonly edge_address=10.8.0.1 home_address=10.8.0.2
 readonly GB=1000000000
 readonly period=10     # seconds between two looks at the counter
 readonly permission=45 # seconds that videos stay open after a look
@@ -38,6 +48,7 @@ load_config() {
   EDGE_RATE_MBIT=200 EDGE_RATE_AFTER_LIMIT_MBIT=10 EDGE_CACHE_SIZE=33g
   EDGE_SSH_PORT=22 EDGE_WIREGUARD_PORT=51820 EDGE_INTERFACE='' EDGE_TIMEZONE=Europe/Kyiv
   EDGE_SERVER_SINCE='' EDGE_NOTIFY_URL='' EDGE_HOSTS='' EDGE_KEY='' EDGE_ACCESS_CODE='' HOME_UPSTREAM=''
+  EDGE_TUNNEL_MTU=1420 EDGE_ACME_URL=https://acme-v02.api.letsencrypt.org/directory EDGE_HOME_KEY=''
   local line name
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
@@ -48,7 +59,7 @@ load_config() {
   done <"$config"
 
   for name in EDGE_DAY_LIMIT_GB EDGE_MONTH_LIMIT_GB EDGE_SHUTDOWN_GB EDGE_RATE_MBIT \
-    EDGE_RATE_AFTER_LIMIT_MBIT EDGE_SSH_PORT EDGE_WIREGUARD_PORT; do
+    EDGE_RATE_AFTER_LIMIT_MBIT EDGE_SSH_PORT EDGE_WIREGUARD_PORT EDGE_TUNNEL_MTU; do
     [[ ${!name} =~ ^[1-9][0-9]{0,5}$ ]] || fail "$config: $name must be a whole number"
   done
   ((EDGE_MONTH_LIMIT_GB < EDGE_SHUTDOWN_GB)) || fail "$config: EDGE_SHUTDOWN_GB must be above EDGE_MONTH_LIMIT_GB"
@@ -159,8 +170,8 @@ table inet lumen_edge {
     ip6 saddr fe80::/10 udp dport 546 accept
     tcp dport $EDGE_SSH_PORT accept
     udp dport $EDGE_WIREGUARD_PORT accept
-    tcp dport { 80, 443 } ct state new add @conn4 { ip saddr ct count over 500 } drop
-    tcp dport { 80, 443 } ct state new add @conn6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 500 } drop
+    meta l4proto { tcp, udp } th dport { 80, 443 } ct state new add @conn4 { ip saddr ct count over 500 } drop
+    meta l4proto { tcp, udp } th dport { 80, 443 } ct state new add @conn6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 500 } drop
     tcp dport { 80, 443 } accept
     udp dport 443 accept
   }
@@ -193,6 +204,131 @@ limit_rate() { # interface, Mbit/s for everything together
   tc class replace dev "$1" parent 1:1 classid 1:20 htb rate "$(($2 * 750))kbit" ceil "$2mbit" quantum 15000 prio 1
   tc qdisc replace dev "$1" parent 1:10 handle 10: fq_codel
   tc qdisc replace dev "$1" parent 1:20 handle 20: fq_codel
+}
+
+# --- The tunnel ----------------------------------------------------------------------
+
+start_tunnel() { # uses EDGE_HOME_KEY
+  [[ -s $tunnel_key ]] || (umask 077 && wg genkey >"$tunnel_key")
+  install -d -m 700 /etc/wireguard
+  # Home has no public address, so it always begins, and its address is not known here.
+  (umask 077 && cat >"$tunnel_config") <<END
+[Interface]
+Address = $edge_address/32
+ListenPort = $EDGE_WIREGUARD_PORT
+PrivateKey = $(<"$tunnel_key")
+MTU = $EDGE_TUNNEL_MTU
+
+[Peer]
+PublicKey = $EDGE_HOME_KEY
+AllowedIPs = $home_address/32
+END
+  systemctl enable -q "wg-quick@$tunnel"
+  systemctl restart "wg-quick@$tunnel"
+}
+
+# The rules work before the cluster changes the addresses of packets, so its own rules
+# cannot open more. They come before the interface: without them there is no tunnel.
+print_home_config() { # address of this server
+  local port=${HOME_UPSTREAM##*:}
+  cat <<END
+# /etc/wireguard/lumen-edge.conf on the home server. The private key stays in its own file.
+[Interface]
+Address = $home_address/32
+MTU = $EDGE_TUNNEL_MTU
+# The gateway reaches only the port of the site, and only the gateway reaches this address.
+PreUp = nft 'add table inet lumen_tunnel; delete table inet lumen_tunnel; table inet lumen_tunnel { chain prerouting { type filter hook prerouting priority raw; policy accept; iifname != { "lo", "%i" } ip daddr $home_address drop; iifname != "%i" accept; ip daddr $home_address tcp dport $port accept; ip daddr $home_address icmp type { echo-request, echo-reply, destination-unreachable } accept; drop; }; }'
+PostUp = wg set %i private-key /etc/wireguard/lumen-edge.key
+PostDown = nft delete table inet lumen_tunnel
+
+[Peer]
+PublicKey = $(wg pubkey <"$tunnel_key")
+Endpoint = $1:$EDGE_WIREGUARD_PORT
+AllowedIPs = $edge_address/32
+PersistentKeepalive = 25
+END
+}
+
+connect_home() {
+  local settings
+  load_config
+  [[ ${1:-} =~ ^[A-Za-z0-9+/]{43}=$ && ${2:-} =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] ||
+    fail "say the public key of home and the static IPv4 address of this server"
+  [[ $HOME_UPSTREAM =~ ^10\.8\.0\.2:[0-9]{1,5}$ ]] || fail "$config: HOME_UPSTREAM must be $home_address:<port of the site>"
+  EDGE_HOME_KEY=$1
+  settings=$(grep -v '^EDGE_HOME_KEY=' "$config")
+  # A full disk must not leave a half of the settings.
+  (umask 077 && printf '%s\nEDGE_HOME_KEY=%s\n' "$settings" "$1" >"$config.new")
+  mv "$config.new" "$config"
+  start_tunnel
+  print_home_config "$2"
+}
+
+# --- The certificate -----------------------------------------------------------------
+
+save_certificate() { # certificates and the key come from the input
+  local new
+  new=$(mktemp "$tls/site.pem.XXXXXX")
+  cat >"$new"
+  chown "$nginx_user" "$new"
+  chmod 400 "$new"
+  sync "$new"
+  mv "$new" "$tls/site.pem"
+}
+
+# nginx does not start without a certificate, and the authority needs nginx. So the first one
+# is made here, no browser trusts it.
+prepare_certificate() {
+  local key certificate
+  install -d -m 755 "$tls" "$acme"
+  [[ ! -s $tls/site.pem ]] || return 0
+  key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)
+  certificate=$(openssl req -x509 -key /dev/stdin -days 1 -subj "/CN=lumen-edge temporary" <<<"$key")
+  save_certificate <<<"$certificate"$'\n'"$key"
+}
+
+days_of_certificate() {
+  local end
+  end=$(openssl x509 -in "$tls/site.pem" -noout -enddate)
+  echo $((($(date -d "${end#*=}" +%s) - $(date +%s)) / 86400))
+}
+
+# Every hour. certbot itself asks for a new certificate only when less than 30 days of the
+# old one are left, or when the names have changed.
+certificate() {
+  local name names=() domains=() folder live output days failed=''
+  load_config
+  [[ -n $EDGE_HOSTS ]] || return 0
+  exec 8>"$data/certificate-lock"
+  flock -w 300 8 || fail "another request for a certificate has not ended"
+  prepare_certificate
+  read -ra names <<<"$EDGE_HOSTS"
+  for name in "${names[@]}"; do domains+=(-d "$name"); done
+  folder=${EDGE_ACME_URL#https://}
+  # Its own folder for every authority: otherwise certbot keeps the certificate of a rehearsal.
+  folder=$data/certbot/${folder%%[/:]*}
+  install -d -m 700 "$data/certbot" "$folder"
+  if ! output=$(certbot certonly --non-interactive --agree-tos --register-unsafely-without-email \
+    --webroot --webroot-path "$acme" --server "$EDGE_ACME_URL" --cert-name site \
+    --keep-until-expiring --renew-with-new-domains --max-log-backups 10 \
+    --config-dir "$folder" --work-dir "$folder/work" --logs-dir "$folder/log" \
+    "${domains[@]}" 2>&1 8>&-); then
+    failed=yes
+    echo "$output" >&2
+  fi
+  live=$folder/live/site
+  if [[ -z $failed && -r $live/fullchain.pem ]] &&
+    ! cat "$live/fullchain.pem" "$live/privkey.pem" | cmp -s - "$tls/site.pem"; then
+    cat "$live/fullchain.pem" "$live/privkey.pem" | save_certificate
+    # nginx reads it again and closes no connection.
+    docker kill -s HUP "$container" >/dev/null || echo "the gateway does not run" >&2
+  fi
+  days=$(days_of_certificate)
+  if ((days < 10)) && [[ $(cat "$data/certificate-warned" 2>/dev/null) != "$(date -u +%F)" ]]; then
+    write_file "$data/certificate-warned" "$(date -u +%F)"
+    notify "the certificate of the site ends in $days days, see journalctl -u lumen-edge-certificate"
+  fi
+  [[ -z $failed ]] || fail "no new certificate"
 }
 
 # --- The decision --------------------------------------------------------------------
@@ -312,6 +448,7 @@ usage() {
   esac
   until=$(cat "$gate/open-until" 2>/dev/null || echo 0)
   if ((until > now)); then echo "Site: open until $(both_times "$until")"; else echo "Site: asks for the code"; fi
+  [[ ! -s $tls/site.pem ]] || echo "Certificate: $(days_of_certificate) days"
 }
 
 set_usage() {
@@ -337,9 +474,11 @@ run_gateway() { # arguments of docker run, then --, then the command
     --network host --cap-drop ALL --security-opt no-new-privileges --memory 1200m \
     -e EDGE_KEY -e EDGE_ACCESS_CODE -e "EDGE_HOSTS=$EDGE_HOSTS" -e "HOME_UPSTREAM=$HOME_UPSTREAM" \
     -e "EDGE_CACHE_SIZE=$EDGE_CACHE_SIZE" -e EDGE_LISTEN=80 -e 'EDGE_LISTEN_IPV6=[::]:80' \
+    -e EDGE_SCHEME=https -e EDGE_LISTEN_TLS=443 -e 'EDGE_LISTEN_TLS_IPV6=[::]:443' \
     -e NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     -v "$program/nginx.conf:/etc/nginx/nginx.conf:ro" -v "$program/edge.js:/etc/nginx/edge/edge.js:ro" \
     -v "$program/templates:/etc/nginx/templates:ro" -v "$gate:$gate:ro" \
+    -v "$tls:$tls:ro" -v "$acme:$acme:ro" \
     -v lumen-edge-cache:/var/cache/nginx "$image" "$@"
 }
 
@@ -349,6 +488,7 @@ apply() {
   [[ -n $HOME_UPSTREAM ]] || fail "$config: HOME_UPSTREAM is empty"
   ((${#EDGE_KEY} >= 32)) || fail "$config: EDGE_KEY must have at least 32 characters, the same as in the API"
   ((${#EDGE_ACCESS_CODE} >= 8)) || fail "$config: EDGE_ACCESS_CODE must have at least 8 characters"
+  prepare_certificate
   # A mistake must not replace a gateway that works.
   run_gateway --rm -- nginx -t -q || fail "nginx does not accept the settings, the old gateway goes on working"
   firewall
@@ -357,6 +497,7 @@ apply() {
   run_gateway -d --name "$container" --restart unless-stopped --log-driver journald -- \
     nginx -g 'daemon off;' >/dev/null
   echo "The gateway works with the settings from $config."
+  "$0" certificate || echo "There is no certificate yet, the next attempt is in an hour. Does the name lead to this server?" >&2
 }
 
 write_config() {
@@ -365,7 +506,7 @@ write_config() {
   code=$(tr -dc 'a-hjkmnp-z2-9' </dev/urandom | head -c 12 || true)
   install -d -m 700 /etc/lumen-edge
   (umask 077 && sed -e "s|^EDGE_HOSTS=.*|EDGE_HOSTS=${EDGE_HOSTS:-}|" \
-    -e "s|^HOME_UPSTREAM=.*|HOME_UPSTREAM=${HOME_UPSTREAM:-}|" \
+    -e "s|^HOME_UPSTREAM=.*|HOME_UPSTREAM=${HOME_UPSTREAM:-$home_address:30080}|" \
     -e "s|^EDGE_KEY=.*|EDGE_KEY=${EDGE_KEY:-}|" \
     -e "s|^EDGE_ACCESS_CODE=.*|EDGE_ACCESS_CODE=$code|" \
     -e "s|^EDGE_SERVER_SINCE=.*|EDGE_SERVER_SINCE=${EDGE_SERVER_SINCE:-$(date -u +%F)}|" \
@@ -381,7 +522,7 @@ can_sign_in_with_key() {
 }
 
 install_all() {
-  local here packages=(nftables iproute2 curl unattended-upgrades tzdata)
+  local here packages=(nftables iproute2 curl unattended-upgrades tzdata openssl certbot wireguard-tools)
   here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
   [[ -r /etc/debian_version ]] || fail "only Debian is supported"
   can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"
@@ -393,7 +534,8 @@ install_all() {
     install -d "$program/templates"
     install -m 755 "$here/lumen-edge" "$program/lumen-edge"
     install -m 644 "$here/nginx.conf" "$here/edge.js" "$here/edge.conf.example" "$program/"
-    install -m 644 "$here"/templates/*.template "$program/templates/"
+    cp -R "$here/templates/." "$program/templates/"
+    chmod -R u=rwX,go=rX "$program/templates"
   fi
   ln -sf "$program/lumen-edge" /usr/local/sbin/lumen-edge
   install -d -m 755 "$data" "$gate"
@@ -466,9 +608,32 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 END
+  install -m 644 /dev/stdin /etc/systemd/system/lumen-edge-certificate.service <<END
+[Unit]
+Description=Certificate of the gateway
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$program/lumen-edge certificate
+END
+  install -m 644 /dev/stdin /etc/systemd/system/lumen-edge-certificate.timer <<'END'
+[Unit]
+Description=Certificate of the gateway, every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target
+END
   systemctl daemon-reload
-  systemctl enable -q docker lumen-edge-firewall lumen-edge
-  systemctl restart lumen-edge-firewall lumen-edge
+  systemctl enable -q docker lumen-edge-firewall lumen-edge lumen-edge-certificate.timer
+  systemctl restart lumen-edge-firewall lumen-edge lumen-edge-certificate.timer
+  [[ -z $EDGE_HOME_KEY ]] || start_tunnel
 
   if [[ -z $EDGE_HOSTS || -z $HOME_UPSTREAM || -z $EDGE_KEY ]]; then
     echo "The server is protected. Fill in EDGE_HOSTS, HOME_UPSTREAM and EDGE_KEY in $config, then: sudo lumen-edge apply"
@@ -480,12 +645,13 @@ END
 
 uninstall_all() {
   load_config
-  systemctl disable -q --now lumen-edge lumen-edge-firewall || true
+  systemctl disable -q --now lumen-edge lumen-edge-firewall lumen-edge-certificate.timer "wg-quick@$tunnel" || true
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker volume rm -f lumen-edge-cache >/dev/null || true
   nft delete table inet lumen_edge 2>/dev/null || true
   tc qdisc del dev "$(interface)" root 2>/dev/null || true
   rm -f /etc/systemd/system/lumen-edge.service /etc/systemd/system/lumen-edge-firewall.service \
+    /etc/systemd/system/lumen-edge-certificate.{service,timer} "$tunnel_config" \
     /etc/ssh/sshd_config.d/00-lumen-edge.conf /etc/systemd/journald.conf.d/lumen-edge.conf \
     /etc/apt/apt.conf.d/52lumen-edge /etc/sysctl.d/60-lumen-edge.conf /usr/local/sbin/lumen-edge "$gate/video"
   rm -rf "$program"
@@ -493,7 +659,7 @@ uninstall_all() {
   systemctl daemon-reload
   systemctl reload ssh
   systemctl restart systemd-journald
-  echo "Removed. The settings are still in ${config%/*}, the counter in $data, the packages are installed."
+  echo "Removed. The settings and the keys are still in ${config%/*}, the counter and the certificate in $data, the packages are installed."
 }
 
 command=${1:-}
@@ -509,6 +675,9 @@ case $command in
   usage) need_root && usage ;;
   set-usage) need_root && set_usage "$@" ;;
   apply) need_root && apply ;;
+  tunnel) need_root && connect_home "$@" ;;
+  certificate) need_root && certificate ;;
+  prepare-certificate) need_root && prepare_certificate ;;
   update) need_root && docker pull -q "$image" && apply ;;
   unblock) need_root && docker restart "$container" >/dev/null ;;
   firewall) need_root && load_config && firewall ;;

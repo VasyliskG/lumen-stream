@@ -88,7 +88,7 @@ before(async () => {
   docker(
     ...['run', '-d', '--name', `${name}-edge`, '--network', `container:${name}-server`, '--cap-drop', 'ALL'],
     ...Object.entries(settings).flatMap((pair) => ['-e', pair.join('=')]),
-    ...['-e', 'EDGE_LISTEN=80', '-e', 'EDGE_LISTEN_IPV6=[::]:80', '-e', 'EDGE_CACHE_SIZE=200m'],
+    ...['-e', 'EDGE_SCHEME=http', '-e', 'EDGE_LISTEN=80', '-e', 'EDGE_LISTEN_IPV6=[::]:80', '-e', 'EDGE_CACHE_SIZE=200m'],
     ...['-e', 'NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1', ...mounts, '-v', `${name}:/var/lib/lumen-edge:ro`, image],
   );
   assert.equal(run('set-usage', '0', '0').status, 0);
@@ -194,6 +194,10 @@ test('without the counter the permission for videos is not renewed', () => {
   }
   // The ports close as well when nobody repairs it for an hour.
   assert.match(inServer('nft', 'list', 'set', 'inet', 'lumen_edge', 'web'), /80 timeout 1h expires (59m|1h)/);
+});
+
+test('connections of HTTP/3 are counted like the ones of TCP', () => {
+  assert.match(inServer('nft', 'list', 'chain', 'inet', 'lumen_edge', 'input'), /meta l4proto \{ (tcp, udp|6, 17) \} th dport \{ 80, 443 \} ct state new add @conn4/);
 });
 
 test('a warning comes once, the first month is shorter', () => {

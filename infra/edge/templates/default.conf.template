@@ -6,7 +6,7 @@ proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=media:32m max_size=
 
 resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
 
-# The web server at home. With DYP-64 this is its address in WireGuard.
+# The web server at home. On a VPS this is its address in WireGuard.
 upstream home {
     zone home 128k;
     server ${HOME_UPSTREAM} resolve;
@@ -56,6 +56,10 @@ limit_conn_status 429;
 limit_req_log_level info;
 limit_conn_log_level info;
 
+# With https: the certificate, the way from HTTP and the server for foreign names. With http
+# there is no such file.
+include /etc/nginx/conf.d/${EDGE_SCHEME}/servers*.conf;
+
 # Requests by the IP address or with a foreign name are closed without an answer.
 server {
     listen ${EDGE_LISTEN} default_server;
@@ -65,9 +69,7 @@ server {
 }
 
 server {
-    # DYP-64 adds HTTPS and HTTP/3 here.
-    listen ${EDGE_LISTEN};
-    listen ${EDGE_LISTEN_IPV6};
+    include /etc/nginx/conf.d/${EDGE_SCHEME}/site.conf;
     server_name ${EDGE_HOSTS};
     absolute_redirect off;
     # The API accepts no more. Only an upload has a larger body.
@@ -91,8 +93,8 @@ server {
 
     proxy_http_version 1.1;
     proxy_set_header Connection "";
-    # The signature of the storage covers the host.
-    proxy_set_header Host $http_host;
+    # The signature of the storage covers the host. $http_host is empty in HTTP/3.
+    proxy_set_header Host $host$is_request_port$request_port;
     # The API takes the address of the viewer from the end of this list.
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
@@ -126,17 +128,24 @@ server {
     }
 
     location ^~ /media/ {
+        # nginx checks the size here, before it knows that this is an upload.
+        client_max_body_size 500m;
         # An upload has no signature of the gateway and other limits.
         error_page 418 = @upload;
         if ($request_method = PUT) {
             return 418;
         }
-        # nginx checks the size before it knows that this is an upload, so the large size
-        # stands here, and other requests may have no body at all.
-        client_max_body_size 500m;
-        if ($http_content_length$http_transfer_encoding ~ "[^0]") {
+        if ($http_content_length ~ "[^0]") {
             return 400;
         }
+        error_page 420 = @file;
+        return 420;
+    }
+
+    location @file {
+        # Only an upload may have a body. One without its length is seen only while it comes, so
+        # the smallest limit stands here; zero would mean "no limit".
+        client_max_body_size 1;
         # Before the cache: a file in it needs a right link as well.
         if ($edge_access = "") {
             return 403;
@@ -154,12 +163,12 @@ server {
         error_log /dev/null;
 
         # Other methods never see the rules above, only this block.
-        limit_except GET PUT {
+        limit_except GET {
             deny all;
         }
         proxy_pass http://home;
         proxy_set_header Connection "";
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         # A link needs no session, and players send the key of the session everywhere.
@@ -208,7 +217,7 @@ server {
         proxy_pass http://home;
         proxy_request_buffering off;
         proxy_set_header Connection "";
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Authorization "";
@@ -225,6 +234,7 @@ server {
         proxy_request_buffering off;
         # Events of the API must come at once.
         proxy_buffering off;
+        error_page 502 504 = @home-down;
     }
 
     # Pages and pictures for moderators. Nothing of this is kept.
@@ -234,11 +244,23 @@ server {
         proxy_request_buffering off;
         proxy_buffering off;
         proxy_set_header Connection "";
-        proxy_set_header Host $http_host;
+        proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Accept-Encoding $edge_accept_encoding;
         # While videos are paused, every page says why.
         sub_filter "<body>" "<body>$edge_notice";
+        # Home answers with a page at once. A connection that was open before a break of the
+        # tunnel looks fine, so only this time ends it.
+        proxy_read_timeout 5s;
+        error_page 502 504 = @home-down;
+    }
+
+    # Only for errors of the gateway itself: what home answers stays as it is.
+    location @home-down {
+        add_header Cache-Control no-store always;
+        add_header Retry-After 30 always;
+        add_header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+        js_content edge.homeDownPage;
     }
 }

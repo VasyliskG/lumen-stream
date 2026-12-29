@@ -55,6 +55,7 @@ export async function startGateway(home: Server, env: Record<string, string>, op
   const all = {
     EDGE_KEY: key,
     EDGE_HOSTS: '127.0.0.1',
+    EDGE_SCHEME: 'http',
     EDGE_LISTEN: `127.0.0.1:${port}`,
     EDGE_LISTEN_IPV6: `[::1]:${port}`,
     HOME_UPSTREAM: `127.0.0.1:${await listen(home)}`,

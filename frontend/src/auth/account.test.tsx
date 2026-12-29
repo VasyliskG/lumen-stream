@@ -20,7 +20,9 @@ describe('forgotten password', () => {
     const calls = mockServer({ 'POST /auth/password-reset': { status: 202 } });
     const { actions } = openPage('/login');
     await actions.click(await screen.findByRole('link', { name: 'Забули пароль?' }));
-    await actions.type(await screen.findByLabelText('Електронна пошта'), user.email);
+    // The page of the sign-in has a field with the same name.
+    await screen.findByRole('heading', { name: 'Скидання пароля' });
+    await actions.type(screen.getByLabelText('Електронна пошта'), user.email);
     await actions.click(screen.getByRole('button', { name: 'Надіслати посилання' }));
 
     expect(await screen.findByText(/Якщо акаунт із поштою olena@example.com існує/)).toBeVisible();

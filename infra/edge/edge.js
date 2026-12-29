@@ -161,8 +161,7 @@ function notice() {
 
 /** The notice can be put only into a page that is not compressed. */
 function acceptEncoding(r) {
-  const isPage = (r.headersIn.Accept || '').indexOf('text/html') >= 0;
-  return isPage && !videoState().isOpen ? '' : r.headersIn['Accept-Encoding'] || '';
+  return wantsPage(r) && !videoState().isOpen ? '' : r.headersIn['Accept-Encoding'] || '';
 }
 
 // The path of a file starts with "/", so its signature never fits here. With a new code the
@@ -180,43 +179,62 @@ function isClosed(r) {
   return Number(read('open-until')) > now() || hasCode(r) ? '' : 'yes';
 }
 
-const page = (action, message) => `<!doctype html>
+const page = (title, content, head) => `<!doctype html>
 <html lang="uk">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>lumen-stream</title>
+${head || ''}<title>lumen-stream</title>
 <style>
 body { font: 1rem/1.5 system-ui, sans-serif; max-width: 22rem; margin: 15vh auto; padding: 0 1rem }
 input, button { font: inherit; width: 100%; box-sizing: border-box; padding: .6rem; margin-top: .5rem }
 </style>
 </head>
 <body>
-<h1>Сайт закрито</h1>
-<p>Це навчальний проєкт. Щоб увійти, введіть код доступу.</p>
+<h1>${title}</h1>
+${content}
+</body>
+</html>
+`;
+
+const codeForm = (action, message) => `<p>Це навчальний проєкт. Щоб увійти, введіть код доступу.</p>
 ${message ? `<p role="alert"><strong>${message}</strong></p>` : ''}
 <form method="post" action="${action}">
 <label>Код доступу
 <input name="code" type="password" autocomplete="current-password" required autofocus></label>
 <button>Увійти</button>
-</form>
-</body>
-</html>
-`;
+</form>`;
+
+const wantsPage = (r) => (r.headersIn.Accept || '').indexOf('text/html') >= 0;
 
 function send(r, status, next, message) {
   r.headersOut['Content-Type'] = 'text/html; charset=utf-8';
-  r.return(status, page(`/edge-access?next=${encodeURIComponent(next)}`, message));
+  r.return(status, page('Сайт закрито', codeForm(`/edge-access?next=${encodeURIComponent(next)}`, message)));
 }
 
 function closedPage(r) {
-  if ((r.headersIn.Accept || '').indexOf('text/html') < 0) {
+  if (!wantsPage(r)) {
     r.headersOut['Content-Type'] = 'application/json';
     r.return(403, '{"error":"the site is closed, open its main page and enter the code"}');
     return;
   }
   send(r, 403, r.method === 'GET' ? r.variables.request_uri : '/', '');
+}
+
+/** The home server is off, or the tunnel is broken. The page asks again by itself. */
+function homeDownPage(r) {
+  if (!wantsPage(r)) {
+    r.headersOut['Content-Type'] = 'application/json';
+    r.return(503, '{"error":"the home server does not answer, try again later"}');
+    return;
+  }
+  r.headersOut['Content-Type'] = 'text/html; charset=utf-8';
+  r.return(503, page(
+    'Сервер тимчасово недоступний',
+    '<p>Сторінка сама спробує відкритися ще раз за пів хвилини.</p>',
+    '<meta http-equiv="refresh" content="30">\n',
+  ));
 }
 
 /** Only a path of this site: "//host" and "/\host" lead to another one. */
@@ -257,6 +275,7 @@ export default {
   cacheControl,
   closedPage,
   enter,
+  homeDownPage,
   isBlocked,
   isClosed,
   keyAll,

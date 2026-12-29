@@ -1,0 +1,3 @@
+# The site without HTTPS, only for the local stack.
+listen ${EDGE_LISTEN};
+listen ${EDGE_LISTEN_IPV6};

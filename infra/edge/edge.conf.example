@@ -4,7 +4,7 @@
 
 # Names of the site, separated by spaces. Requests with other names get no answer.
 EDGE_HOSTS=
-# The web server at home, address:port in the tunnel.
+# The web server at home, address:port in the tunnel. Home is always 10.8.0.2.
 HOME_UPSTREAM=
 # The same key as the API has, openssl rand -hex 32.
 EDGE_KEY=
@@ -27,6 +27,13 @@ EDGE_RATE_AFTER_LIMIT_MBIT=10
 EDGE_CACHE_SIZE=33g
 EDGE_SSH_PORT=22
 EDGE_WIREGUARD_PORT=51820
+# The public key of home, "lumen-edge tunnel" writes it.
+EDGE_HOME_KEY=
+# The largest packet in the tunnel: the one of the way home minus 60 bytes of WireGuard.
+EDGE_TUNNEL_MTU=1420
+# Who gives the certificate. For rehearsals, without limits but also without trust of
+# browsers: https://acme-staging-v02.api.letsencrypt.org/directory
+EDGE_ACME_URL=https://acme-v02.api.letsencrypt.org/directory
 # For the command "open" and the notice for viewers.
 EDGE_TIMEZONE=Europe/Kyiv
 # An address that gets warnings as the body of a POST, for example a secret topic of ntfy.sh.
