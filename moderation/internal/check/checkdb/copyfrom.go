@@ -77,6 +77,7 @@ func (r iteratorForAddItems) Values() ([]any, error) {
 		r.rows[0].Kind,
 		r.rows[0].Body,
 		r.rows[0].ImageKey,
+		r.rows[0].Words,
 	}, nil
 }
 
@@ -85,5 +86,5 @@ func (r iteratorForAddItems) Err() error {
 }
 
 func (q *Queries) AddItems(ctx context.Context, arg []AddItemsParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"check_items"}, []string{"check_id", "position", "label", "kind", "body", "image_key"}, &iteratorForAddItems{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"check_items"}, []string{"check_id", "position", "label", "kind", "body", "image_key", "words"}, &iteratorForAddItems{rows: arg})
 }
