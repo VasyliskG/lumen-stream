@@ -35,7 +35,7 @@ WHERE p.id = sqlc.arg(id)
   AND ((p.is_public AND p.status = 'published') OR p.owner_id = sqlc.narg(viewer_id)::uuid);
 
 -- name: ListVideos :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM playlist_items i

@@ -139,7 +139,20 @@ SET status = $2, attempts = $3, last_error = $4, updated_at = now()
 WHERE video_id = $1;
 
 -- name: SaveProcessed :exec
-UPDATE videos SET status = 'moderation', duration_ms = $2, thumbnail_key = $3 WHERE id = $1;
+UPDATE videos
+SET status = 'moderation', duration_ms = $2, thumbnail_key = $3, width = $4, height = $5, is_short = $6
+WHERE id = $1;
+
+-- name: ListUnmeasured :many
+-- Videos processed before their size was stored, with the best quality of each.
+SELECT DISTINCT ON (v.id) v.id, v.duration_ms::integer AS duration_ms, r.playlist_key
+FROM videos v
+JOIN video_renditions r ON r.video_id = v.id
+WHERE v.width IS NULL AND v.duration_ms IS NOT NULL
+ORDER BY v.id, r.height DESC;
+
+-- name: SaveSize :execrows
+UPDATE videos SET width = $2, height = $3, is_short = $4 WHERE id = $1 AND width IS NULL;
 
 -- name: DeleteRenditions :exec
 DELETE FROM video_renditions WHERE video_id = $1;

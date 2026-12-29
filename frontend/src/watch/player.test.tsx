@@ -40,6 +40,7 @@ const card = (id: string, title: string): VideoCard => ({
   channel: video.channel,
   thumbnailUrl: null,
   durationMs: 60_000,
+  isShort: false,
   viewCount: 5,
   publishedAt: '2026-12-20T09:00:00Z',
 });

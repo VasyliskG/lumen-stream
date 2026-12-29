@@ -16,16 +16,25 @@ ON CONFLICT DO NOTHING
 RETURNING id;
 
 -- name: SaveProgress :exec
--- An event that comes late does not reopen a view that is already finished.
-INSERT INTO watch_progress (user_id, video_id, position_ms, is_finished)
+-- An event that comes late does not reopen a view that is already finished. A viewing
+-- adds one to finish_count, however many times it says that it is finished.
+INSERT INTO watch_progress AS p (user_id, video_id, position_ms, is_finished, finish_count, skipped_at)
 SELECT sqlc.arg(user_id)::uuid, sqlc.arg(video_id)::uuid, sqlc.arg(position_ms)::integer,
-       sqlc.arg(is_finished)::boolean
+       sqlc.arg(is_finished)::boolean, sqlc.arg(is_finished)::boolean::integer,
+       CASE WHEN sqlc.arg(is_skipped)::boolean THEN now() END
 WHERE sqlc.arg(is_finished)::boolean OR NOT EXISTS (
     SELECT 1 FROM watch_events e
     WHERE e.user_id = sqlc.arg(user_id) AND e.video_id = sqlc.arg(video_id)
       AND e.view_id = sqlc.arg(view_id) AND e.kind = 'finish')
 ON CONFLICT (user_id, video_id) DO UPDATE
-SET position_ms = excluded.position_ms, is_finished = excluded.is_finished, watched_at = excluded.watched_at;
+SET position_ms = excluded.position_ms, is_finished = excluded.is_finished, watched_at = excluded.watched_at,
+    finish_count = p.finish_count + CASE WHEN EXISTS (
+        SELECT 1 FROM watch_events e
+        WHERE e.user_id = sqlc.arg(user_id) AND e.video_id = sqlc.arg(video_id)
+          AND e.view_id = sqlc.arg(view_id) AND e.kind = 'finish' AND e.id <> sqlc.arg(event_id)::bigint)
+        THEN 0 ELSE excluded.finish_count END,
+    -- Whoever has watched to the end later has changed their mind.
+    skipped_at = CASE WHEN NOT excluded.is_finished THEN COALESCE(excluded.skipped_at, p.skipped_at) END;
 
 -- name: CountView :exec
 -- The view counts when it is finished, or when both the clock and the position
@@ -49,7 +58,7 @@ WITH counted AS (
 UPDATE videos v SET view_count = v.view_count + 1 FROM counted WHERE v.id = counted.video_id;
 
 -- name: ListHistory :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
        p.position_ms, p.is_finished, p.watched_at

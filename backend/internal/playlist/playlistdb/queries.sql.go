@@ -242,7 +242,7 @@ func (q *Queries) ListPlaylists(ctx context.Context, arg ListPlaylistsParams) ([
 }
 
 const listVideos = `-- name: ListVideos :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM playlist_items i
@@ -257,6 +257,7 @@ type ListVideosRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -278,6 +279,7 @@ func (q *Queries) ListVideos(ctx context.Context, playlistID uuid.UUID) ([]ListV
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,

@@ -269,7 +269,7 @@ make up
 ```
 
 - **It sees** only nudity and sex, and only as a whole: one probability for a picture that is squeezed to 224x224 pixels. A small detail in a large picture can be lost.
-- **It does not see** violence, blood, weapons, drugs, hate symbols or text inside a picture. It gives no finding for them, so with this model alone such a video is published. Frames are samples: at most 12 for a video, so a short scene between them is not checked.
+- **It does not see** violence, blood, weapons, drugs, hate symbols or text inside a picture. It gives no finding for them, so with this model alone such a video is published. Frames are samples: at most 12 for a video and 15 for a [short one](#short-videos), so a short scene between them is not checked.
 - **Quality.** The authors publish one number, an accuracy of 98 % on their own closed set. They give no recall and no precision, and we have measured neither: that needs a collection of explicit images, which this project does not download. So nobody knows here how much the model misses. We measured only [false alarms](experiments/onnx/README.md#false-alarms-of-the-image-model): 1 of 217 neutral photos (beach, sport, faces) and 1 of 162 frames of the demo videos got 0.5 or more.
 - **Thresholds.** On the page `/moderation/rules` set `nsfw` to 80 % for review and 100 % for reject. With the default 50 % a frozen drop of water in the demo data waits for a moderator (0.72). With the default 90 % for reject a photo of a wounded face would be rejected (0.99), so leave that decision to a person. 80 % was chosen by neutral images only; it can also let more explicit ones through. For a strict site keep 50 %.
 - **Broken images** get `review`, not an error: browsers open some files that Go cannot, so a person should look. The same goes for animations, where only the first picture would be checked, and for images with more than 16 megapixels or a side over 16384. The size is read before unpacking, because a file of a few kilobytes can unpack to gigabytes. One image takes at most about 250 MB while it is unpacked.
@@ -421,7 +421,7 @@ On the page `/moderation/rules` they change the rules and thresholds that the se
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 
-While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video. Clearing the history does not change the number of views.
+While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video, so a short video that plays in a circle adds one view. Clearing the history does not change the number of views.
 
 Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one, after the check of its title, to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
@@ -462,7 +462,7 @@ All tabs of a browser share one stream with the Web Locks API, because a browser
 
 ### Demo data
 
-`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
+`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. Fifteen of the videos are upright excerpts of the same films for the feed of short videos. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
 
 The platform must be connected to the moderation service, and here the key also needs the scope `configure`, because the command adds two rules. For the Docker stack:
 
@@ -512,7 +512,7 @@ The new list replaces the old one in one transaction, and only one worker counts
 
 ### Personal feed
 
-The home page is a feed, `GET /feed`; the catalog with categories, search and sorting is at `/videos`, and its old addresses lead there. The feed is made at the moment of the request ([diagram](docs/diagrams/feed.puml)), so a like changes it at the next visit. Only the similarities of videos are counted in advance.
+The home page is a feed of ordinary videos, `GET /feed`; [short ones](#short-videos) have their own. The catalog with categories, search and sorting is at `/videos`, and its old addresses lead there. The feed is made at the moment of the request ([diagram](docs/diagrams/feed.puml)), so a like changes it at the next visit. Only the similarities of videos are counted in advance.
 
 Every ten places are filled in the same way. When a list ends, the next one takes its places:
 
@@ -530,6 +530,25 @@ Every ten places are filled in the same way. When a list ends, the next one take
 - **Freshness.** Votes of the viewer are read every time. The list of videos, their popularity and the factors below stay in the memory of the API for a minute.
 
 **Signals of moderation.** The score of a video is multiplied by a factor of its channel, `1 - (rejected / decided - 0.2)`, but not less than 0.5 and not more than 1. It counts the videos with a decision in the last 90 days, and only the last decision about each. Fewer than two rejected videos change nothing. A video whose current version a moderator has approved always has the factor 1: the decision of a person has priority. The formula is in `backend/internal/recommendation/penalty.go`; search, the catalog, subscriptions and the page of the channel do not use it.
+
+### Short videos
+
+An upright video of at most a minute is short; the author does not choose it. The rule is only in `Info.IsShort` of `backend/internal/media`: the height is more than the width after the rotation that a phone writes into the file, and one second more is allowed, because files round their length. The worker stores the size and the result with the video. Between 8 and 15 frames of a short video go to moderation, one every 4 seconds or more often.
+
+`GET /shorts` is the feed of short videos. One item has everything to show and play a video. `start` puts a given video first, for links. The feed is made and saved like the personal one, with these differences:
+
+- **Interest** is a view to the end, not to the half. Two or more full views count twice. The clients send every round with a new `viewId`.
+- **Skipped** means that the viewer went on in less than 3 seconds; the client sends the event `skip`. The video does not come back, and the scores of similar ones are multiplied by `1 / (1 + sum of similarities to the skipped videos)`, but not less than 0.5. One skip takes away less than a quarter when only the topics are common. The last 100 skips count. Clearing the history forgets them.
+- **Both feeds** learn from all votes: a like of an ordinary video about mountains also raises short ones about mountains.
+
+The catalog, the search and the page of a channel have the parameter `format`: `all`, `regular` or `short`.
+
+Videos processed before the platform stored the size do not count as short. Run this once after the update; a repeated run reads only the videos that are still without a size:
+
+```bash
+cd backend && go run ./cmd/worker measure-videos                              # local server
+docker compose -f infra/compose.yaml exec worker /worker measure-videos       # Docker stack
+```
 
 ### Evaluation of recommendations
 

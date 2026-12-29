@@ -3,7 +3,8 @@
 // sends them, the comments and the names to moderation, notifies users, counts
 // similar videos and removes the files of deleted videos.
 //
-//	worker healthcheck  check that the running worker is alive (container probe)
+//	worker healthcheck     check that the running worker is alive (container probe)
+//	worker measure-videos  store the size of the videos processed before it was kept
 package main
 
 import (
@@ -49,9 +50,30 @@ func dispatch(args []string) error {
 		return run()
 	case args[0] == "healthcheck" && len(args) == 1:
 		return healthcheck(aliveFile(), time.Now())
+	case args[0] == "measure-videos" && len(args) == 1:
+		return measureVideos()
 	default:
-		return errors.New("usage: worker [healthcheck]")
+		return errors.New("usage: worker [healthcheck | measure-videos]")
 	}
+}
+
+func measureVideos() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	files, err := storage.New(cfg.Storage)
+	if err != nil {
+		return err
+	}
+	return video.NewProcessor(pool, files, cfg.Logger()).MeasureOld(ctx)
 }
 
 func run() error {

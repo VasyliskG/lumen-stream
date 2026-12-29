@@ -105,6 +105,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/subscriptions", s.signedIn(s.listSubscriptions))
 
 	mux.HandleFunc("GET /api/v1/feed", s.maybeSignedIn(s.getFeed))
+	mux.HandleFunc("GET /api/v1/shorts", s.maybeSignedIn(s.getShorts))
 	mux.HandleFunc("GET /api/v1/videos", s.searchVideos)
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))

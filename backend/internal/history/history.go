@@ -27,6 +27,9 @@ var ErrNotFound = errors.New("video is not in the history")
 // minWatchMs is how long an unfinished video plays before the view counts.
 const minWatchMs int32 = 10_000
 
+// maxSkipMs is how early a viewer leaves a short video that does not interest them.
+const maxSkipMs int32 = 3_000
+
 // thumbnailTTL is how long the links to pictures work.
 const thumbnailTTL = time.Hour
 
@@ -38,6 +41,8 @@ const (
 	KindStart    Kind = "start"
 	KindProgress Kind = "progress"
 	KindFinish   Kind = "finish"
+	// KindSkip means that the viewer went on to the next short video at once.
+	KindSkip Kind = "skip"
 )
 
 // Event is a message of the player. One viewing keeps its ViewID.
@@ -52,13 +57,15 @@ func (e Event) validate() error {
 	if e.ViewID == uuid.Nil {
 		c.Fail("viewId", "is required")
 	}
-	if e.Kind != KindStart && e.Kind != KindProgress && e.Kind != KindFinish {
-		c.Fail("kind", "must be start, progress or finish")
+	if e.Kind != KindStart && e.Kind != KindProgress && e.Kind != KindFinish && e.Kind != KindSkip {
+		c.Fail("kind", "must be start, progress, finish or skip")
 	}
 	if e.PositionMs == nil {
 		c.Fail("positionMs", "is required")
 	} else if *e.PositionMs < 0 {
 		c.Fail("positionMs", "must not be negative")
+	} else if e.Kind == KindSkip && *e.PositionMs >= maxSkipMs {
+		c.Fail("positionMs", "must be less than 3000 in a skip")
 	}
 	return c.Err()
 }
@@ -125,8 +132,8 @@ func (s *Service) Record(ctx context.Context, viewer video.Viewer, videoID uuid.
 			return fmt.Errorf("add watch event: %w", err)
 		}
 		err = q.SaveProgress(ctx, historydb.SaveProgressParams{
-			UserID: userID, VideoID: videoID, ViewID: e.ViewID,
-			PositionMs: position, IsFinished: e.Kind == KindFinish,
+			UserID: userID, VideoID: videoID, ViewID: e.ViewID, EventID: eventID,
+			PositionMs: position, IsFinished: e.Kind == KindFinish, IsSkipped: e.Kind == KindSkip,
 		})
 		if err != nil {
 			return fmt.Errorf("save progress: %w", err)
@@ -163,7 +170,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, before *page.Posit
 	for _, r := range rows {
 		item := Item{
 			Video: catalog.Card{
-				ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
+				ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, IsShort: r.IsShort, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
 				Channel: catalog.Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
 			},
 			PositionMs: r.PositionMs, IsFinished: r.IsFinished, WatchedAt: r.WatchedAt,

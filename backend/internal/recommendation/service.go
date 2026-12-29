@@ -75,7 +75,7 @@ func (s *Service) Similar(ctx context.Context, viewer video.Viewer, id uuid.UUID
 
 func (s *Service) card(ctx context.Context, r recommendationdb.ListSimilarRow) (catalog.Card, error) {
 	card := catalog.Card{
-		ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
+		ID: r.ID, Title: r.Title, DurationMs: r.DurationMs, IsShort: r.IsShort, ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
 		Channel: catalog.Channel{ID: r.ChannelID, Handle: r.ChannelHandle, Title: r.ChannelTitle},
 	}
 	if r.ThumbnailKey != nil {

@@ -28,3 +28,11 @@ func TestChannelFactor(t *testing.T) {
 		}
 	}
 }
+
+func TestSkipFactor(t *testing.T) {
+	for similarity, want := range map[float64]float64{0: 1, 0.25: 0.8, 1: 0.5, 30: 0.5} {
+		if got := skipFactor(similarity); math.Abs(got-want) > 1e-9 {
+			t.Errorf("similarity %v: %v, want %v", similarity, got, want)
+		}
+	}
+}

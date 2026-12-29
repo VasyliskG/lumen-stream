@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -32,12 +33,23 @@ var inputLimits = []string{
 	"-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
 }
 
-// Info describes a source file.
+// Info describes a source file. The size is the one that viewers see: a phone writes
+// an upright video as a lying one with a mark to turn it.
 type Info struct {
 	Duration time.Duration
 	Width    int
 	Height   int
 	HasAudio bool
+}
+
+// maxShort is the longest video for the feed of short ones.
+const maxShort = time.Minute
+
+// IsShort reports whether the video belongs to the feed of short ones: it is upright
+// and lasts at most a minute. Authors do not choose it. Files round their length, so
+// a video of exactly a minute may look a little longer.
+func (i Info) IsShort() bool {
+	return i.Height > i.Width && i.Duration <= maxShort+durationSlack
 }
 
 // shortSide is what people call the quality: 720p is 1280x720 or 720x1280.
@@ -48,7 +60,7 @@ func (i Info) shortSide() int {
 // Probe reads the properties of a file.
 func Probe(ctx context.Context, path string) (Info, error) {
 	args := append([]string{"-v", "error"}, inputLimits...)
-	args = append(args, "-show_entries", "format=duration:stream=codec_type,width,height,duration:stream_disposition=attached_pic",
+	args = append(args, "-show_entries", "format=duration:stream=codec_type,width,height,duration:stream_disposition=attached_pic:stream_side_data=rotation",
 		"-of", "json", path)
 	out, err := run(ctx, "ffprobe", args...)
 	if err != nil {
@@ -69,6 +81,9 @@ func Probe(ctx context.Context, path string) (Info, error) {
 			Disposition struct {
 				AttachedPicture int `json:"attached_pic"`
 			} `json:"disposition"`
+			SideData []struct {
+				Rotation float64 `json:"rotation"`
+			} `json:"side_data_list"`
 		} `json:"streams"`
 	}
 	if err := json.Unmarshal(out, &probe); err != nil {
@@ -82,6 +97,11 @@ func Probe(ctx context.Context, path string) (Info, error) {
 			info.HasAudio = true
 		case s.Type == "video" && s.Disposition.AttachedPicture == 0 && info.Width == 0:
 			info.Width, info.Height = s.Width, s.Height
+			for _, data := range s.SideData {
+				if int(math.Round(data.Rotation/90))%2 != 0 {
+					info.Width, info.Height = s.Height, s.Width
+				}
+			}
 		}
 	}
 	if info.Width == 0 {
@@ -96,6 +116,28 @@ func Probe(ctx context.Context, path string) (Info, error) {
 	}
 	info.Duration = time.Duration(seconds * float64(time.Second))
 	return info, nil
+}
+
+// SegmentSize reads the size of the picture from a segment that Convert has made.
+func SegmentSize(ctx context.Context, path string) (width, height int, err error) {
+	out, err := run(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mpegts",
+		"-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", path)
+	if err != nil {
+		return 0, 0, err
+	}
+	var probe struct {
+		Streams []struct {
+			Width  int `json:"width"`
+			Height int `json:"height"`
+		} `json:"streams"`
+	}
+	if err := json.Unmarshal(out, &probe); err != nil {
+		return 0, 0, fmt.Errorf("read ffprobe output: %w", err)
+	}
+	if len(probe.Streams) == 0 || probe.Streams[0].Width <= 0 || probe.Streams[0].Height <= 0 {
+		return 0, 0, ErrNotVideo
+	}
+	return probe.Streams[0].Width, probe.Streams[0].Height, nil
 }
 
 // run starts a program without the environment of the server, so a flaw in a

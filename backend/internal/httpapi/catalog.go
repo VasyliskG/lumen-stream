@@ -31,6 +31,7 @@ type videoCardBody struct {
 	Channel      channelRefBody `json:"channel"`
 	ThumbnailURL *string        `json:"thumbnailUrl"`
 	DurationMs   int32          `json:"durationMs"`
+	IsShort      bool           `json:"isShort"`
 	ViewCount    int64          `json:"viewCount"`
 	PublishedAt  time.Time      `json:"publishedAt"`
 }
@@ -38,8 +39,24 @@ type videoCardBody struct {
 func newVideoCardBody(c catalog.Card) videoCardBody {
 	return videoCardBody{
 		ID: c.ID, Title: c.Title, Channel: channelRefBody(c.Channel), ThumbnailURL: c.ThumbnailURL,
-		DurationMs: c.DurationMs, ViewCount: c.ViewCount, PublishedAt: c.PublishedAt,
+		DurationMs: c.DurationMs, IsShort: c.IsShort, ViewCount: c.ViewCount, PublishedAt: c.PublishedAt,
 	}
+}
+
+// readFormat reads which videos a list has. Nil means all of them.
+func readFormat(w http.ResponseWriter, r *http.Request) (isShort *bool, ok bool) {
+	short := false
+	switch r.URL.Query().Get("format") {
+	case "", "all":
+		return nil, true
+	case "short":
+		short = true
+	case "regular":
+	default:
+		writeError(w, http.StatusBadRequest, "format must be all, regular or short")
+		return nil, false
+	}
+	return &short, true
 }
 
 // isText reports whether PostgreSQL accepts the value.
@@ -73,6 +90,9 @@ func (s *server) searchVideos(w http.ResponseWriter, r *http.Request) {
 		category := int16(id)
 		f.CategoryID = &category
 	}
+	if f.IsShort, ok = readFormat(w, r); !ok {
+		return
+	}
 	if raw := query.Get("sort"); raw != "" {
 		f.Sort = catalog.Sort(raw)
 		if !f.Sort.Valid() {
@@ -100,6 +120,10 @@ func (s *server) listChannelVideos(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	isShort, ok := readFormat(w, r)
+	if !ok {
+		return
+	}
 	before, limit, ok := readPage(w, r)
 	if !ok || !s.allow(w, r, catalogLimit, s.clientIP(r)) {
 		return
@@ -108,7 +132,7 @@ func (s *server) listChannelVideos(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	cards, next, err := s.Catalog.ChannelVideos(r.Context(), id, before, limit)
+	cards, next, err := s.Catalog.ChannelVideos(r.Context(), id, isShort, before, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -94,6 +94,7 @@ var access = map[string][]string{
 	"GET /api/v1/subscriptions":                        users,
 
 	"GET /api/v1/feed":                                       everyone,
+	"GET /api/v1/shorts":                                     everyone,
 	"GET /api/v1/videos":                                     everyone,
 	"GET /api/v1/videos/{videoId}":                           everyone,
 	"GET /api/v1/videos/{videoId}/hls/{playlist}":            everyone,

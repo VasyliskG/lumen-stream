@@ -10,9 +10,10 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 )
 
-// A player sends an event every ten seconds and on every pause, so the limit
-// leaves room for several open tabs.
-var watchEventLimit = ratelimit.Rule{Name: "watch-event", Max: 60, Window: time.Minute}
+// A player sends an event every ten seconds and on every pause, and in the feed of
+// short videos two for every video, so the limit leaves room for a viewer who goes
+// through one a second.
+var watchEventLimit = ratelimit.Rule{Name: "watch-event", Max: 120, Window: time.Minute}
 
 type watchEventInput struct {
 	ViewID     uuid.UUID    `json:"viewId"`
