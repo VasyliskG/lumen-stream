@@ -4,6 +4,7 @@ import type { StudioVideo } from '../api/client.ts';
 import { studioVideosQuery } from '../api/queries.ts';
 import { useLive } from '../live/useLive.ts';
 import { useMessages } from '../i18n/context.ts';
+import { shortUrl } from '../shorts/shortUrl.ts';
 import { AppealBox } from '../social/AppealBox.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -101,7 +102,7 @@ export function StudioPage() {
 
 function VideoRow({ video }: { video: StudioVideo }) {
   const t = useMessages();
-  const { id, title, status } = video;
+  const { id, title, status, isShort } = video;
   const upload = useUpload(id);
   const isReady = canWatch(status);
   // The tab with the form was closed, or the file did not get to the server.
@@ -115,6 +116,12 @@ function VideoRow({ video }: { video: StudioVideo }) {
       </h2>
       <div className="studio-row-state">
         <VideoStatus video={video} />
+        {isShort && (
+          <p className="studio-row-short">
+            <Icon name="shorts" />
+            {t.studio.short}
+          </p>
+        )}
         {status === 'rejected' && <AppealBox contentType="video" contentId={id} />}
         <UploadProgress videoId={id} />
       </div>
@@ -123,7 +130,11 @@ function VideoRow({ video }: { video: StudioVideo }) {
       <div className="studio-row-actions">
         {isReady && (
           <>
-            <Link to={`/videos/${id}`} aria-label={t.studio.watchVideo(title)}>
+            <Link
+              // The feed has only what everybody can see.
+              to={isShort && status === 'published' ? shortUrl(id) : `/videos/${id}`}
+              aria-label={t.studio.watchVideo(title)}
+            >
               {t.studio.watch}
             </Link>
             <Link to={`/studio/videos/${id}/stats`} aria-label={t.studio.stats.ofVideo(title)}>

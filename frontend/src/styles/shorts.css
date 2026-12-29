@@ -1,0 +1,467 @@
+/* The feed of short videos: one video fills the place under the header */
+
+.shorts {
+  display: grid;
+  position: sticky;
+  top: var(--header-height);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  height: calc(100dvh - var(--header-height) - var(--nav-height));
+  overflow: hidden;
+}
+
+.shorts-stage {
+  container-type: size;
+  position: relative;
+  min-width: 0;
+}
+
+.shorts-scroll {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+}
+
+/* Gets the focus only from a script, when the buttons of the last video are gone. */
+.shorts-scroll:focus {
+  outline: none;
+}
+
+.short {
+  position: relative;
+  height: 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  /* The picture under the texts gets the clicks. */
+  pointer-events: none;
+}
+
+.short-player {
+  position: absolute;
+  inset-inline: 0;
+  height: 100%;
+}
+
+.short-frame {
+  position: absolute;
+  inset: 0;
+}
+
+.short-player .short-frame {
+  color: var(--ink);
+  color-scheme: dark;
+  background: #000;
+  overflow: hidden;
+}
+
+.short-player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  touch-action: pan-y;
+  cursor: pointer;
+}
+
+.short-paused {
+  display: grid;
+  position: absolute;
+  inset: 0;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin: auto;
+  border-radius: 50%;
+  background: rgb(10 14 36 / 75%);
+  pointer-events: none;
+}
+
+.short-paused .icon {
+  width: 2rem;
+  height: 2rem;
+  fill: currentcolor;
+}
+
+/* The name of the video, on the dark edge of the picture */
+
+.short-text {
+  display: grid;
+  position: absolute;
+  inset: auto 0 0;
+  align-content: end;
+  gap: var(--space-2);
+  max-height: 75%;
+  padding: var(--space-7) 5rem var(--space-4) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--ink);
+  color-scheme: dark;
+  background: linear-gradient(to top, rgb(10 14 36 / 92%), rgb(10 14 36 / 75%) 65%, transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.short :is(a, button, dialog),
+.short-text:has([aria-expanded='true']) {
+  pointer-events: auto;
+}
+
+.short-text h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.short-text .watch-description[data-folded] {
+  -webkit-line-clamp: 2;
+}
+
+.short-text .link-button {
+  padding-block: var(--space-1);
+}
+
+.short-channel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.short-channel a {
+  font-weight: 600;
+  text-decoration: none;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.short-channel a:hover {
+  text-decoration: underline;
+}
+
+.short-channel .toggle {
+  min-height: 2.25rem;
+  padding-block: 0.25rem;
+}
+
+/* What the viewer can do: round buttons one under another */
+
+.short-actions {
+  display: grid;
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-4);
+  justify-items: center;
+  gap: var(--space-2);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.short-actions .toggle-box {
+  justify-items: center;
+}
+
+.short-actions .toggle {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-1);
+  min-width: 3.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  font-size: var(--text-xs);
+  background: none;
+}
+
+.short-actions .toggle::before {
+  content: none;
+}
+
+.short-actions .toggle > .icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.625rem;
+  border-radius: 50%;
+  background: rgb(10 14 36 / 75%);
+}
+
+.short-actions .toggle:hover > .icon {
+  background: var(--chosen);
+}
+
+/* Lit, as everything that is on. */
+.short-actions .toggle[aria-pressed='true'] > .icon {
+  fill: currentcolor;
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.short-actions .form-error {
+  position: absolute;
+  right: 100%;
+  width: 11rem;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-s);
+  font-size: var(--text-sm);
+  background: var(--raised);
+}
+
+/* Buttons that stay while the videos go by */
+
+.shorts-controls {
+  display: flex;
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  gap: var(--space-2);
+  color: var(--ink);
+  color-scheme: dark;
+}
+
+.shorts-controls .icon-button {
+  background: rgb(10 14 36 / 75%);
+}
+
+.shorts-controls .icon-button:hover {
+  background: var(--chosen);
+}
+
+.shorts-sound {
+  color: var(--on-light);
+  background: var(--light);
+}
+
+.shorts-sound:hover {
+  background: #ffe6a6;
+}
+
+.shorts :is(.short, .short-player, .shorts-controls) :focus-visible {
+  outline-color: var(--light);
+}
+
+.shorts-moves {
+  display: grid;
+  position: absolute;
+  right: var(--space-5);
+  top: 50%;
+  gap: var(--space-3);
+  translate: 0 -50%;
+}
+
+.shorts-moves .icon-button {
+  width: 3.25rem;
+  height: 3.25rem;
+  background: var(--raised);
+}
+
+.shorts-moves .icon-button:hover {
+  background: var(--chosen);
+}
+
+.shorts-moves [aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* Without a video */
+
+.short-end,
+.shorts-message {
+  display: grid;
+  position: relative;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  height: 100%;
+  padding: var(--gutter);
+  text-align: center;
+}
+
+/* The comments are over the video on a phone and beside it on a wide screen */
+
+.shorts-comments {
+  position: absolute;
+  z-index: 1;
+  inset: 35% 0 0;
+  padding: var(--space-4) var(--gutter) var(--space-6);
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  background: var(--screen);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.shorts-comments .comments {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.shorts-close {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  float: right;
+  background: var(--raised);
+}
+
+@media (width < 48rem) {
+  /* A little of the edges is cut, so the usual upright video has no black bands. */
+  .short-player video[data-tall] {
+    object-fit: cover;
+  }
+
+  /* A finger moves the videos itself; the buttons are for screen readers and the keyboard. */
+  .shorts-moves {
+    top: 4rem;
+    right: var(--space-2);
+    translate: none;
+  }
+
+  .shorts-moves .icon-button:not(:focus-visible) {
+    clip-path: inset(50%);
+  }
+}
+
+@media (width >= 48rem) {
+  .short-frame {
+    inset: var(--space-2) auto var(--space-4) 50%;
+    aspect-ratio: 9 / 16;
+    translate: -50%;
+  }
+
+  .short-player .short-frame,
+  .short-text {
+    border-radius: var(--radius-m);
+  }
+
+  .short-text {
+    padding-right: var(--space-4);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .short-actions {
+    right: auto;
+    bottom: 0;
+    left: calc(100% + var(--space-3));
+    color-scheme: inherit;
+  }
+
+  .short-actions .toggle > .icon {
+    background: var(--raised);
+  }
+
+  /* In the corner of the picture, whose width follows from its height. */
+  .shorts-controls {
+    top: var(--space-4);
+    left: calc(50% - (100cqh - var(--space-5)) * 9 / 32 + var(--space-2));
+  }
+
+  .shorts[data-comments] {
+    grid-template-columns: minmax(0, 1fr) clamp(18rem, 32vw, 26rem);
+  }
+
+  .shorts-comments {
+    position: static;
+    margin: var(--space-2) var(--space-4) var(--space-4) 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-m);
+  }
+}
+
+/* The shelf on the home page and the tab of a channel */
+
+.short-card .thumbnail {
+  aspect-ratio: 9 / 16;
+}
+
+.short-card .thumbnail img {
+  object-fit: cover;
+}
+
+.short-card :is(h2, h3) {
+  display: -webkit-box;
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.short-card h3 a {
+  text-decoration: none;
+  color: inherit;
+}
+
+.short-card h3 a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.short-card:hover h3 a {
+  text-decoration: underline;
+}
+
+.short-card h3 a:focus-visible {
+  outline: none;
+}
+
+.short-card:has(h3 a:focus-visible) {
+  outline: 3px solid var(--action);
+  outline-offset: 2px;
+}
+
+.short-card .card-facts {
+  font-size: var(--text-sm);
+}
+
+.cards-short {
+  grid-template-columns: repeat(auto-fill, minmax(min(40%, 11rem), 1fr));
+}
+
+/* The row takes the whole width, and the next videos fill what is left before it. */
+.cards:has(> .shorts-shelf) {
+  grid-auto-flow: dense;
+}
+
+.shorts-shelf {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.shorts-shelf-head {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.shorts-shelf-head.skeleton {
+  width: 8rem;
+  height: calc(var(--text-xl) * 1.35);
+}
+
+.shorts-shelf-head a {
+  color: inherit;
+}
+
+.shorts-row {
+  display: grid;
+  position: relative;
+  grid-auto-columns: 10.5rem;
+  grid-auto-flow: column;
+  gap: var(--space-4);
+  /* The space around keeps the outline of a card visible. */
+  margin: var(--space-2) -0.375rem 0;
+  padding: 0.375rem;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hairline) transparent;
+}

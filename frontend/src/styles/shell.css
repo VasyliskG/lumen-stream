@@ -182,6 +182,7 @@
 
 /* On a phone these sections are in the menu of the user. */
 .nav-more,
+.nav-extra,
 .nav-fold {
   display: none;
 }
@@ -233,6 +234,10 @@
     height: calc(100dvh - var(--header-height));
     padding: var(--space-2) var(--space-3) var(--space-4);
     border: 0;
+  }
+
+  .nav-extra {
+    display: flex;
   }
 
   .nav-more {

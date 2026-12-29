@@ -30,6 +30,7 @@ export function mockServer(handlers: Record<string, Handler>) {
     'GET /me': guest,
     'GET /notifications/unread-count': { status: 200, body: { count: 0 } },
     'GET /history': { status: 200, body: { items: [], nextCursor: null } },
+    'GET /shorts': { status: 200, body: { items: [], nextCursor: null } },
     ...handlers,
   };
   vi.stubGlobal('fetch', async (request: Request) => {
@@ -39,7 +40,8 @@ export function mockServer(handlers: Record<string, Handler>) {
     const text = await request.text();
     const body: unknown = text ? JSON.parse(text) : undefined;
     // The header and the lists of videos ask for these on their own.
-    if (!['GET /notifications/unread-count', 'GET /history'].includes(key) || handlers[key]) {
+    const background = ['GET /notifications/unread-count', 'GET /history', 'GET /shorts'];
+    if (!background.includes(key) || handlers[key]) {
       calls.push({ key, body, query: url.search ? query : undefined });
     }
     const handler = all[key];

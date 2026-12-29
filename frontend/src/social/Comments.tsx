@@ -13,7 +13,12 @@ import { useSignInRedirect } from './signIn.ts';
 import { Thread } from './Thread.tsx';
 import { useComments } from './useComments.ts';
 
-export function Comments({ videoId }: { videoId: string }) {
+type Props = {
+  videoId: string;
+  onAdded?: () => void;
+};
+
+export function Comments({ videoId, onAdded }: Props) {
   const t = useMessages();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const queryClient = useQueryClient();
@@ -57,6 +62,7 @@ export function Comments({ videoId }: { videoId: string }) {
         };
       });
       setFormKey((n) => n + 1);
+      onAdded?.();
       return undefined;
     } catch (error) {
       if (recover401(error)) return undefined;

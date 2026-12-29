@@ -297,6 +297,19 @@
   color: var(--muted);
 }
 
+.studio-row-short {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.studio-row-short .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
 .studio-row-actions {
   display: flex;
   flex-wrap: wrap;
