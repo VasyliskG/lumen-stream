@@ -1,26 +1,52 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { ApiError } from '../api/client.ts';
+import { ApiError, type VideoCard } from '../api/client.ts';
 import { channelQuery, channelVideosQuery, meQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
+import { ShortCard } from '../shorts/ShortCard.tsx';
 import { SubscribeButton } from '../social/SubscribeButton.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { NameStatus } from '../ui/NameStatus.tsx';
+import { Tabs } from '../ui/Tabs.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
-/** The public page of an author. */
-export function ChannelVideosPage() {
+/** The public page of an author, with ordinary or with short videos. */
+export function ChannelVideosPage({ format }: { format: 'regular' | 'short' }) {
   const t = useMessages();
   const { channelId = '' } = useParams();
   const { data: channel, error } = useQuery(channelQuery(channelId));
   const { data: user } = useQuery(meQuery);
-  const list = useInfiniteQuery({ ...channelVideosQuery(channelId), enabled: Boolean(channel) });
+  const isKnown = Boolean(channel);
+  const list = useInfiniteQuery({
+    ...channelVideosQuery(channelId, 'regular'),
+    enabled: isKnown && format === 'regular',
+  });
+  // The other page needs them too: without short videos the channel has no tabs.
+  const shorts = useInfiniteQuery({ ...channelVideosQuery(channelId, 'short'), enabled: isKnown });
+  const shortVideos = shorts.data?.pages.flatMap((page) => page.items) ?? [];
+  const hasTabs = format === 'short' || shortVideos.length > 0 || shorts.isError;
 
   const isOwner = Boolean(channel && user?.channelId === channel.id);
+
+  const empty = (text: string) => (
+    <EmptyState
+      icon="video"
+      actions={
+        isOwner && (
+          <Link to="/studio/new" className="button">
+            {t.studio.addVideo}
+          </Link>
+        )
+      }
+    >
+      {text}
+    </EmptyState>
+  );
 
   if (error instanceof ApiError && error.status === 404) return <NotFoundPage />;
   return (
@@ -51,26 +77,55 @@ export function ChannelVideosPage() {
           {channel.description && <p className="channel-description">{channel.description}</p>}
         </>
       )}
-      {(channel ?? !error) && (
-        <VideoGrid
-          list={list}
-          hideChannel
-          empty={
-            <EmptyState
-              icon="video"
-              actions={
-                isOwner && (
-                  <Link to="/studio/new" className="button">
-                    {t.studio.addVideo}
-                  </Link>
-                )
-              }
-            >
-              {t.catalog.emptyChannel}
-            </EmptyState>
-          }
+      {channel && hasTabs && (
+        <Tabs
+          label={t.catalog.channelVideos}
+          tabs={[
+            { to: `/channels/${channel.id}`, text: t.catalog.heading, end: true },
+            { to: `/channels/${channel.id}/shorts`, text: t.shorts.title },
+          ]}
         />
       )}
+      {(channel ?? !error) &&
+        (format === 'short' ? (
+          <Shorts list={shorts} videos={shortVideos} empty={empty(t.shorts.emptyChannel)} />
+        ) : (
+          <VideoGrid
+            list={list}
+            hideChannel
+            empty={empty(shortVideos.length > 0 ? t.catalog.onlyShorts : t.catalog.emptyChannel)}
+          />
+        ))}
     </main>
+  );
+}
+
+type ShortsProps = { list: UseInfiniteQueryResult; videos: VideoCard[]; empty: ReactNode };
+
+function Shorts({ list, videos, empty }: ShortsProps) {
+  const t = useMessages();
+  return (
+    <>
+      {list.isPending && <p role="status">{t.common.loadingVideos}</p>}
+      <div role="alert">
+        {list.error && <p className="form-error">{errorMessage(list.error)(t)}</p>}
+      </div>
+      {list.isSuccess && videos.length === 0 && empty}
+      <ul className="cards cards-short">
+        {videos.map((video) => (
+          <ShortCard key={video.id} video={video} heading="h2" />
+        ))}
+      </ul>
+      {list.hasNextPage && (
+        <button
+          type="button"
+          className="button"
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {t.common.showMore}
+        </button>
+      )}
+    </>
   );
 }

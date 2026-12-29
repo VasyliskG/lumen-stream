@@ -60,6 +60,7 @@ it('shows the sections, and those for work only to whom they belong', async () =
   );
   expect(sections.getAllByRole('link').map((link) => link.textContent)).toEqual([
     'Головна',
+    'Короткі',
     'Каталог',
     'Підписки',
     'Історія',

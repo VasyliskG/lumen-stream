@@ -101,6 +101,35 @@ export const feedQuery = infiniteQueryOptions({
   refetchOnReconnect: false,
 });
 
+/** All feeds of short videos that the browser remembers. */
+export const shortsKey = ['shorts'];
+
+/** The feed of short videos, from the given one if there is any. */
+export const shortsQuery = (start?: string) =>
+  infiniteQueryOptions({
+    queryKey: [...shortsKey, start ?? null],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/shorts', {
+          params: {
+            query: pageParam === null ? { start, limit: 10 } : { cursor: pageParam, limit: 10 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    // The order stays while the viewer goes through it, and every visit gets a new one.
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+
+/** A few short videos for the home page. */
+export const shortsShelfQuery = queryOptions({
+  queryKey: ['shorts-shelf'],
+  queryFn: async () =>
+    (await unwrap(api.GET('/shorts', { params: { query: { limit: 12 } } }))).items,
+});
+
 export const catalogQuery = (filter: VideoFilter) =>
   infiniteQueryOptions({
     queryKey: ['videos', filter],
@@ -115,15 +144,15 @@ export const catalogQuery = (filter: VideoFilter) =>
     placeholderData: keepPreviousData,
   });
 
-export const channelVideosQuery = (channelId: string) =>
+export const channelVideosQuery = (channelId: string, format: 'regular' | 'short') =>
   infiniteQueryOptions({
-    queryKey: ['channel', channelId, 'videos'],
+    queryKey: ['channel', channelId, 'videos', format],
     queryFn: ({ pageParam }) =>
       unwrap(
         api.GET('/channels/{channelId}/videos', {
           params: {
             path: { channelId },
-            query: { cursor: pageParam ?? undefined, limit: pageSize },
+            query: { format, cursor: pageParam ?? undefined, limit: pageSize },
           },
         }),
       ),

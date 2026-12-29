@@ -35,10 +35,11 @@ export function Navigation() {
   return (
     <nav className={`nav${isFolded ? ' nav-folded' : ''}`} aria-label={t.common.sections}>
       <Section to="/" icon="home" text={t.common.home} end />
+      <Section to="/shorts" icon="shorts" text={t.shorts.title} />
       <Section to="/videos" icon="catalog" text={t.catalog.allVideos} end />
       <Section to="/subscriptions" icon="subscriptions" text={t.common.subscriptions} />
       <Section to="/history" icon="history" text={t.common.history} />
-      <Section to="/playlists" icon="playlists" text={t.common.playlists} />
+      <Section to="/playlists" icon="playlists" text={t.common.playlists} isExtra />
       {user && (
         <div className="nav-more">
           {workSections(user).map((name) => (
@@ -64,10 +65,18 @@ export function Navigation() {
   );
 }
 
-function Section(props: { to: string; icon: IconName; text: string; end?: boolean }) {
-  const { to, icon, text, end } = props;
+type SectionProps = {
+  to: string;
+  icon: IconName;
+  text: string;
+  end?: boolean;
+  /** A phone has place for five sections; the others are in the menu of the user. */
+  isExtra?: boolean;
+};
+
+function Section({ to, icon, text, end, isExtra }: SectionProps) {
   return (
-    <NavLink to={to} end={end} className="nav-link">
+    <NavLink to={to} end={end} className={`nav-link${isExtra ? ' nav-extra' : ''}`}>
       <span className="nav-icon">
         <Icon name={icon} />
       </span>

@@ -5,6 +5,7 @@ export const studio: Messages['studio'] = {
   myVideos: 'My videos',
   channel: 'Channel',
   addVideo: 'Add video',
+  short: 'Short',
   status: 'Status',
   allStatuses: 'All',
   loadingList: 'Loading the list…',

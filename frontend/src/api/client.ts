@@ -43,6 +43,7 @@ export type VideoStatus = components['schemas']['VideoStatus'];
 export type VideoStats = components['schemas']['VideoStats'];
 export type StatsDays = components['parameters']['StatsDays'];
 export type WatchEvent = components['schemas']['WatchEventInput'];
+export type Short = components['schemas']['Short'];
 export type SourceType = components['schemas']['UploadRequest']['contentType'];
 export type VideoFilter = NonNullable<paths['/videos']['get']['parameters']['query']>;
 type ErrorBody = components['schemas']['Error'];

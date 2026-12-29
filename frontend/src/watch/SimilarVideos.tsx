@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { similarVideosQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { cardUrl } from '../shorts/shortUrl.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 
 export function SimilarVideos({ videoId }: { videoId: string }) {
@@ -22,7 +23,7 @@ export function SimilarVideos({ videoId }: { videoId: string }) {
               <Thumbnail video={video} />
               <div>
                 <h3>
-                  <Link to={`/videos/${video.id}`}>{video.title}</Link>
+                  <Link to={cardUrl(video)}>{video.title}</Link>
                 </h3>
                 <p>{video.channel.title}</p>
                 <p>{t.common.views(video.viewCount)}</p>

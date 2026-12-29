@@ -6,6 +6,7 @@ import { feedQuery, meQuery } from '../api/queries.ts';
 import { catalogUrl } from '../catalog/filter.ts';
 import { VideoGrid } from '../catalog/VideoGrid.tsx';
 import { useMessages } from '../i18n/context.ts';
+import { ShortsShelf } from '../shorts/ShortsShelf.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { siteName } from '../ui/title.ts';
@@ -30,6 +31,7 @@ export function FeedPage() {
       <PageHead title={t.catalog.feed} />
       <VideoGrid
         list={list}
+        shelf={<ShortsShelf />}
         note={({ id }) => {
           const source = data?.sources.get(id);
           return source && t.catalog.sources[source];
