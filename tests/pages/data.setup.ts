@@ -61,7 +61,14 @@ setup('the site has something on every page', async ({ browser }) => {
   await page.context().close();
   const pages: Pages = {
     state,
-    guest: ['/', '/login', '/register', '/videos', `/videos/${videoId}`, '/no-such-page'],
+    guest: [
+      '/',
+      '/login',
+      '/register',
+      '/forgot-password',
+      '/reset-password#key',
+      '/confirm-email#key',
+      '/videos', `/videos/${videoId}`, '/no-such-page'],
     user: [
       '/',
       '/welcome',
@@ -73,6 +80,7 @@ setup('the site has something on every page', async ({ browser }) => {
       '/playlists',
       `/playlists/${playlist.id}`,
       '/notifications',
+      '/settings',
       '/studio',
       '/studio/new',
       `/studio/videos/${videoId}`,

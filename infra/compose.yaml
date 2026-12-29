@@ -116,6 +116,11 @@ services:
       API_ADDR: ":8080"
       <<: *backend-environment
       API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-1}
+      # Without an address nobody has to confirm an email, and a password cannot be reset.
+      SMTP_ADDR: ${SMTP_ADDR:-}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     depends_on:
       postgres:
         condition: service_healthy
@@ -219,6 +224,23 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:8080"
+
+  # A mailbox for development: it takes every letter, shows it on a page and sends
+  # nothing further. It starts only with "make mail".
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: [mail]
+    restart: unless-stopped
+    <<: *hardening
+    user: "1000:1000"
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [data, ports]
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+      - "127.0.0.1:${SMTP_PORT:-1025}:1025"
 
 networks:
   # What the web server can reach.

@@ -24,6 +24,7 @@ database "PostgreSQL\nplatform" as pdb
 database "PostgreSQL\nmoderation" as mdb
 queue "Redis\nstreams, limits" as redis
 storage "S3 storage" as s3
+cloud "Mail server" as mail
 
 user --> web
 web --> api : REST, SSE
@@ -34,6 +35,7 @@ mapi -right-> analyzers
 analyzers -right-> policy
 api --> pdb
 api --> redis
+api --> mail : letters, SMTP
 worker --> pdb
 worker --> redis
 worker --> s3

@@ -1,4 +1,4 @@
-.PHONY: help services api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
+.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
 
 -include .env
 
@@ -27,6 +27,14 @@ help: ## Show available targets
 services: ## Start only PostgreSQL, Redis and S3 in Docker
 	$(COMPOSE) up -d --wait postgres redis s3
 
+mail: ## Start a mailbox for development on http://localhost:8025, see README.md
+	$(COMPOSE) up -d --wait mail
+
+# In .env the address may be the one inside Docker, but this process runs outside.
+api: export SMTP_ADDR := $(patsubst mail:%,localhost:$(or $(SMTP_PORT),1025),$(SMTP_ADDR))
+api: export SMTP_USERNAME := $(value SMTP_USERNAME)
+api: export SMTP_PASSWORD := $(value SMTP_PASSWORD)
+api: export MAIL_FROM := $(value MAIL_FROM)
 api: ## Run the Go API server on :8080 (needs make services)
 	cd backend && go run ./cmd/api
 
@@ -91,7 +99,7 @@ coverage: ## Count the coverage of the core as CI does (needs make services)
 # After a failure the stack stays for a look; "tests/scripts/stack.sh down" removes it.
 e2e: ## Check the whole platform in a browser, on its own stack in Docker
 	cd tests && pnpm install --frozen-lockfile
-	tests/scripts/stack.sh up
+	tests/scripts/stack.sh up mail
 	cd tests && pnpm e2e
 	tests/scripts/stack.sh down
 
@@ -150,7 +158,7 @@ up: ## Start the full stack in Docker (web on :3000, API on :8080, moderation on
 	$(COMPOSE) up -d --build --wait
 
 down: ## Stop the stack (data volumes are kept)
-	$(COMPOSE) down
+	$(COMPOSE) --profile mail down
 
 logs: ## Follow logs of all services
 	$(COMPOSE) logs -f

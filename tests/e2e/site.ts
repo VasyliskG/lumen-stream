@@ -1,7 +1,8 @@
 import { expect, type Browser, type Page } from '@playwright/test';
+import { openLetter } from './mailbox.ts';
 import { giveRole, newAddress } from '../stack.ts';
 
-const password = 'only for the test stack';
+export const password = 'only for the test stack';
 
 export type Person = { page: Page; email: string };
 
@@ -19,6 +20,15 @@ export async function signUp(browser: Browser, name: string): Promise<Person> {
   await page.getByRole('button', { name: 'Створити акаунт' }).click();
   await page.getByRole('link', { name: 'Пропустити' }).click();
   await expect(page.getByRole('heading', { name: 'Рекомендації' })).toBeVisible();
+  // Only a stack with a mailbox asks for it.
+  const me = (await (await page.request.get('/api/v1/me')).json()) as { mustConfirmEmail: boolean };
+  if (me.mustConfirmEmail) {
+    await openLetter(page, email, 'Confirm your email');
+    await page.getByRole('button', { name: 'Підтвердити пошту' }).click();
+    await expect(page.getByRole('heading', { name: 'Пошту підтверджено' })).toBeVisible();
+    await page.getByRole('link', { name: 'На головну', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Рекомендації' })).toBeVisible();
+  }
   return { page, email };
 }
 
