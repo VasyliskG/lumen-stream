@@ -48,6 +48,17 @@ func FilePrefix(id uuid.UUID) string {
 	return "videos/" + id.String() + "/"
 }
 
+// AudioPrefix is common for the excerpts of the sound that moderation listens to.
+func AudioPrefix(id uuid.UUID) string {
+	return FilePrefix(id) + "audio/"
+}
+
+// AudioKey names an excerpt by its start in milliseconds. The keys of a video sort in
+// the order of time.
+func AudioKey(id uuid.UUID, start time.Duration) string {
+	return fmt.Sprintf("%s%08d.wav", AudioPrefix(id), start.Milliseconds())
+}
+
 // Create adds a video to the channel of the user.
 func (s *Service) Create(ctx context.Context, ownerID uuid.UUID, in Input) (Video, error) {
 	in, err := clean(in)

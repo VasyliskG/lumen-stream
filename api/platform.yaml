@@ -3160,12 +3160,41 @@ components:
           maximum: 1
         explanation:
           type: string
+        speech:
+          description: Where the problem is in the sound. Null for everything except recognized speech
+          oneOf:
+          - $ref: '#/components/schemas/SpeechMoment'
+          - type: 'null'
       required:
       - label
       - analyzer
       - category
       - confidence
       - explanation
+      - speech
+    SpeechMoment:
+      type: object
+      properties:
+        phrase:
+          type: string
+          description: What was recognized automatically. It can have mistakes
+        startMs:
+          type: integer
+          minimum: 0
+          description: Milliseconds from the start of the video
+        endMs:
+          type: integer
+          minimum: 0
+        isExact:
+          type:
+          - boolean
+          - 'null'
+          description: False when the word differs from the stop word by one letter; null for a finding of a model
+      required:
+      - phrase
+      - startMs
+      - endMs
+      - isExact
     ContentType:
       type: string
       enum:

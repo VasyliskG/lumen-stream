@@ -102,6 +102,10 @@ function findPhrase(text: string, phrase: string): Range[] {
 export const foundStopWord = (explanation: string) =>
   /^contains the stop word "(.*)"$/.exec(explanation)?.[1];
 
+/** The stop word that a recognized word is one letter away from. */
+export const foundSimilarWord = (explanation: string) =>
+  /^sounds like the stop word "(.*)"$/.exec(explanation)?.[1];
+
 /** The numbers of a finding of the rules for links and length. */
 export function foundLimit(explanation: string) {
   const match = /^(\d+) (links|characters), the limit is (\d+)$/.exec(explanation);

@@ -2,10 +2,11 @@
 # Starts the service and repeats the experiment. "run.sh" sends all texts twice,
 # compares the answers and counts the metrics, 2 minutes. "run.sh latency" measures
 # only the time, 8 minutes: the 99th percentile needs many requests one after another.
+# "run.sh audio" sends the recordings of experiments/speech, about 3 minutes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[[ ${1:-} == latency || -f data/labelling.csv ]] || { echo "data/labelling.csv is missing, see README.md" >&2; exit 1; }
+[[ ${1:-} == latency || ${1:-} == audio || -f data/labelling.csv ]] || { echo "data/labelling.csv is missing, see README.md" >&2; exit 1; }
 
 trap 'docker compose down -v' EXIT
 docker compose up -d --build --wait
@@ -14,6 +15,10 @@ MODERATION_API_KEY=$(docker compose exec -T model /moderation create-client expe
 export MODERATION_API_KEY
 
 go build -o moderation .
+if [[ ${1:-} == audio ]]; then
+  ./moderation audio
+  exit
+fi
 if [[ ${1:-} == latency ]]; then
   ./moderation latency
   docker stats --no-stream --format '{{.Name}}: {{.MemUsage}}' moderation-experiment-model-1

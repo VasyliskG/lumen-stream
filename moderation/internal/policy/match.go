@@ -148,7 +148,9 @@ type stopWord struct {
 type matcher struct {
 	// stopWords are grouped by the key of the first word.
 	stopWords map[string][]stopWord
-	limits    []limit
+	// spoken are the same stop words for the comparison with speech.
+	spoken []spokenStop
+	limits []limit
 }
 
 type limit struct {
@@ -170,6 +172,7 @@ func newMatcher(rules []Rule) (matcher, error) {
 			}
 			key := stop.words[0].key()
 			m.stopWords[key] = append(m.stopWords[key], stop)
+			m.spoken = append(m.spoken, newSpokenStop(stop))
 			continue
 		}
 		most, err := strconv.Atoi(rule.Value)

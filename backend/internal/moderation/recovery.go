@@ -19,7 +19,7 @@ func Sources() []outbox.Source {
 	return []outbox.Source{
 		waitingSource((*moderationdb.Queries).ListWaitingVideos, func(r moderationdb.ListWaitingVideosRow) outbox.VideoEvent {
 			return outbox.VideoEvent{VideoID: r.ID, ContentVersion: r.ContentVersion}
-		}, outbox.VideoProcessed, outbox.VideoTextChanged),
+		}, outbox.VideoProcessed, outbox.VideoTextChanged, outbox.VideoAudioQueued),
 		waitingSource((*moderationdb.Queries).ListWaitingComments, func(r moderationdb.ListWaitingCommentsRow) outbox.CommentEvent {
 			return outbox.CommentEvent{CommentID: r.ID, ContentVersion: r.ContentVersion}
 		}, outbox.CommentSubmitted),

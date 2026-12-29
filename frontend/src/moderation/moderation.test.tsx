@@ -28,6 +28,7 @@ const videoItem: QueueItem = {
       category: 'max_links',
       confidence: 1,
       explanation: '1 links, the limit is 0',
+      speech: null,
     },
   ],
   note: null,
@@ -298,7 +299,14 @@ it('shows the statistics of both periods', async () => {
 });
 
 it('describes findings in the language of the interface', () => {
-  const base = { label: 'frame', analyzer: 'rules', category: 'x', confidence: 1, explanation: '' };
+  const base = {
+    label: 'frame',
+    analyzer: 'rules',
+    category: 'x',
+    confidence: 1,
+    explanation: '',
+    speech: null,
+  };
   expect(
     describeFindings(uk, [
       { ...base, label: 'title', explanation: 'contains the stop word "казино"' },
@@ -315,6 +323,49 @@ it('describes findings in the language of the interface', () => {
     'Кадри: nudity, впевненість 87%',
     'Коментар: токсичність, впевненість 91%',
   ]);
+});
+
+it('shows what was said and opens the video at that moment', async () => {
+  const base = { label: 'audio', analyzer: 'rules', category: 'stop_word', confidence: 1 };
+  queueServer([
+    [
+      {
+        ...videoItem,
+        findings: [
+          {
+            ...base,
+            explanation: 'sounds like the stop word "казино"',
+            speech: {
+              phrase: 'найкраще козино міста',
+              startMs: 65_900,
+              endMs: 67_000,
+              isExact: false,
+            },
+          },
+          {
+            ...base,
+            explanation: 'contains the stop word "казино"',
+            speech: { phrase: 'наше казино', startMs: 5_000, endMs: 6_000, isExact: true },
+          },
+        ],
+      },
+    ],
+  ]);
+  openPage('/moderation');
+  const heard = await screen.findByRole('list', { name: 'Сказано у відео' });
+  expect(
+    within(heard)
+      .getAllByRole('listitem')
+      .map((line) => line.textContent),
+  ).toEqual([
+    '0:05 «наше казино»: заборонене слово «казино»',
+    '1:05 «найкраще козино міста»: схоже на заборонене слово «казино»',
+  ]);
+  expect(screen.getByRole('link', { name: 'Дивитися відео з 1:05' })).toHaveAttribute(
+    'href',
+    '/videos/v1?t=65',
+  );
+  expect(screen.getByText(/розпізнано автоматично/)).toBeVisible();
 });
 
 const reportItem: QueueItem = {
@@ -482,7 +533,13 @@ it('understands the keys with the Ukrainian layout', async () => {
 });
 
 it('blurs suspicious frames until the moderator opens them', async () => {
-  const model = { label: 'frame', analyzer: 'nsfw', category: 'nsfw', explanation: '' };
+  const model = {
+    label: 'frame',
+    analyzer: 'nsfw',
+    category: 'nsfw',
+    explanation: '',
+    speech: null,
+  };
   const calls = queueServer([
     [
       {
@@ -545,7 +602,14 @@ it.each([
   ['length', '😀😀абв', '5 characters, the limit is 3', ['бв']],
   ['nothing', 'текст', '', []],
 ])('marks what a rule has found: %s', (_, text, explanation, marked) => {
-  const finding = { label: 'title', analyzer: 'rules', category: 'x', confidence: 1, explanation };
+  const finding = {
+    label: 'title',
+    analyzer: 'rules',
+    category: 'x',
+    confidence: 1,
+    explanation,
+    speech: null,
+  };
   const pieces = markFindings(text, [finding]);
   expect(pieces.map((piece) => piece.text).join('')).toBe(text);
   expect(pieces.filter((piece) => piece.isMarked).map((piece) => piece.text)).toEqual(marked);
@@ -558,6 +622,7 @@ it('shows the found place of a long text apart', () => {
     category: 'stop_word',
     confidence: 1,
     explanation: 'contains the stop word "казино"',
+    speech: null,
   };
   const excerpt = (text: string) =>
     excerptOf(markFindings(text, [finding]))

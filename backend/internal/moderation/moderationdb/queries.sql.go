@@ -690,6 +690,50 @@ func (q *Queries) HasOtherModerator(ctx context.Context, involved []uuid.UUID) (
 	return exists, err
 }
 
+const listAudioChecks = `-- name: ListAudioChecks :many
+SELECT a.start_ms, a.external_id, a.verdict, a.categories
+FROM audio_checks a JOIN content_checks k ON k.id = a.check_id
+WHERE k.video_id = $1::uuid AND k.content_version = $2
+ORDER BY a.start_ms
+`
+
+type ListAudioChecksParams struct {
+	VideoID        uuid.UUID
+	ContentVersion int32
+}
+
+type ListAudioChecksRow struct {
+	StartMs    int32
+	ExternalID *uuid.UUID
+	Verdict    string
+	Categories []string
+}
+
+func (q *Queries) ListAudioChecks(ctx context.Context, arg ListAudioChecksParams) ([]ListAudioChecksRow, error) {
+	rows, err := q.db.Query(ctx, listAudioChecks, arg.VideoID, arg.ContentVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAudioChecksRow
+	for rows.Next() {
+		var i ListAudioChecksRow
+		if err := rows.Scan(
+			&i.StartMs,
+			&i.ExternalID,
+			&i.Verdict,
+			&i.Categories,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQueue = `-- name: ListQueue :many
 WITH entries AS (
     SELECT k.id, 'check'::text AS source, k.created_at, k.content_version, ''::text AS appeal,
@@ -712,7 +756,7 @@ WITH entries AS (
 )
 SELECT w.id, w.source::text AS source, w.created_at::timestamptz AS created_at, w.current_version, w.appeal::text AS appeal,
        c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, v.id AS video_id,
-       k.external_id, k.reason, k.decided_by,
+       k.id AS check_id, k.external_id, k.reason, k.decided_by,
        COALESCE(k.is_escalated OR k.overruled_status IS NOT NULL, false)::boolean AS was_decided_by_person,
        u.id AS author_id, u.display_name AS author_name,
        COALESCE(v.title, ch.draft_title, p.title, '')::text AS title,
@@ -761,6 +805,7 @@ type ListQueueRow struct {
 	ChannelID          *uuid.UUID
 	PlaylistID         *uuid.UUID
 	VideoID            *uuid.UUID
+	CheckID            *uuid.UUID
 	ExternalID         *uuid.UUID
 	Reason             *string
 	DecidedBy          *uuid.UUID
@@ -802,6 +847,7 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 			&i.ChannelID,
 			&i.PlaylistID,
 			&i.VideoID,
+			&i.CheckID,
 			&i.ExternalID,
 			&i.Reason,
 			&i.DecidedBy,
@@ -855,6 +901,39 @@ func (q *Queries) ListReportDetails(ctx context.Context, arg ListReportDetailsPa
 	for rows.Next() {
 		var i ListReportDetailsRow
 		if err := rows.Scan(&i.CaseID, &i.Details); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSuspiciousAudio = `-- name: ListSuspiciousAudio :many
+SELECT check_id, start_ms, external_id::uuid AS external_id FROM audio_checks
+WHERE check_id = ANY ($1::uuid[]) AND verdict = 'review' AND external_id IS NOT NULL
+ORDER BY check_id, start_ms
+`
+
+type ListSuspiciousAudioRow struct {
+	CheckID    uuid.UUID
+	StartMs    int32
+	ExternalID uuid.UUID
+}
+
+// The excerpts that a moderator has to hear.
+func (q *Queries) ListSuspiciousAudio(ctx context.Context, checkIds []uuid.UUID) ([]ListSuspiciousAudioRow, error) {
+	rows, err := q.db.Query(ctx, listSuspiciousAudio, checkIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSuspiciousAudioRow
+	for rows.Next() {
+		var i ListSuspiciousAudioRow
+		if err := rows.Scan(&i.CheckID, &i.StartMs, &i.ExternalID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1110,6 +1189,35 @@ func (q *Queries) Overrule(ctx context.Context, arg OverruleParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const saveAudioCheck = `-- name: SaveAudioCheck :exec
+INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories)
+SELECT k.id, $1, $2, $3, $4::text[]
+FROM content_checks k
+WHERE k.video_id = $5::uuid AND k.content_version = $6
+ON CONFLICT DO NOTHING
+`
+
+type SaveAudioCheckParams struct {
+	StartMs        int32
+	ExternalID     *uuid.UUID
+	Verdict        string
+	Categories     []string
+	VideoID        uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) SaveAudioCheck(ctx context.Context, arg SaveAudioCheckParams) error {
+	_, err := q.db.Exec(ctx, saveAudioCheck,
+		arg.StartMs,
+		arg.ExternalID,
+		arg.Verdict,
+		arg.Categories,
+		arg.VideoID,
+		arg.ContentVersion,
+	)
+	return err
 }
 
 const setChannelStatus = `-- name: SetChannelStatus :exec

@@ -1510,6 +1510,17 @@ export interface components {
       category: string;
       confidence: number;
       explanation: string;
+      /** @description Where the problem is in the sound. Null for everything except recognized speech */
+      speech: components['schemas']['SpeechMoment'] | null;
+    };
+    SpeechMoment: {
+      /** @description What was recognized automatically. It can have mistakes */
+      phrase: string;
+      /** @description Milliseconds from the start of the video */
+      startMs: number;
+      endMs: number;
+      /** @description False when the word differs from the stop word by one letter; null for a finding of a model */
+      isExact: boolean | null;
     };
     /** @enum {string} */
     ContentType: 'video' | 'comment' | 'channel' | 'playlist';

@@ -20,6 +20,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/check/checkdb"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/database"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/speech"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/validation"
 )
@@ -70,6 +71,8 @@ type Finding struct {
 	Confidence   float32
 	Explanation  string
 	RuleID       *uuid.UUID
+	// Speech is set for findings about recognized speech.
+	Speech *analysis.Moment
 }
 
 // DecisionInput is what a moderator decided.
@@ -103,6 +106,7 @@ type Service struct {
 	policy     *policy.Service
 	dispatcher *analysis.Dispatcher
 	skipImages bool
+	skipAudio  bool
 	logger     *slog.Logger
 }
 
@@ -115,14 +119,16 @@ type Deps struct {
 	// SkipImages lets images pass when no analyzer understands them. It is meant
 	// for local development only.
 	SkipImages bool
-	Logger     *slog.Logger
+	// SkipAudio does the same for sound.
+	SkipAudio bool
+	Logger    *slog.Logger
 }
 
 // NewService returns a service that uses the given parts.
 func NewService(d Deps) *Service {
 	return &Service{
 		pool: d.Pool, q: checkdb.New(d.Pool), files: d.Files, policy: d.Policy,
-		dispatcher: d.Dispatcher, skipImages: d.SkipImages, logger: d.Logger,
+		dispatcher: d.Dispatcher, skipImages: d.SkipImages, skipAudio: d.SkipAudio, logger: d.Logger,
 	}
 }
 
@@ -141,7 +147,7 @@ func (s *Service) Create(ctx context.Context, clientID uuid.UUID, in Input) (Che
 	if err != nil {
 		return Check{}, false, err
 	}
-	results, err := s.dispatcher.Analyze(ctx, in.Items)
+	report, err := s.dispatcher.Analyze(ctx, in.Items)
 	if err != nil {
 		if ctx.Err() == nil { // otherwise the client has left, and nothing is broken
 			s.logger.Error("content analysis failed", "client", clientID, "error", err)
@@ -149,9 +155,9 @@ func (s *Service) Create(ctx context.Context, clientID uuid.UUID, in Input) (Che
 		return Check{}, false, ErrUnavailable
 	}
 	id := uuid.New()
-	verdict, findings := s.judge(id, settings, in.Items, results)
+	verdict, findings := s.judge(id, settings, in.Items, report)
 
-	isNew, err := s.save(ctx, id, clientID, in, verdict, findings)
+	isNew, err := s.save(ctx, id, clientID, in, report.Transcripts, verdict, findings)
 	if err != nil {
 		return Check{}, false, err
 	}
@@ -227,62 +233,105 @@ func (s *Service) findByKey(ctx context.Context, clientID uuid.UUID, key string)
 	return s.Get(ctx, clientID, id)
 }
 
+// ceiling returns the strictest verdict that an item of this kind may give. It is
+// the only place that keeps sound from rejecting content: speech is recognized with
+// mistakes, so a person has to listen.
+func ceiling(kind analysis.Kind) policy.Verdict {
+	if kind == analysis.KindAudio {
+		return policy.VerdictReview
+	}
+	return policy.VerdictReject
+}
+
 // judge applies the rules and thresholds of the client. The strictest result
-// becomes the verdict.
+// becomes the verdict, within the ceiling of the item it is about.
 func (s *Service) judge(
-	id uuid.UUID, settings policy.Policy, items []analysis.Item, results []analysis.Result,
+	id uuid.UUID, settings policy.Policy, items []analysis.Item, report analysis.Report,
 ) (policy.Verdict, []Finding) {
 	verdict := policy.VerdictAllow
 	var findings []Finding
-	skipped := 0
+	add := func(judged policy.Verdict, f Finding) {
+		verdict = policy.Stricter(verdict, policy.Milder(judged, ceiling(items[f.ItemPosition].Kind)))
+		findings = append(findings, f)
+	}
+	skipped := map[analysis.Kind]int{}
 	for i, item := range items {
+		if transcript, ok := report.Transcripts[i]; ok {
+			matchSpeech(settings, i, transcript, add)
+			continue
+		}
 		if item.Kind == analysis.KindText {
 			for _, match := range settings.Match(item.Text) {
-				verdict = policy.Stricter(verdict, match.Rule.Action)
-				findings = append(findings, Finding{
-					ItemPosition: i, Analyzer: rulesAnalyzer, Category: string(match.Rule.Kind),
-					Confidence: 1, Explanation: match.Explanation, RuleID: &match.Rule.ID,
-				})
+				add(match.Rule.Action, newRuleFinding(i, match))
 			}
 			continue // the rules read every text, so it never stays unchecked
 		}
 		if s.dispatcher.Covers(item.Kind) {
 			continue
 		}
-		if item.Kind == analysis.KindImage && s.skipImages {
-			skipped++
+		if item.Kind == analysis.KindImage && s.skipImages || item.Kind == analysis.KindAudio && s.skipAudio {
+			skipped[item.Kind]++
 			continue
 		}
 		// Nobody looked at the item, so a moderator has to. The confidence is 0
 		// because it is not a sign of a problem.
-		verdict = policy.Stricter(verdict, policy.VerdictReview)
-		findings = append(findings, Finding{
+		add(policy.VerdictReview, Finding{
 			ItemPosition: i, Analyzer: dispatcherAnalyzer, Category: analysis.CategoryUnchecked,
 			Explanation: fmt.Sprintf("no analyzer for the type %q", item.Kind),
 		})
 	}
-	if skipped > 0 {
-		s.logger.Warn("images pass without a check", "check", id, "images", skipped)
+	if n := skipped[analysis.KindImage]; n > 0 {
+		s.logger.Warn("images pass without a check", "check", id, "images", n)
 	}
-	for _, r := range results {
+	if skipped[analysis.KindAudio] > 0 {
+		s.logger.Warn("sound passes without a check", "check", id)
+	}
+	for _, r := range report.Results {
 		judged := settings.Judge(r.Category, r.Confidence)
 		if r.Category == analysis.CategoryUnchecked { // no threshold may let it pass
 			judged = policy.VerdictReview
 		}
-		verdict = policy.Stricter(verdict, judged)
-		findings = append(findings, Finding{
+		add(judged, Finding{
 			ItemPosition: r.Position, Analyzer: r.Analyzer, Category: r.Category,
-			Confidence: r.Confidence, Explanation: r.Explanation,
+			Confidence: r.Confidence, Explanation: r.Explanation, Speech: r.Moment,
 		})
 	}
 	slices.SortStableFunc(findings, func(a, b Finding) int { return a.ItemPosition - b.ItemPosition })
 	return verdict, findings
 }
 
-// save stores the images and the result. It returns false if the key is already
-// used.
+func newRuleFinding(position int, match policy.Match) Finding {
+	return Finding{
+		ItemPosition: position, Analyzer: rulesAnalyzer, Category: string(match.Rule.Kind),
+		Confidence: 1, Explanation: match.Explanation, RuleID: &match.Rule.ID,
+	}
+}
+
+// matchSpeech looks for the stop words of the client in the recognized speech. The
+// phrase has some words around, because a moderator has to understand the context.
+func matchSpeech(
+	settings policy.Policy, position int, transcript analysis.Transcript, add func(policy.Verdict, Finding),
+) {
+	const around = 5
+	words := transcript.Words()
+	texts := make([]string, len(words))
+	for i, w := range words {
+		texts[i] = w.Text
+	}
+	for _, match := range settings.MatchSpeech(texts) {
+		f := newRuleFinding(position, match.Match)
+		f.Speech = analysis.NewMoment(words[match.First : match.Last+1])
+		f.Speech.Phrase = strings.Join(texts[max(match.First-around, 0):min(match.Last+1+around, len(texts))], " ")
+		f.Speech.IsExact = &match.IsExact
+		add(match.Rule.Action, f)
+	}
+}
+
+// save stores the images, the recognized speech and the result. The sound is not
+// stored. It returns false if the key is already used.
 func (s *Service) save(
-	ctx context.Context, id, clientID uuid.UUID, in Input, verdict policy.Verdict, findings []Finding,
+	ctx context.Context, id, clientID uuid.UUID, in Input, transcripts map[int]analysis.Transcript,
+	verdict policy.Verdict, findings []Finding,
 ) (isNew bool, err error) {
 	prefix := clientID.String() + "/" + id.String() + "/"
 	hasImages := slices.ContainsFunc(in.Items, func(item analysis.Item) bool { return item.Kind == analysis.KindImage })
@@ -295,9 +344,15 @@ func (s *Service) save(
 	items := make([]checkdb.AddItemsParams, 0, len(in.Items))
 	for i, item := range in.Items {
 		row := checkdb.AddItemsParams{CheckID: id, Position: int16(i), Label: item.Label, Kind: string(item.Kind)} //nolint:gosec // at most MaxItems
-		if item.Kind == analysis.KindText {
+		switch item.Kind {
+		case analysis.KindText:
 			row.Body = &item.Text
-		} else {
+		case analysis.KindAudio:
+			if transcript, ok := transcripts[i]; ok {
+				text := transcript.String()
+				row.Body = &text
+			}
+		default:
 			key := fmt.Sprintf("%s%d", prefix, i)
 			if err := s.files.Put(ctx, key, http.DetectContentType(item.Image), item.Image); err != nil {
 				return false, err
@@ -358,9 +413,17 @@ func findingRows(ctx context.Context, q *checkdb.Queries, id uuid.UUID, findings
 		if f.RuleID != nil && slices.Contains(existing, *f.RuleID) {
 			row.RuleID = f.RuleID
 		}
+		if f.Speech != nil {
+			start, end := milliseconds(f.Speech.Start), milliseconds(f.Speech.End)
+			row.Phrase, row.StartMs, row.EndMs, row.IsExact = &f.Speech.Phrase, &start, &end, f.Speech.IsExact
+		}
 		rows = append(rows, row)
 	}
 	return rows, nil
+}
+
+func milliseconds(d time.Duration) int32 {
+	return int32(d.Milliseconds()) // #nosec G115 -- an excerpt has at most a minute
 }
 
 // removeImages deletes the images of a check that was not stored. It works even
@@ -394,6 +457,7 @@ func validate(in Input) error {
 	if len(in.Items) < 1 || len(in.Items) > MaxItems {
 		fields.Fail("items", fmt.Sprintf("must have 1 to %d items", MaxItems))
 	}
+	hasAudio := false
 	for i, item := range in.Items {
 		field := func(name string) string { return fmt.Sprintf("items.%d.%s", i, name) }
 		fields.Line(field("label"), item.Label, 0, 50)
@@ -407,8 +471,16 @@ func validate(in Input) error {
 			if !slices.Contains(imageTypes, http.DetectContentType(item.Image)) {
 				fields.Fail(field("data"), "must be a JPEG, PNG or WebP image")
 			}
+		case analysis.KindAudio:
+			if hasAudio { // several minutes of sound would not fit into the time of one request
+				fields.Fail("items", "must have at most one audio item")
+			}
+			hasAudio = true
+			if _, err := speech.Decode(item.Audio); err != nil {
+				fields.Fail(field("data"), err.Error())
+			}
 		default:
-			fields.Fail(field("kind"), "must be text or image")
+			fields.Fail(field("kind"), "must be text, image or audio")
 		}
 	}
 	return fields.Err()

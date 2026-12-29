@@ -41,13 +41,14 @@ services:
     image: chrislusf/seaweedfs:latest
     environment: { AWS_ACCESS_KEY_ID: experiment, AWS_SECRET_ACCESS_KEY: experiment-secret }
 
-  # Both models with the default 4 threads each.
+  # All models with the default 4 threads each.
   model:
     <<: *moderation
     environment:
       <<: *environment
       MODERATION_TEXT_MODEL: /models/text
       MODERATION_IMAGE_MODEL: /models/image
+      MODERATION_SPEECH_MODEL: /models/speech
     ports: ["127.0.0.1:8098:8090"]
 
   # Starts second, because the first one creates the database.

@@ -1,7 +1,7 @@
 import type { QueueItem, ReportInput } from '../api/client.ts';
 import { labelOf, type Messages } from '../i18n/messages.ts';
 import { reasonText } from '../ui/reasonText.ts';
-import { foundLimit, foundStopWord } from './highlight.ts';
+import { foundLimit, foundSimilarWord, foundStopWord } from './highlight.ts';
 
 export const categoryLabel = (t: Messages, category: string): string =>
   labelOf(t.moderation.categories, category) ?? category;
@@ -19,6 +19,8 @@ export const isByModel = ({ analyzer, category }: Pick<Finding, 'analyzer' | 'ca
 function explain(t: Messages, { analyzer, category, confidence, explanation }: Finding): string {
   const word = foundStopWord(explanation);
   if (word) return t.moderation.foundWord(word);
+  const similar = foundSimilarWord(explanation);
+  if (similar) return t.moderation.foundSimilarWord(similar);
   const limit = foundLimit(explanation);
   if (limit) {
     return limit.what === 'links'
@@ -35,6 +37,24 @@ export function describeFindings(t: Messages, findings: Finding[]): string[] {
   return [
     ...new Set(findings.map((f) => t.moderation.finding(partLabel(t, f.label), explain(t, f)))),
   ];
+}
+
+/** What was heard in the video, in the order of time. The times are whole seconds, so
+ * the text and the address of a link agree. */
+export function heardFindings(t: Messages, findings: Finding[]) {
+  return findings
+    .flatMap((f) =>
+      f.speech
+        ? [
+            {
+              phrase: f.speech.phrase,
+              startMs: Math.floor(f.speech.startMs / 1000) * 1000,
+              problem: explain(t, f),
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) => a.startMs - b.startMs);
 }
 
 /** What the model suspects, the surest first. Of several frames the worst one counts. */

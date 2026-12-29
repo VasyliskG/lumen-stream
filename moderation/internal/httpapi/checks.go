@@ -28,6 +28,16 @@ type findingBody struct {
 	Confidence   float32    `json:"confidence"`
 	Explanation  string     `json:"explanation"`
 	RuleID       *uuid.UUID `json:"ruleId"`
+	// Speech is left out for texts and images, so the answers to clients that send
+	// no sound stay as they were.
+	Speech *speechBody `json:"speech,omitempty"`
+}
+
+type speechBody struct {
+	Phrase  string `json:"phrase"`
+	StartMs int64  `json:"startMs"`
+	EndMs   int64  `json:"endMs"`
+	IsExact *bool  `json:"isExact"`
 }
 
 type decisionBody struct {
@@ -70,7 +80,17 @@ func newCheckBody(c check.Check) checkBody {
 		Findings: make([]findingBody, 0, len(c.Findings)), CreatedAt: c.CreatedAt,
 	}
 	for _, f := range c.Findings {
-		body.Findings = append(body.Findings, findingBody(f))
+		finding := findingBody{
+			ItemPosition: f.ItemPosition, Analyzer: f.Analyzer, Category: f.Category,
+			Confidence: f.Confidence, Explanation: f.Explanation, RuleID: f.RuleID,
+		}
+		if f.Speech != nil {
+			finding.Speech = &speechBody{
+				Phrase: f.Speech.Phrase, IsExact: f.Speech.IsExact,
+				StartMs: f.Speech.Start.Milliseconds(), EndMs: f.Speech.End.Milliseconds(),
+			}
+		}
+		body.Findings = append(body.Findings, finding)
 	}
 	if c.Decision != nil {
 		body.Decision = &decisionBody{
@@ -130,10 +150,15 @@ func (s *server) createCheck(w http.ResponseWriter, r *http.Request) {
 		if item.Kind == analysis.KindText && item.Data != nil {
 			fields.Fail(fmt.Sprintf("items.%d.data", i), "is not allowed in a text")
 		}
-		if item.Kind == analysis.KindImage && item.Text != nil {
-			fields.Fail(fmt.Sprintf("items.%d.text", i), "is not allowed in an image")
+		if (item.Kind == analysis.KindImage || item.Kind == analysis.KindAudio) && item.Text != nil {
+			fields.Fail(fmt.Sprintf("items.%d.text", i), "is allowed only in a text")
 		}
-		parsed := analysis.Item{Kind: item.Kind, Label: item.Label, Image: item.Data}
+		parsed := analysis.Item{Kind: item.Kind, Label: item.Label}
+		if item.Kind == analysis.KindAudio {
+			parsed.Audio = item.Data
+		} else {
+			parsed.Image = item.Data
+		}
 		if item.Text != nil {
 			parsed.Text = *item.Text
 		}
