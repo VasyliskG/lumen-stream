@@ -1,0 +1,45 @@
+# The gateway in front of the local stack, as it will stand on a VPS:
+#   API_TRUSTED_PROXIES=2 EDGE_KEY=$(openssl rand -hex 32) PUBLIC_URL=http://localhost:3080 docker compose \
+#     -f infra/compose.yaml -f infra/edge/compose.yaml up -d --build --wait
+# Then the site is on http://localhost:3080. More in README.md in this folder.
+
+# Paths are from the folder of the first file, infra.
+services:
+  api:
+    environment:
+      EDGE_KEY: ${EDGE_KEY:?make one with openssl rand -hex 32}
+      # nginx of the site and the gateway.
+      API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-2}
+
+  edge:
+    image: nginxinc/nginx-unprivileged:1.29-alpine
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:${NO_NEW_PRIVILEGES:-true}"]
+    networks: [edge]
+    environment:
+      EDGE_KEY: ${EDGE_KEY:?make one with openssl rand -hex 32}
+      EDGE_LISTEN: "8080"
+      EDGE_CACHE_SIZE: ${EDGE_CACHE_SIZE:-10g}
+      HOME_UPSTREAM: web:8080
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./edge/edge.js:/etc/nginx/edge/edge.js:ro
+      - ./edge/templates:/etc/nginx/templates:ro
+      - edge-cache:/var/cache/nginx
+    depends_on:
+      web:
+        condition: service_started
+    ports:
+      - "127.0.0.1:${EDGE_PORT:-3080}:8080"
+
+  # The gateway reaches only the web server, as from another computer.
+  web:
+    networks: [site, edge]
+
+networks:
+  edge:
+
+volumes:
+  edge-cache:

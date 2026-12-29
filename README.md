@@ -99,6 +99,8 @@ The API server reads its settings from environment variables:
 | `REDIS_URL` | required | Redis connection string |
 | `S3_ENDPOINT` | required | object storage address for the servers |
 | `S3_PUBLIC_URL` | required | address of the site in the browser; upload links are signed for it |
+| `S3_THUMBNAIL_URL` | `S3_PUBLIC_URL` | own address for thumbnails, for example behind a CDN. In Docker `THUMBNAIL_URL` sets it here and in the content security policy of the site |
+| `EDGE_KEY` | not set | key of the [gateway with a cache](infra/edge/README.md), at least 32 characters. Without it links have no signature for a gateway |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client. The limits of sign-in count an IPv4 address or a /64 network of IPv6 |
@@ -384,6 +386,8 @@ A new route of an API needs a row in `access_test.go` of its service, otherwise 
 
 ```bash
 make e2e          # the main scenarios in a browser, about 3 minutes
+EDGE=1 make e2e   # the same through the gateway of infra/edge
+make edge-test    # only the gateway, without the platform
 make e2e-models   # the same for the moderation models, needs make moderation-model
 make coverage     # coverage of the core, needs make services
 make load         # capacity and delays, needs the models and an idle machine
@@ -459,7 +463,9 @@ Moderators and administrators see the waiting content on the page `/moderation`,
 
 On the page `/moderation/rules` they change the rules and thresholds that the service applies to the platform. New values work from the next check; published content is not checked again. Every change goes to the audit log with the old and the new values. The key of the platform needs the scope `configure` for this. The scopes of a key do not change, so a platform with an older key needs a new one: add a key to the same client on the page `/admin/clients` or, without the scope `admin`, [with curl](#administration). A new client would start without the rules and the checks of the old one.
 
-The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
+The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for at least two hours; when they expire, the player loads the playlist again and goes on.
+
+Thumbnails and segments are cached. Everybody gets the same link to a file for an hour (thumbnails) or half an hour (segments), so the browser does not load it again. A gateway in front of the server can keep the files too, and then each of them leaves the server once: [infra/edge](infra/edge/README.md).
 
 While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video, so a short video that plays in a circle adds one view. Clearing the history does not change the number of views.
 

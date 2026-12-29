@@ -467,9 +467,14 @@ jobs:
         working-directory: tests
       - run: pnpm typecheck
         working-directory: tests
+      - name: The gateway with a cache
+        run: pnpm edge
+        working-directory: tests
       # The models are too big for CI, "make e2e-models" checks them.
       - name: From the upload to the recommendation
         run: make e2e
+      - name: The same through the gateway
+        run: EDGE=1 make e2e
       - name: Logs of the servers
         if: failure()
         run: tests/scripts/stack.sh compose logs api worker moderation web

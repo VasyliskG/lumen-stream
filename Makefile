@@ -1,4 +1,4 @@
-.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
+.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e edge-test e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
 
 -include .env
 
@@ -97,11 +97,14 @@ coverage: ## Count the coverage of the core as CI does (needs make services)
 	tests/scripts/check-coverage.sh moderation moderation/coverage.out
 
 # After a failure the stack stays for a look; "tests/scripts/stack.sh down" removes it.
-e2e: ## Check the whole platform in a browser, on its own stack in Docker
+e2e: ## Check the whole platform in a browser, on its own stack in Docker; EDGE=1 adds the gateway
 	cd tests && pnpm install --frozen-lockfile
 	tests/scripts/stack.sh up mail
 	cd tests && pnpm e2e
 	tests/scripts/stack.sh down
+
+edge-test: ## Check the gateway of infra/edge without the platform, about 15 seconds
+	cd tests && pnpm install --frozen-lockfile && pnpm edge
 
 e2e-models: ## The same for the moderation models (needs make moderation-model)
 	cd tests && pnpm install --frozen-lockfile

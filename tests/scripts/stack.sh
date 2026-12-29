@@ -8,14 +8,23 @@
 #   tests/scripts/stack.sh demo          fills the running stack with the demo data
 #   tests/scripts/stack.sh compose ...   any docker compose command for this stack
 #   tests/scripts/stack.sh down          removes the stack with its data
+#
+# With EDGE=1 before any of them the site is behind the gateway of infra/edge.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 export WEB_PORT=3100 API_PORT=8180 MODERATION_PORT=8190 POSTGRES_PORT=5532 REDIS_PORT=6479 S3_PORT=8433 MAIL_PORT=8125 SMTP_PORT=1125
 # The tests stand in place of a gateway in front of nginx: they name the address of
 # every person, and the limits of requests work as for different people.
-export API_TRUSTED_PROXIES=2
-compose() { docker compose -p lumen-tests -f infra/compose.yaml "$@"; }
+export API_TRUSTED_PROXIES=2 PUBLIC_URL=http://localhost:3100
+export EDGE_KEY='only for the test stack, not a secret'
+files=(-f infra/compose.yaml)
+if [[ -n ${EDGE:-} ]]; then
+  files+=(-f infra/edge/compose.yaml)
+  # The gateway takes the address of the site and is one more proxy.
+  export EDGE_PORT=3100 WEB_PORT=3101 API_TRUSTED_PROXIES=3
+fi
+compose() { docker compose -p lumen-tests "${files[@]}" "$@"; }
 
 case ${1:-} in
   up)
@@ -46,13 +55,16 @@ case ${1:-} in
     export MODERATION_API_KEY MODERATION_URL=http://localhost:$MODERATION_PORT DEMO_API_URL=http://localhost:$API_PORT
     export DATABASE_URL="postgres://lumen:lumen-dev-password@localhost:$POSTGRES_PORT/lumen?sslmode=disable"
     export REDIS_URL=redis://localhost:$REDIS_PORT/0
-    export S3_ENDPOINT=http://localhost:$S3_PORT S3_PUBLIC_URL=http://localhost:$WEB_PORT
+    export S3_ENDPOINT=http://localhost:$S3_PORT S3_PUBLIC_URL=$PUBLIC_URL
     export S3_ACCESS_KEY=lumen S3_SECRET_KEY=lumen-dev-secret
     export DEMO_PASSWORD='only for the test stack'
     cd backend && go run ./cmd/demo
     ;;
   compose) compose "${@:2}" ;;
-  down) compose --profile mail down -v --remove-orphans ;;
+  down)
+    files=(-f infra/compose.yaml -f infra/edge/compose.yaml) # whichever way it was started
+    compose --profile mail down -v --remove-orphans
+    ;;
   *)
     grep '^#  ' "$0" >&2
     exit 1
