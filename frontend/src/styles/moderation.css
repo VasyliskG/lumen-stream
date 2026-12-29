@@ -211,6 +211,7 @@
   color: var(--ink);
 }
 
+.queue-heard,
 .queue-reports {
   display: grid;
   gap: 0.5rem;

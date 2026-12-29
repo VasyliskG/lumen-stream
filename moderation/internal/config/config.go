@@ -38,11 +38,16 @@ type Config struct {
 	// SkipImages lets images pass while no analyzer understands them. It is always
 	// false with an image model and is not allowed in production.
 	SkipImages bool
+	// SkipAudio does the same for sound.
+	SkipAudio bool
 	// TextModel finds toxic texts. Without a directory only the rules check texts.
 	TextModel onnx.Config
 	// ImageModel finds explicit images. Without a directory images wait for a
 	// moderator.
 	ImageModel onnx.Config
+	// SpeechModel turns sound into text. Without a directory sound waits for a
+	// moderator.
+	SpeechModel onnx.Config
 }
 
 // Logger returns a logger with a format that fits the environment.
@@ -73,6 +78,8 @@ func Load() (Config, error) {
 		},
 		TextModel:  onnx.Config{Dir: os.Getenv("MODERATION_TEXT_MODEL"), Library: library},
 		ImageModel: onnx.Config{Dir: os.Getenv("MODERATION_IMAGE_MODEL"), Library: library},
+		// It has a library of its own and recognizes one excerpt at a time.
+		SpeechModel: onnx.Config{Dir: os.Getenv("MODERATION_SPEECH_MODEL"), Parallel: 1},
 	}
 
 	if raw := os.Getenv("MODERATION_SHUTDOWN_TIMEOUT_SECONDS"); raw != "" {
@@ -91,12 +98,23 @@ func Load() (Config, error) {
 		cfg.PrepareOnStart = prepare
 	}
 
-	if raw := os.Getenv("MODERATION_SKIP_IMAGES"); raw != "" {
-		skip, err := strconv.ParseBool(raw)
-		if err != nil {
-			return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES must be true or false, got %q", raw)
+	for _, skip := range []struct {
+		name   string
+		model  onnx.Config
+		target *bool
+	}{
+		{"MODERATION_SKIP_IMAGES", cfg.ImageModel, &cfg.SkipImages},
+		{"MODERATION_SKIP_AUDIO", cfg.SpeechModel, &cfg.SkipAudio},
+	} {
+		raw := os.Getenv(skip.name)
+		if raw == "" {
+			continue
 		}
-		cfg.SkipImages = skip && cfg.ImageModel.Dir == ""
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("%s must be true or false, got %q", skip.name, raw)
+		}
+		*skip.target = value && skip.model.Dir == ""
 	}
 
 	for _, count := range []struct {
@@ -108,6 +126,7 @@ func Load() (Config, error) {
 		{"MODERATION_TEXT_MODEL_PARALLEL", 1, &cfg.TextModel.Parallel},
 		{"MODERATION_IMAGE_MODEL_THREADS", 4, &cfg.ImageModel.Threads},
 		{"MODERATION_IMAGE_MODEL_PARALLEL", 1, &cfg.ImageModel.Parallel},
+		{"MODERATION_SPEECH_MODEL_THREADS", 4, &cfg.SpeechModel.Threads},
 	} {
 		n, err := getCount(count.name, count.fallback)
 		if err != nil {
@@ -133,6 +152,9 @@ func Load() (Config, error) {
 	}
 	if cfg.SkipImages && cfg.Env == "production" {
 		return Config{}, fmt.Errorf("MODERATION_SKIP_IMAGES is not allowed in production")
+	}
+	if cfg.SkipAudio && cfg.Env == "production" {
+		return Config{}, fmt.Errorf("MODERATION_SKIP_AUDIO is not allowed in production")
 	}
 	if cfg.Env == "production" {
 		if err := rejectExamplePasswords(cfg.DatabaseURL, cfg.Storage.SecretKey); err != nil {

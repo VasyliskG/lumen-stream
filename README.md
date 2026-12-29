@@ -170,7 +170,7 @@ Put the new key into `MODERATION_API_KEY` and restart the API server and the wor
 
 ### Moderation service
 
-The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts and images and gives one verdict: `allow`, `review` or `reject`. Texts are checked by the rules of the client and, if it is turned on, by a [model](#text-model). Images are checked by [another model](#image-model); without it they always wait for a moderator.
+The service in `moderation/` checks content for any application, not only for this platform. It has its own contract, [`api/moderation.yaml`](api/moderation.yaml), and its own database, which it creates at the first start. A check takes texts, images and short excerpts of sound and gives one verdict: `allow`, `review` or `reject`. Texts are checked by the rules of the client and, if it is turned on, by a [model](#text-model). Images are checked by [another model](#image-model); without it they always wait for a moderator. Sound becomes text with a [speech model](#speech-model), and the text goes through the same rules; sound asks at most for a moderator and never rejects.
 
 Every application is a client with its own thresholds and request limit. The first client is added from the command line, the key is printed once:
 
@@ -209,9 +209,9 @@ How the verdict is made:
 
 A moderator reads the queue with `GET /v1/checks?state=awaiting_decision` and stores a decision, which overrides the verdict. Images are kept in the service's own bucket; the queue gives signed links that work for one hour.
 
-To let the platform use the service in Docker, create a client with `--scopes check,review,configure,admin`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so without the [image model](#image-model) all videos wait for a moderator. `MODERATION_SKIP_IMAGES=true` lets the frames pass during local development without the model; the service writes a warning to the log each time.
+To let the platform use the service in Docker, create a client with `--scopes check,review,configure,admin`, put its key into `.env` as `MODERATION_API_KEY` together with `MODERATION_URL=http://moderation:8090`, and run `make up` again. Every video has frames, so without the [image model](#image-model) all videos wait for a moderator. Sound waits in the same way without the [speech model](#speech-model). `MODERATION_SKIP_IMAGES=true` and `MODERATION_SKIP_AUDIO=true` let the frames and the sound pass during local development without the models; the service writes a warning to the log each time.
 
-A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to `loadAnalyzers` in `moderation/cmd/moderation/main.go`.
+A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to `loadModels` in `moderation/cmd/moderation/main.go`.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -226,11 +226,14 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
 | `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
 | `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no model for them; not allowed in production, no effect with `MODERATION_IMAGE_MODEL` |
+| `MODERATION_SKIP_AUDIO` | `false` | the same for sound and `MODERATION_SPEECH_MODEL` |
 | `MODERATION_TEXT_MODEL` | not set | directory with the text model, `/models/text` in Docker; without it only the rules check texts, and the service writes a warning at the start |
 | `MODERATION_TEXT_MODEL_THREADS` | `4` | threads for one run of the model |
 | `MODERATION_TEXT_MODEL_PARALLEL` | `1` | runs at the same time; the model may take threads × runs processor cores |
 | `MODERATION_IMAGE_MODEL` | not set | directory with the image model, `/models/image` in Docker; without it images wait for a moderator, and the service writes a warning at the start |
 | `MODERATION_IMAGE_MODEL_THREADS`, `MODERATION_IMAGE_MODEL_PARALLEL` | `4`, `1` | the same as for the text model. The two models do not wait for each other, so together they may take 8 cores; with fewer cores lower the threads, the service warns about it at the start |
+| `MODERATION_SPEECH_MODEL` | not set | directory with the speech model, `/models/speech` in Docker; without it sound waits for a moderator, and the service writes a warning at the start |
+| `MODERATION_SPEECH_MODEL_THREADS` | `4` | threads of the speech model. It works on one excerpt at a time |
 | `MODERATION_ONNX_RUNTIME` | `/lib/libonnxruntime.so.1.31.0` | ONNX Runtime library; the Docker image has it |
 
 #### Text model
@@ -238,10 +241,10 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 The model looks for toxic Ukrainian texts and gives findings with the category `toxicity`. It is not in the repository or in the Docker image. To turn it on in Docker:
 
 ```bash
-make moderation-model        # downloads and converts both models, needs about 6 GB of disk
+make moderation-model        # downloads and converts all models, needs about 6 GB of disk
 echo MODERATION_TEXT_MODEL=/models/text >> .env
 make up
-make moderation-model-test   # optional: checks the answers and the time with both models
+make moderation-model-test   # optional: checks the answers and the time with the models
 ```
 
 The files go to `moderation/models/text`, which Compose mounts read-only. The service compares their SHA-256 with `moderation/internal/toxicity/model.sha256` and does not start with other files. The model needs about 800 MiB of memory. With 4 threads a comment takes about 15 ms and a description of 4600 characters 0.6 s.
@@ -266,7 +269,7 @@ make up
 ```
 
 - **It sees** only nudity and sex, and only as a whole: one probability for a picture that is squeezed to 224x224 pixels. A small detail in a large picture can be lost.
-- **It does not see** violence, blood, weapons, drugs, hate symbols or text inside a picture. It gives no finding for them, so with this model alone such a video is published. Frames are samples: at most 12 for a video, so a short scene between them is not checked. Sound is not checked at all.
+- **It does not see** violence, blood, weapons, drugs, hate symbols or text inside a picture. It gives no finding for them, so with this model alone such a video is published. Frames are samples: at most 12 for a video and 15 for a [short one](#short-videos), so a short scene between them is not checked.
 - **Quality.** The authors publish one number, an accuracy of 98 % on their own closed set. They give no recall and no precision, and we have measured neither: that needs a collection of explicit images, which this project does not download. So nobody knows here how much the model misses. We measured only [false alarms](experiments/onnx/README.md#false-alarms-of-the-image-model): 1 of 217 neutral photos (beach, sport, faces) and 1 of 162 frames of the demo videos got 0.5 or more.
 - **Thresholds.** On the page `/moderation/rules` set `nsfw` to 80 % for review and 100 % for reject. With the default 50 % a frozen drop of water in the demo data waits for a moderator (0.72). With the default 90 % for reject a photo of a wounded face would be rejected (0.99), so leave that decision to a person. 80 % was chosen by neutral images only; it can also let more explicit ones through. For a strict site keep 50 %.
 - **Broken images** get `review`, not an error: browsers open some files that Go cannot, so a person should look. The same goes for animations, where only the first picture would be checked, and for images with more than 16 megapixels or a side over 16384. The size is read before unpacking, because a file of a few kilobytes can unpack to gigabytes. One image takes at most about 250 MB while it is unpacked.
@@ -275,6 +278,27 @@ make up
 With 4 threads for each model a video with 20 frames takes about 1.5 s, and a comment that comes at the same time waits no longer than usual. With 4 cores for both models a video takes about as long. The service with both models needs about 750 MiB of memory; the peak was 1.3 GiB, with 20 images of 16 megapixels in one request.
 
 The model is [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection), converted to ONNX with int8 weights, under the license Apache-2.0. The file goes to `moderation/models/image` and is compared with `moderation/internal/nsfw/model.sha256`.
+
+#### Speech model
+
+The model turns speech into text, and the text goes through the stop words and the text model. The same command prepares it, and it is turned on in the same way:
+
+```bash
+make moderation-model
+echo MODERATION_SPEECH_MODEL=/models/speech >> .env
+make up
+```
+
+- **Sound never rejects.** The strictest verdict for sound is `review`, whatever a rule or a threshold says: the model hears only about four of five stop words exactly, so a person must listen. One function of the service decides it, `ceiling` in `moderation/internal/check/check.go`.
+- **How it works.** The loudness is evened out in parts of five seconds, a detector finds speech, and only speech goes to the model. An excerpt without speech gives an empty text. Of the seven recordings of music, a street, a forest and rain from the [probe](experiments/speech/README.md) none got a word.
+- **One wrong letter.** In sound a stop word of six letters or more also matches a word that differs in one letter, if that word has at least five. The moderator sees that the match is not exact. Short words, digits and a few ordinary words that are one letter away from a stop word, such as "курень", match only exactly. Texts and comments are compared exactly, as before.
+- **What it misses.** "Мразі" is heard as "разі", and "гнида" and "наволоч" were never recognized. The numbers are in the [experiment](experiments/moderation/README.md#sound).
+- **What is kept.** The service does not store the sound. The recognized text is kept like other checked texts. The platform keeps its excerpts, about 2 MB for a minute, next to the frames until the video is deleted, because a new title may need the same check again.
+- **Excerpts.** The worker cuts the sound into minutes that overlap by two seconds and sends them one by one after the texts and the frames. They have their own queue, so comments and videos without sound do not wait for them. Every answer is saved, and after a failure the check goes on from the same minute.
+
+A minute of continuous speech takes about 2.5 s with 4 threads. sherpa-onnx, which runs the model, brings its own ONNX Runtime 1.28.2 next to 1.31.0 of the other models; `make moderation-model-test` checks that both give the same answers under load as alone. With all three models the service took up to 2.2 GiB of memory while it listened to videos of 10 minutes; Compose and Kubernetes give it 3 GiB, because large images need more.
+
+The model is [Parakeet TDT 0.6b v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA under the license [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to ONNX with int8 weights by the authors of [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0). The detector is [Silero VAD](https://github.com/snakers4/silero-vad) (MIT). The files go to `moderation/models/speech` and are compared with `moderation/internal/speech/model.sha256`.
 
 ### Full stack in Docker
 
@@ -332,7 +356,7 @@ make load         # capacity and delays, needs the models and an idle machine
 
 They need only Docker, Go and Node.js with pnpm. The tests start their own stack `lumen-tests` with other ports and volumes, so the data of a developer stays untouched, and the browser comes from the image of Playwright.
 
-- **End-to-end.** An author uploads a video through the page, it is converted, checked and published; a viewer finds it, watches it to the end, likes it and gets a similar one in the feed. A forbidden word in the title rejects a video and the author sees the reason. A doubtful one waits for a moderator and appears after the decision. The tests wait for a state, never for a fixed time, and a failed test is not repeated. CI has no models: there the rules decide, and images pass unchecked.
+- **End-to-end.** An author uploads a video through the page, it is converted, checked and published; a viewer finds it, watches it to the end, likes it and gets a similar one in the feed. A forbidden word in the title rejects a video and the author sees the reason. A doubtful one waits for a moderator and appears after the decision. The tests wait for a state, never for a fixed time, and a failed test is not repeated. CI has no models: there the rules decide, and images and sound pass unchecked.
 - **Addresses.** Every person of the tests comes from an own address: the stack trusts one more proxy, and the tests write `X-Forwarded-For` in its place. The limits of requests stay on.
 - **Pages.** `cd tests && pnpm pages` fills the running stack and opens every page in both themes at 1440 and 360 px: axe must find nothing, nothing may be wider than the window, and the Tab key must go through the page in order with a visible focus. Then `tests/scripts/lighthouse.sh` measures the home page, the catalog and a video three times. It fails when accessibility is below 95 or a page is slower than the limits in `tests/pages/lighthouserc.json`.
 - **Coverage.** CI fails below 70 % for `backend/internal` or `moderation/internal` and shows a table in its summary. Not counted: code generated by sqlc, helpers of tests, and the bridge to ONNX Runtime, which `make moderation-model-test` checks with the real models.
@@ -399,7 +423,7 @@ On the page `/moderation/rules` they change the rules and thresholds that the se
 
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for two hours; when they expire, the player loads the playlist again and goes on.
 
-While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video. Clearing the history does not change the number of views.
+While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video, so a short video that plays in a circle adds one view. Clearing the history does not change the number of views.
 
 Users put videos into playlists, up to 200 playlists with 500 videos each. A private playlist is visible only to its owner, a public one, after the check of its title, to everyone who has the link. A video that is hidden for a while keeps its place in the playlist, even if the owner changes the order in the meantime.
 
@@ -440,7 +464,7 @@ All tabs of a browser share one stream with the Web Locks API, because a browser
 
 ### Demo data
 
-`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
+`make demo` fills an empty platform with believable data for development and screenshots: users, channels, videos, comments, likes, subscriptions, playlists and views. The command works through the API like ordinary users, so the videos are really converted and moderated. Fifteen of the videos are upright excerpts of the same films for the feed of short videos. It needs FFmpeg and about 500 MB of downloads. The first run takes 5 to 15 minutes: Wikimedia limits downloads and may ask for a pause of ten minutes, which the command waits out.
 
 The platform must be connected to the moderation service, and here the key also needs the scope `configure`, because the command adds two rules. For the Docker stack:
 
@@ -490,7 +514,7 @@ The new list replaces the old one in one transaction, and only one worker counts
 
 ### Personal feed
 
-The home page is a feed, `GET /feed`; the catalog with categories, search and sorting is at `/videos`, and its old addresses lead there. The feed is made at the moment of the request ([diagram](docs/diagrams/feed.puml)), so a like changes it at the next visit. Only the similarities of videos are counted in advance.
+The home page is a feed of ordinary videos, `GET /feed`; [short ones](#short-videos) have their own. The catalog with categories, search and sorting is at `/videos`, and its old addresses lead there. The feed is made at the moment of the request ([diagram](docs/diagrams/feed.puml)), so a like changes it at the next visit. Only the similarities of videos are counted in advance.
 
 Every ten places are filled in the same way. When a list ends, the next one takes its places:
 
@@ -508,6 +532,25 @@ Every ten places are filled in the same way. When a list ends, the next one take
 - **Freshness.** Votes of the viewer are read every time. The list of videos, their popularity and the factors below stay in the memory of the API for a minute.
 
 **Signals of moderation.** The score of a video is multiplied by a factor of its channel, `1 - (rejected / decided - 0.2)`, but not less than 0.5 and not more than 1. It counts the videos with a decision in the last 90 days, and only the last decision about each. Fewer than two rejected videos change nothing. A video whose current version a moderator has approved always has the factor 1: the decision of a person has priority. The formula is in `backend/internal/recommendation/penalty.go`; search, the catalog, subscriptions and the page of the channel do not use it.
+
+### Short videos
+
+An upright video of at most a minute is short; the author does not choose it. The rule is only in `Info.IsShort` of `backend/internal/media`: the height is more than the width after the rotation that a phone writes into the file, and one second more is allowed, because files round their length. The worker stores the size and the result with the video. Between 8 and 15 frames of a short video go to moderation, one every 4 seconds or more often.
+
+`GET /shorts` is the feed of short videos. One item has everything to show and play a video. `start` puts a given video first, for links. The feed is made and saved like the personal one, with these differences:
+
+- **Interest** is a view to the end, not to the half. Two or more full views count twice. The clients send every round with a new `viewId`.
+- **Skipped** means that the viewer went on in less than 3 seconds; the client sends the event `skip`. The video does not come back, and the scores of similar ones are multiplied by `1 / (1 + sum of similarities to the skipped videos)`, but not less than 0.5. One skip takes away less than a quarter when only the topics are common. The last 100 skips count. Clearing the history forgets them.
+- **Both feeds** learn from all votes: a like of an ordinary video about mountains also raises short ones about mountains.
+
+The catalog, the search and the page of a channel have the parameter `format`: `all`, `regular` or `short`.
+
+Videos processed before the platform stored the size do not count as short. Run this once after the update; a repeated run reads only the videos that are still without a size:
+
+```bash
+cd backend && go run ./cmd/worker measure-videos                              # local server
+docker compose -f infra/compose.yaml exec worker /worker measure-videos       # Docker stack
+```
 
 ### Evaluation of recommendations
 

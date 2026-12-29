@@ -42,10 +42,12 @@ const (
 	SourceContent   Source = "content"
 	SourcePopular   Source = "popular"
 	SourceNew       Source = "new"
+	// SourceLink is the short video that the viewer has opened by its address.
+	SourceLink Source = "link"
 )
 
 // savedSources gives every source its byte in a saved feed.
-var savedSources = []Source{SourceItemBased, SourceContent, SourcePopular, SourceNew}
+var savedSources = []Source{SourceItemBased, SourceContent, SourcePopular, SourceNew, SourceLink}
 
 // FeedItem is a video of the feed.
 type FeedItem struct {
@@ -59,162 +61,289 @@ type feedPlace struct {
 	source Source
 }
 
-// Feed returns a page of the feed and the position of the next one. A guest has
-// no viewer. The first page makes the whole order and saves it, so a like in the
-// meantime neither repeats nor loses videos on the next pages. When the saved
-// order is gone, the error is page.ErrCursor.
+// Feed returns a page of the feed of ordinary videos and the position of the next
+// one. A guest has no viewer. The first page makes the whole order and saves it, so a
+// like in the meantime neither repeats nor loses videos on the next pages. When the
+// saved order is gone, the error is page.ErrCursor.
 func (s *Service) Feed(
 	ctx context.Context, viewer *uuid.UUID, after *page.Position, limit int32,
 ) ([]FeedItem, *page.Position, error) {
-	var (
-		order []feedPlace
-		id    uuid.UUID
-		start int64
-		err   error
-	)
-	if after == nil {
-		if order, err = s.newOrder(ctx, viewer); err != nil {
-			return nil, nil, err
-		}
-		id = orderID(order)
-	} else {
-		id, start = after.ID, after.Score
-		if order, err = s.savedOrder(ctx, viewer, id); err != nil {
-			return nil, nil, err
-		}
-		if start < 0 || start > int64(len(order)) {
-			return nil, nil, page.ErrCursor
-		}
+	o, err := s.open(ctx, orderKey("feed", viewer), after, func() ([]feedPlace, error) {
+		return s.newOrder(ctx, viewer, false, uuid.Nil, uuid.Nil)
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-
-	ids := make([]uuid.UUID, 0, len(order))
-	for _, p := range order[start:] {
-		ids = append(ids, p.id)
-	}
-	rows, err := s.q.ListPlaced(ctx, recommendationdb.ListPlacedParams{Ids: ids, MaxRows: limit + 1})
+	rows, err := s.q.ListPlaced(ctx, recommendationdb.ListPlacedParams{Ids: o.rest(), MaxRows: limit + 1})
 	if err != nil {
 		return nil, nil, fmt.Errorf("list videos of a feed: %w", err)
 	}
-	rows, next := page.Cut(rows, limit, func(r recommendationdb.ListPlacedRow) page.Position {
-		return page.Position{Score: start + int64(r.Place), Time: time.Unix(0, 0), ID: id}
-	})
-	if after == nil && next != nil {
-		if err := s.saveOrder(ctx, viewer, id, order); err != nil {
-			if ctx.Err() != nil {
-				return nil, nil, err
-			}
-			// The home page is worth more than its next pages, which need the order.
-			slog.WarnContext(ctx, "the feed has only one page", "error", err)
-			next = nil
-		}
+	rows, next := page.Cut(rows, limit, func(r recommendationdb.ListPlacedRow) page.Position { return o.position(r.Place) })
+	if next, err = s.keep(ctx, o, next); err != nil {
+		return nil, nil, err
 	}
 	found := make([]FeedItem, 0, len(rows))
 	for _, r := range rows {
 		card, err := s.card(ctx, recommendationdb.ListSimilarRow{
-			ID: r.ID, Title: r.Title, ThumbnailKey: r.ThumbnailKey, DurationMs: r.DurationMs,
+			ID: r.ID, Title: r.Title, ThumbnailKey: r.ThumbnailKey, DurationMs: r.DurationMs, IsShort: r.IsShort,
 			ViewCount: r.ViewCount, PublishedAt: r.PublishedAt,
 			ChannelID: r.ChannelID, ChannelHandle: r.ChannelHandle, ChannelTitle: r.ChannelTitle,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
-		found = append(found, FeedItem{Card: card, Source: order[start+int64(r.Place)-1].source})
+		found = append(found, FeedItem{Card: card, Source: o.source(r.Place)})
 	}
 	return found, next, nil
 }
 
-// newOrder chooses the videos of a feed.
-func (s *Service) newOrder(ctx context.Context, viewer *uuid.UUID) ([]feedPlace, error) {
+// openOrder is the order of a feed that a viewer goes through.
+type openOrder struct {
+	places []feedPlace
+	id     uuid.UUID
+	start  int64  // the number of places on the previous pages
+	key    string // in Redis
+	isNew  bool   // not saved yet
+}
+
+// rest returns the videos after the previous pages.
+func (o openOrder) rest() []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(o.places))
+	for _, p := range o.places[o.start:] {
+		ids = append(ids, p.id)
+	}
+	return ids
+}
+
+// position and source take a place among the rest, counted from 1.
+func (o openOrder) position(place int32) page.Position {
+	return page.Position{Score: o.start + int64(place), Time: time.Unix(0, 0), ID: o.id}
+}
+
+func (o openOrder) source(place int32) Source {
+	return o.places[o.start+int64(place)-1].source
+}
+
+// open makes a new order for the first page and reads the saved one for the others.
+func (s *Service) open(
+	ctx context.Context, owner string, after *page.Position, makeOrder func() ([]feedPlace, error),
+) (openOrder, error) {
+	if after == nil {
+		places, err := makeOrder()
+		if err != nil {
+			return openOrder{}, err
+		}
+		id := orderID(places)
+		return openOrder{places: places, id: id, key: owner + id.String(), isNew: true}, nil
+	}
+	o := openOrder{id: after.ID, start: after.Score, key: owner + after.ID.String()}
+	var err error
+	if o.places, err = s.savedOrder(ctx, o.key); err != nil {
+		return openOrder{}, err
+	}
+	if o.start < 0 || o.start > int64(len(o.places)) {
+		return openOrder{}, page.ErrCursor
+	}
+	return o, nil
+}
+
+// keep saves a new order if there is a next page.
+func (s *Service) keep(ctx context.Context, o openOrder, next *page.Position) (*page.Position, error) {
+	if !o.isNew || next == nil {
+		return next, nil
+	}
+	if err := s.saveOrder(ctx, o.key, o.places); err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		// The first page is worth more than the next ones, which need the order.
+		slog.WarnContext(ctx, "the feed has only one page", "error", err)
+		return nil, nil
+	}
+	return next, nil
+}
+
+// newOrder chooses the videos of a feed: either the short ones or the others. The
+// viewer may have opened one video of a channel already, and then it is not repeated.
+func (s *Service) newOrder(
+	ctx context.Context, viewer *uuid.UUID, isShort bool, opened, openedChannel uuid.UUID,
+) ([]feedPlace, error) {
 	c, err := s.feedCatalog(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var p profile
+	p := newProfile(c, isShort)
 	if viewer != nil {
-		if p, err = s.profile(ctx, c, *viewer); err != nil {
+		if err := s.addViewer(ctx, &p, c, *viewer); err != nil {
 			return nil, err
 		}
 	}
-	return p.order(c), nil
+	if item, known := c.items[opened]; known {
+		p.hide(item)
+	}
+	return p.order(c, openedChannel), nil
 }
 
-// profile is what the feed knows about a viewer. The zero value is a guest.
+// profile is what the feed knows about a viewer. A new one is a guest.
 type profile struct {
-	// seen has own videos and videos with a vote, in ascending order.
+	// isShort chooses the feed of short videos.
+	isShort bool
+	// seen has the videos that the feed does not show, in ascending order: of the
+	// other feed, own ones, with a vote and, among the short ones, skipped.
 	seen []int32
 	// liked has the videos with a vote, the latest first.
 	liked []int32
-	// neighbours of the liked videos. The index is an item.
+	// repeated are the liked short videos that were watched to the end again. They
+	// count twice.
+	repeated []int32
+	// neighbours of the liked and skipped videos. The index is an item.
 	neighbours [][]Neighbour
 	favourites map[int16]bool
+	// factors are the ones of the catalog, lowered for the videos similar to skipped.
+	factors  []float64
+	hasSkips bool
 }
 
-func (s *Service) profile(ctx context.Context, c *feedCatalog, viewer uuid.UUID) (profile, error) {
+func newProfile(c *feedCatalog, isShort bool) profile {
+	p := profile{isShort: isShort, factors: c.factors}
+	for i, v := range c.videos {
+		if v.IsShort != isShort {
+			p.seen = append(p.seen, int32(i)) //nolint:gosec // see newFeedCatalog
+		}
+	}
+	return p
+}
+
+// hide adds videos to the seen ones.
+func (p *profile) hide(items ...int32) {
+	p.seen = append(p.seen, items...)
+	slices.Sort(p.seen)
+	p.seen = slices.Compact(p.seen)
+}
+
+// addViewer reads the votes, the skips and the favourite categories. The votes for
+// videos of both kinds tell about the interests, whichever feed is open.
+func (s *Service) addViewer(ctx context.Context, p *profile, c *feedCatalog, viewer uuid.UUID) error {
 	votes, err := s.q.ListVotes(ctx, &viewer)
 	if err != nil {
-		return profile{}, fmt.Errorf("list votes of the viewer: %w", err)
+		return fmt.Errorf("list votes of the viewer: %w", err)
 	}
 	categories, err := s.q.ListFavouriteCategories(ctx, viewer)
 	if err != nil {
-		return profile{}, fmt.Errorf("list favourite categories: %w", err)
+		return fmt.Errorf("list favourite categories: %w", err)
 	}
-	p := profile{favourites: make(map[int16]bool, len(categories)), neighbours: make([][]Neighbour, len(c.videos))}
+	p.favourites = make(map[int16]bool, len(categories))
 	for _, id := range categories {
 		p.favourites[id] = true
 	}
+	var hidden []int32
 	for i, v := range c.videos {
 		if v.OwnerID == viewer {
-			p.seen = append(p.seen, int32(i)) //nolint:gosec // see newFeedCatalog
+			hidden = append(hidden, int32(i)) //nolint:gosec // see newFeedCatalog
 		}
 	}
 	slices.SortFunc(votes, func(a, b recommendationdb.ListVotesRow) int {
 		return cmp.Or(cmp.Compare(b.At, a.At), slices.Compare(a.VideoID[:], b.VideoID[:]))
 	})
-	var ids []uuid.UUID
+	voted := make(map[int32]bool, len(votes))
 	for _, vote := range votes {
 		item, known := c.items[vote.VideoID]
 		if !known {
 			continue // published after the catalog was read
 		}
-		p.seen = append(p.seen, item)
+		voted[item] = true
+		hidden = append(hidden, item)
 		if len(p.liked) < profileVotes {
 			p.liked = append(p.liked, item)
-			ids = append(ids, vote.VideoID)
+			if vote.IsRepeated {
+				p.repeated = append(p.repeated, item)
+			}
 		}
 	}
-	slices.Sort(p.seen)
-	p.seen = slices.Compact(p.seen)
+	var skipped []int32
+	if p.isShort {
+		ids, err := s.q.ListSkipped(ctx, viewer)
+		if err != nil {
+			return fmt.Errorf("list skipped videos: %w", err)
+		}
+		for _, id := range ids {
+			// Whoever likes a video and then goes past it is still interested.
+			if item, known := c.items[id]; known && !voted[item] {
+				hidden = append(hidden, item)
+				skipped = append(skipped, item)
+			}
+		}
+		skipped = skipped[:min(len(skipped), latestSkips)]
+	}
+	p.hide(hidden...)
+	if err := s.addNeighbours(ctx, p, c, slices.Concat(p.liked, skipped)); err != nil {
+		return err
+	}
+	p.lowerSkipped(skipped)
+	return nil
+}
 
+// addNeighbours finds the similar videos that this feed can show.
+func (s *Service) addNeighbours(ctx context.Context, p *profile, c *feedCatalog, items []int32) error {
+	ids := make([]uuid.UUID, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, c.videos[item].ID)
+	}
 	rows, err := s.q.ListNeighbours(ctx, ids)
 	if err != nil {
-		return profile{}, fmt.Errorf("list neighbours: %w", err)
+		return fmt.Errorf("list neighbours: %w", err)
 	}
+	p.neighbours = make([][]Neighbour, len(c.videos))
 	for _, r := range rows {
-		if other, known := c.items[r.SimilarID]; known {
+		if other, known := c.items[r.SimilarID]; known && c.videos[other].IsShort == p.isShort {
 			item := c.items[r.VideoID]
 			p.neighbours[item] = append(p.neighbours[item], Neighbour{Item: other, Score: r.Score})
 		}
 	}
 	shared := newCounter(len(c.videos))
-	for _, item := range p.liked {
+	for _, item := range items {
 		if len(p.neighbours[item]) == 0 {
-			p.neighbours[item] = c.alike(item, shared)
+			p.neighbours[item] = c.alike(item, p.isShort, shared)
 		}
 	}
-	return p, nil
+	return nil
 }
 
-func (p profile) order(c *feedCatalog) []feedPlace {
+// lowerSkipped lowers the videos similar to the skipped ones.
+func (p *profile) lowerSkipped(skipped []int32) {
+	if len(skipped) == 0 {
+		return
+	}
+	similarity := make([]float64, len(p.factors))
+	for _, item := range skipped {
+		for _, n := range p.neighbours[item] {
+			similarity[n.Item] += float64(n.Score)
+		}
+	}
+	p.hasSkips, p.factors = true, slices.Clone(p.factors)
+	for item, total := range similarity {
+		p.factors[item] *= skipFactor(total)
+	}
+}
+
+// votes has every liked video as many times as it counts.
+func (p profile) votes() []int32 {
+	return slices.Concat(p.liked, p.repeated)
+}
+
+// order fills the places of the feed. The video before it, if there is one, is of the
+// given channel.
+func (p profile) order(c *feedCatalog, before uuid.UUID) []feedPlace {
 	// The sum of similarities is the code that receval measures on MovieLens.
 	// The popular videos are counted in SQL, because the feed also needs the
 	// numbers of votes for the factors of channels.
 	method := NewItemBased(p.neighbours, nil)
 	rank := func(liked []int32) []int32 {
-		return c.lower(method.rank(Query{Seen: p.seen, Liked: liked}, rankedItems))
+		return p.lower(method.rank(Query{Seen: p.seen, Liked: liked}, rankedItems))
 	}
 	var lists [origins][]int32
 	if len(p.liked) > 0 {
-		lists[fromPersonal] = rank(p.liked)
+		lists[fromPersonal] = rank(p.votes())
 		var latest [][]int32
 		for _, item := range p.liked[:min(len(p.liked), latestVotes)] {
 			latest = append(latest, rank([]int32{item}))
@@ -226,7 +355,7 @@ func (p profile) order(c *feedCatalog) []feedPlace {
 	lists[fromFresh] = fresh
 
 	byContent := p.byContent(c)
-	places := compose(lists, c.channelOf, feedSize)
+	places := compose(lists, c.channelOf, before, feedSize)
 	order := make([]feedPlace, 0, len(places))
 	for _, place := range places {
 		source := SourcePopular
@@ -247,10 +376,10 @@ func (p profile) order(c *feedCatalog) []feedPlace {
 	return order
 }
 
-// lower applies the factors of channels to the scores.
-func (c *feedCatalog) lower(found []candidate) []int32 {
+// lower applies the factors to the scores.
+func (p profile) lower(found []candidate) []int32 {
 	for i := range found {
-		found[i].score *= float32(c.factors[found[i].item])
+		found[i].score *= float32(p.factors[found[i].item])
 	}
 	slices.SortFunc(found, compareCandidates)
 	list := make([]int32, 0, len(found))
@@ -273,6 +402,10 @@ func (p profile) popular(c *feedCatalog) []int32 {
 			others = append(others, item)
 		}
 	}
+	if p.hasSkips {
+		slices.SortFunc(favourite, c.morePopular(p.factors))
+		slices.SortFunc(others, c.morePopular(p.factors))
+	}
 	return append(favourite, others...)
 }
 
@@ -281,9 +414,10 @@ func (p profile) popular(c *feedCatalog) []int32 {
 // as much as all votes.
 func (p profile) fresh(c *feedCatalog) (list []int32, topics map[int32]float64) {
 	weights := make([]float64, len(c.itemsWith))
-	for _, item := range p.liked {
+	votes := p.votes()
+	for _, item := range votes {
 		for _, feature := range c.features[item] {
-			weights[feature] += 1 / float64(len(p.liked))
+			weights[feature] += 1 / float64(len(votes))
 		}
 	}
 	topics = map[int32]float64{}
@@ -299,7 +433,7 @@ func (p profile) fresh(c *feedCatalog) (list []int32, topics map[int32]float64) 
 		if p.favourites[c.videos[item].CategoryID] {
 			total++
 		}
-		topics[item] = total * c.factors[item]
+		topics[item] = total * p.factors[item]
 	}
 	slices.SortFunc(list, func(a, b int32) int {
 		return cmp.Or(cmp.Compare(topics[b], topics[a]),
@@ -311,7 +445,7 @@ func (p profile) fresh(c *feedCatalog) (list []int32, topics map[int32]float64) 
 // byContent tells whether common topics gave a video more than common viewers.
 func (p profile) byContent(c *feedCatalog) func(item int32) bool {
 	total, content := make([]float64, len(c.videos)), make([]float64, len(c.videos))
-	for _, item := range p.liked {
+	for _, item := range p.votes() {
 		for _, n := range p.neighbours[item] {
 			total[n.Item] += float64(n.Score)
 			content[n.Item] += c.contentScore(item, n.Item)
@@ -326,13 +460,14 @@ func orderID(order []feedPlace) uuid.UUID {
 	return uuid.UUID(sum[:16])
 }
 
-// orderKey has the viewer, so a cursor does not open the feed of another person.
-func orderKey(viewer *uuid.UUID, id uuid.UUID) string {
+// orderKey is the beginning of a key. It has the kind of the feed and the viewer, so a
+// cursor opens neither another feed nor the feed of another person.
+func orderKey(kind string, viewer *uuid.UUID) string {
 	owner := "guest"
 	if viewer != nil {
 		owner = viewer.String()
 	}
-	return "feed:" + owner + ":" + id.String()
+	return kind + ":" + owner + ":"
 }
 
 const placeBytes = len(uuid.UUID{}) + 1
@@ -341,22 +476,22 @@ func encodeOrder(order []feedPlace) []byte {
 	saved := make([]byte, 0, len(order)*placeBytes)
 	for _, p := range order {
 		saved = append(saved, p.id[:]...)
-		saved = append(saved, byte(slices.Index(savedSources, p.source))) //nolint:gosec // there are four sources
+		saved = append(saved, byte(slices.Index(savedSources, p.source))) //nolint:gosec // there are five sources
 	}
 	return saved
 }
 
-func (s *Service) saveOrder(ctx context.Context, viewer *uuid.UUID, id uuid.UUID, order []feedPlace) error {
+func (s *Service) saveOrder(ctx context.Context, key string, order []feedPlace) error {
 	ctx, cancel := context.WithTimeout(ctx, saveTimeout)
 	defer cancel()
-	if err := s.rdb.Set(ctx, orderKey(viewer, id), encodeOrder(order), orderTTL).Err(); err != nil {
+	if err := s.rdb.Set(ctx, key, encodeOrder(order), orderTTL).Err(); err != nil {
 		return fmt.Errorf("save feed: %w", err)
 	}
 	return nil
 }
 
-func (s *Service) savedOrder(ctx context.Context, viewer *uuid.UUID, id uuid.UUID) ([]feedPlace, error) {
-	saved, err := s.rdb.GetEx(ctx, orderKey(viewer, id), orderTTL).Bytes()
+func (s *Service) savedOrder(ctx context.Context, key string) ([]feedPlace, error) {
+	saved, err := s.rdb.GetEx(ctx, key, orderTTL).Bytes()
 	if errors.Is(err, redis.Nil) {
 		return nil, page.ErrCursor
 	}

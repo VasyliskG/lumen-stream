@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// item is a text or an image of a check.
+// item is a text, an image or a sound of a check.
 type item struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
@@ -25,6 +25,9 @@ type finding struct {
 	Confidence  float64 `json:"confidence"`
 	Explanation string  `json:"explanation"`
 	RuleID      *string `json:"ruleId"`
+	Speech      *struct {
+		IsExact *bool `json:"isExact"`
+	} `json:"speech"`
 }
 
 type threshold struct {

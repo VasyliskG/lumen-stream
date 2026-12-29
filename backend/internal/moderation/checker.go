@@ -28,6 +28,7 @@ const (
 	labelDescription = "description"
 	labelTags        = "tags"
 	labelFrame       = "frame"
+	labelAudio       = "audio"
 	labelComment     = "comment"
 )
 
@@ -77,15 +78,41 @@ func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) erro
 		return err
 	}
 
-	result, err := c.check(ctx, event, content)
+	result, err := c.checkSeen(ctx, event, content, log)
+	if err != nil {
+		return err
+	}
+	// The sound is as constant as the frames and goes with them. A rejected video does
+	// not need it.
+	if content.withFrames && result.verdict != VerdictReject {
+		excerpts, err := c.excerpts(ctx, event.VideoID)
+		if err != nil {
+			return err
+		}
+		if len(excerpts) > 0 {
+			return c.queueAudio(ctx, event, log)
+		}
+	}
+	return c.conclude(ctx, event, result, log)
+}
+
+// checkSeen asks about everything except the sound. A repeated call gets the first
+// result from the service.
+func (c *Checker) checkSeen(ctx context.Context, event outbox.VideoEvent, v content, log *slog.Logger) (outcome, error) {
+	result, err := c.check(ctx, event, v)
 	if errors.Is(err, ErrContent) {
 		log.Error("the video needs a moderator", "error", err)
-		result = notChecked(videoReasons)
-	} else if err != nil {
-		return fmt.Errorf("check video %s: %w", event.VideoID, err)
+		return notChecked(videoReasons), nil
 	}
+	if err != nil {
+		return outcome{}, fmt.Errorf("check video %s: %w", event.VideoID, err)
+	}
+	return result, nil
+}
 
-	err = c.finish(ctx, event, result)
+// conclude applies the result to the video.
+func (c *Checker) conclude(ctx context.Context, event outbox.VideoEvent, result outcome, log *slog.Logger) error {
+	err := c.finish(ctx, event, result)
 	if errors.Is(err, errStale) {
 		log.Info("ignore the verdict", "reason", err)
 		return nil
@@ -171,7 +198,11 @@ func (c *Checker) check(ctx context.Context, event outbox.VideoEvent, v content)
 func (c *Checker) send(
 	ctx context.Context, reference string, version int32, items []Item, texts reasons,
 ) (outcome, error) {
-	key := fmt.Sprintf("%s:%d", reference, version)
+	return c.sendAs(ctx, fmt.Sprintf("%s:%d", reference, version), reference, items, texts)
+}
+
+// sendAs is send with an own idempotency key.
+func (c *Checker) sendAs(ctx context.Context, key, reference string, items []Item, texts reasons) (outcome, error) {
 	check, err := c.client.Check(ctx, key, reference, items)
 	if err != nil {
 		return outcome{}, err
@@ -210,26 +241,31 @@ func (c *Checker) frames(ctx context.Context, id uuid.UUID) ([]Item, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	path := filepath.Join(dir, "frame")
 	items := make([]Item, 0, len(keys))
 	for _, key := range keys {
-		size, err := c.files.Size(ctx, key)
-		if err != nil {
-			return nil, err
-		}
-		if size > maxImageSize {
-			return nil, fmt.Errorf("%w: %s has %d bytes", ErrContent, key, size)
-		}
-		if err := c.files.Download(ctx, key, path); err != nil {
-			return nil, err
-		}
-		data, err := os.ReadFile(path) //nolint:gosec // our own temporary file
+		data, err := c.load(ctx, key, dir)
 		if err != nil {
 			return nil, err
 		}
 		items = append(items, Image(labelFrame, data))
 	}
 	return items, nil
+}
+
+// load reads a file of the video through the temporary directory.
+func (c *Checker) load(ctx context.Context, key, dir string) ([]byte, error) {
+	size, err := c.files.Size(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	if size > maxImageSize {
+		return nil, fmt.Errorf("%w: %s has %d bytes", ErrContent, key, size)
+	}
+	path := filepath.Join(dir, "part")
+	if err := c.files.Download(ctx, key, path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path) //nolint:gosec // our own temporary file
 }
 
 func (c *Checker) finish(ctx context.Context, event outbox.VideoEvent, result outcome) error {

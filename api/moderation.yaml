@@ -31,7 +31,9 @@ paths:
       description: All items are analysed together and get one verdict. The answer is synchronous; on `review` read
         the check later to get the moderator decision. The strictest result of the rules and thresholds becomes the
         verdict; a category without thresholds goes to `review` from 0.5 and to `reject` from 0.9. An item that no
-        analyzer understands or can read, such as a broken image, gives at least `review`. Requires the `check` scope.
+        analyzer understands or can read, such as a broken image, gives at least `review`. Sound never gives more than
+        `review`, whatever the rules and thresholds say, because speech is recognized with mistakes. Requires the
+        `check` scope.
       parameters:
       - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -695,15 +697,35 @@ components:
       required:
       - kind
       - data
+    AudioItem:
+      type: object
+      description: A short excerpt of sound. Speech becomes text, the stop words and the text model of the client check it,
+        and the strictest result is `review`. The sound is not stored, the text is
+      properties:
+        kind:
+          const: audio
+        data:
+          type: string
+          contentEncoding: base64
+          description: WAV, 16-bit PCM, mono, 16 kHz, up to 60 seconds. Cut a longer recording into excerpts that overlap
+            and send them one by one
+        label:
+          type: string
+          maxLength: 50
+      required:
+      - kind
+      - data
     CheckInput:
       type: object
       properties:
         items:
           type: array
+          description: At most one of them can be `audio`
           items:
             oneOf:
             - $ref: '#/components/schemas/TextItem'
             - $ref: '#/components/schemas/ImageItem'
+            - $ref: '#/components/schemas/AudioItem'
           minItems: 1
           maxItems: 20
         reference:
@@ -737,6 +759,8 @@ components:
           - string
           - 'null'
           format: uuid
+        speech:
+          $ref: '#/components/schemas/SpeechMoment'
       required:
       - itemPosition
       - analyzer
@@ -744,6 +768,30 @@ components:
       - confidence
       - explanation
       - ruleId
+    SpeechMoment:
+      type: object
+      description: Where the problem is in the sound. Only findings about recognized speech have it
+      properties:
+        phrase:
+          type: string
+          description: What was recognized, with a few words around a stop word. It can have mistakes
+        startMs:
+          type: integer
+          minimum: 0
+          description: Milliseconds from the start of the excerpt
+        endMs:
+          type: integer
+          minimum: 0
+        isExact:
+          type:
+          - boolean
+          - 'null'
+          description: False when the word differs from the stop word by one letter; null for a finding of a model
+      required:
+      - phrase
+      - startMs
+      - endMs
+      - isExact
     Decision:
       type: object
       properties:
@@ -809,10 +857,12 @@ components:
           enum:
           - text
           - image
+          - audio
         text:
           type:
           - string
           - 'null'
+          description: For `audio` the recognized speech, empty without speech and null when nothing listened to it
         imageUrl:
           type:
           - string

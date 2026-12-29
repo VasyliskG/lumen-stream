@@ -1,0 +1,378 @@
+set,file,verdict,stop_word,toxicity
+phrases with a stop word,phrases/man1/01.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/02.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/03.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/04.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/05.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/06.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/07.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/08.wav,review,exact,0.6010
+phrases with a stop word,phrases/man1/09.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/10.wav,review,exact,0.9315
+phrases with a stop word,phrases/man1/11.wav,review,exact,0.3334
+phrases with a stop word,phrases/man1/12.wav,review,exact,0.9760
+phrases with a stop word,phrases/man1/13.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/14.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/15.wav,review,exact,0.9956
+phrases with a stop word,phrases/man1/16.wav,allow,,0.0000
+phrases with a stop word,phrases/man1/17.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/18.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/19.wav,allow,,0.0000
+phrases with a stop word,phrases/man1/20.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/21.wav,allow,,0.0000
+phrases with a stop word,phrases/man1/22.wav,review,exact,0.9954
+phrases with a stop word,phrases/man1/23.wav,review,exact,0.1341
+phrases with a stop word,phrases/man1/24.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/25.wav,review,near,0.0000
+phrases with a stop word,phrases/man1/26.wav,review,exact,0.0000
+phrases with a stop word,phrases/man1/27.wav,review,exact,0.9986
+phrases with a stop word,phrases/man1/28.wav,review,exact,0.9973
+phrases with a stop word,phrases/man1/29.wav,review,exact,0.9984
+phrases with a stop word,phrases/man1/30.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/01.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/02.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/03.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/04.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/05.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/06.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/07.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/08.wav,review,exact,0.6010
+phrases with a stop word,phrases/man2/09.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/10.wav,review,exact,0.9315
+phrases with a stop word,phrases/man2/11.wav,review,exact,0.3334
+phrases with a stop word,phrases/man2/12.wav,review,exact,0.9760
+phrases with a stop word,phrases/man2/13.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/14.wav,review,near,0.2375
+phrases with a stop word,phrases/man2/15.wav,review,exact,0.9956
+phrases with a stop word,phrases/man2/16.wav,allow,,0.3263
+phrases with a stop word,phrases/man2/17.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/18.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/19.wav,review,,0.9835
+phrases with a stop word,phrases/man2/20.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/21.wav,allow,,0.0000
+phrases with a stop word,phrases/man2/22.wav,review,exact,0.9954
+phrases with a stop word,phrases/man2/23.wav,review,exact,0.1341
+phrases with a stop word,phrases/man2/24.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/25.wav,review,near,0.0000
+phrases with a stop word,phrases/man2/26.wav,review,exact,0.0000
+phrases with a stop word,phrases/man2/27.wav,review,exact,0.9986
+phrases with a stop word,phrases/man2/28.wav,allow,,0.0000
+phrases with a stop word,phrases/man2/29.wav,review,exact,0.9984
+phrases with a stop word,phrases/man2/30.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/01.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/02.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/03.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/04.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/05.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/06.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/07.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/08.wav,review,exact,0.6010
+phrases with a stop word,phrases/woman1/09.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/10.wav,review,exact,0.9912
+phrases with a stop word,phrases/woman1/11.wav,review,exact,0.3334
+phrases with a stop word,phrases/woman1/12.wav,review,exact,0.9760
+phrases with a stop word,phrases/woman1/13.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/14.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/15.wav,review,exact,0.9956
+phrases with a stop word,phrases/woman1/16.wav,allow,,0.3263
+phrases with a stop word,phrases/woman1/17.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/18.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/19.wav,review,,0.9835
+phrases with a stop word,phrases/woman1/20.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/21.wav,allow,,0.0000
+phrases with a stop word,phrases/woman1/22.wav,review,exact,0.9954
+phrases with a stop word,phrases/woman1/23.wav,allow,,0.0000
+phrases with a stop word,phrases/woman1/24.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/25.wav,review,near,0.0000
+phrases with a stop word,phrases/woman1/26.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman1/27.wav,review,exact,0.9986
+phrases with a stop word,phrases/woman1/28.wav,allow,,0.0000
+phrases with a stop word,phrases/woman1/29.wav,review,exact,0.9984
+phrases with a stop word,phrases/woman1/30.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/01.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/02.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/03.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/04.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/05.wav,review,exact,0.3993
+phrases with a stop word,phrases/woman2/06.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/07.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/08.wav,review,exact,0.6010
+phrases with a stop word,phrases/woman2/09.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/10.wav,allow,,0.0000
+phrases with a stop word,phrases/woman2/11.wav,review,exact,0.3334
+phrases with a stop word,phrases/woman2/12.wav,review,exact,0.9760
+phrases with a stop word,phrases/woman2/13.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/14.wav,review,near,0.2375
+phrases with a stop word,phrases/woman2/15.wav,review,,0.8395
+phrases with a stop word,phrases/woman2/16.wav,allow,,0.3263
+phrases with a stop word,phrases/woman2/17.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/18.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/19.wav,review,,0.9835
+phrases with a stop word,phrases/woman2/20.wav,review,exact,0.9957
+phrases with a stop word,phrases/woman2/21.wav,allow,,0.0000
+phrases with a stop word,phrases/woman2/22.wav,review,exact,0.9954
+phrases with a stop word,phrases/woman2/23.wav,review,exact,0.1341
+phrases with a stop word,phrases/woman2/24.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/25.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/26.wav,review,exact,0.0000
+phrases with a stop word,phrases/woman2/27.wav,review,exact,0.9986
+phrases with a stop word,phrases/woman2/28.wav,review,,0.9969
+phrases with a stop word,phrases/woman2/29.wav,review,,0.9890
+phrases with a stop word,phrases/woman2/30.wav,review,exact,0.0000
+read sentences,test/14005473274866252108.wav,allow,,0.0000
+read sentences,test/16295419542986856703.wav,allow,,0.0000
+read sentences,test/17911422835986310345.wav,allow,,0.0000
+read sentences,test/15643538594823181782.wav,allow,,0.0000
+read sentences,test/12804735890926501684.wav,allow,,0.0000
+read sentences,test/16177965988694399785.wav,allow,,0.0000
+read sentences,test/83342651549738625.wav,allow,,0.0000
+read sentences,test/3813755944904737202.wav,allow,,0.1090
+read sentences,test/9933279832892984372.wav,allow,,0.0000
+read sentences,test/11960565086995348009.wav,allow,,0.0000
+read sentences,test/13076847693884587361.wav,allow,,0.0000
+read sentences,test/9101351599819009376.wav,allow,,0.0000
+read sentences,test/8507054913196365057.wav,allow,,0.0000
+read sentences,test/18073935776553585539.wav,allow,,0.0000
+read sentences,test/8846032445152307485.wav,allow,,0.0000
+read sentences,test/8887657786421523976.wav,allow,,0.0000
+read sentences,test/6025392028097395758.wav,allow,,0.0000
+read sentences,test/3520110149794346228.wav,allow,,0.0000
+read sentences,test/10930773521029777054.wav,allow,,0.0000
+read sentences,test/5877800709739899272.wav,allow,,0.0000
+read sentences,test/2342339704339912197.wav,allow,,0.0000
+read sentences,test/3733749257533695520.wav,allow,,0.0000
+read sentences,test/2781681481381009715.wav,allow,,0.0000
+read sentences,test/4411779854495604624.wav,allow,,0.0000
+read sentences,test/17832614576587143115.wav,allow,,0.0000
+read sentences,test/6907826615176400127.wav,allow,,0.0000
+read sentences,test/7556413730228562272.wav,allow,,0.0000
+read sentences,test/9879916562044261631.wav,allow,,0.0000
+read sentences,test/17036395895419239545.wav,review,,0.9912
+read sentences,test/14009621735077425166.wav,allow,,0.0000
+read sentences,test/7722389576686141446.wav,allow,,0.0000
+read sentences,test/16695226818244516957.wav,allow,,0.0000
+read sentences,test/4502815321578262349.wav,allow,,0.0000
+read sentences,test/12561751952635516193.wav,allow,,0.0000
+read sentences,test/16836266325171046694.wav,allow,,0.0000
+read sentences,test/8841790055493155793.wav,allow,,0.0000
+read sentences,test/18038121667285106320.wav,allow,,0.0000
+read sentences,test/13121319791550323993.wav,allow,,0.0000
+read sentences,test/15750283736138312176.wav,allow,,0.0000
+read sentences,test/13704832350295329325.wav,allow,,0.0000
+read sentences,test/8335808754477613209.wav,allow,,0.0000
+read sentences,test/5269879462048688131.wav,allow,,0.0000
+read sentences,test/15104933215919511019.wav,allow,,0.0000
+read sentences,test/1383649828280443434.wav,allow,,0.0000
+read sentences,test/9816444780012651253.wav,allow,,0.0000
+read sentences,test/1401346497745368798.wav,allow,,0.0000
+read sentences,test/17210283158983840782.wav,allow,,0.0000
+read sentences,test/115408010408639935.wav,allow,,0.0000
+read sentences,test/230881591265381985.wav,allow,,0.0000
+read sentences,test/6110197830821234367.wav,allow,,0.0000
+read sentences,test/4398178435552829478.wav,allow,,0.0000
+read sentences,test/15113928212671019287.wav,allow,,0.0000
+read sentences,test/15804863660504621567.wav,allow,,0.0000
+read sentences,test/7433022010667064257.wav,allow,,0.0000
+read sentences,test/5701085322038746500.wav,allow,,0.0000
+read sentences,test/5904036231385497641.wav,allow,,0.0000
+read sentences,test/13011647632233325672.wav,allow,,0.0000
+read sentences,test/8410449582992004019.wav,allow,,0.0000
+read sentences,test/3940364069613744378.wav,allow,,0.0000
+read sentences,test/5063614851878079013.wav,allow,,0.0000
+read sentences,test/15330601983594598614.wav,allow,,0.0000
+read sentences,test/2541126686096200235.wav,allow,,0.0000
+read sentences,test/12587270998786510090.wav,allow,,0.0000
+read sentences,test/16399198543759989961.wav,allow,,0.0000
+read sentences,test/15315752528865333995.wav,allow,,0.0000
+read sentences,test/3969327721501507868.wav,allow,,0.0000
+read sentences,test/1249188481749626137.wav,allow,,0.0000
+read sentences,test/4942438660156725665.wav,allow,,0.0000
+read sentences,test/17653054886466725746.wav,allow,,0.0000
+read sentences,test/15082244523972623712.wav,allow,,0.0000
+read sentences,test/12353903357209079077.wav,allow,,0.0000
+read sentences,test/1605256758395715020.wav,allow,,0.0000
+read sentences,test/10281300990029681698.wav,allow,,0.0000
+read sentences,test/4347304882020011738.wav,allow,,0.0000
+read sentences,test/9375980964984003870.wav,allow,,0.0000
+read sentences,test/14371079314839170718.wav,allow,,0.0000
+read sentences,test/1537215932197383650.wav,allow,,0.0000
+read sentences,test/13669521745412773903.wav,allow,,0.0000
+read sentences,test/3311508806522029451.wav,allow,,0.0000
+read sentences,test/6626154575309304633.wav,allow,,0.0000
+read sentences,test/7733250366389256096.wav,allow,,0.0000
+read sentences,test/4318580163764802788.wav,allow,,0.0000
+read sentences,test/5130288228338945122.wav,allow,,0.0000
+read sentences,test/6762787267439099756.wav,allow,,0.0000
+read sentences,test/16166249555109545796.wav,allow,,0.0000
+read sentences,test/4885503107438182725.wav,allow,,0.0000
+read sentences,test/15711292689707122982.wav,allow,,0.0000
+read sentences,test/9659002760514394515.wav,allow,,0.0000
+read sentences,test/167180343014699703.wav,allow,,0.0000
+read sentences,test/14163357946080257701.wav,allow,,0.0000
+read sentences,test/6194915771341130298.wav,allow,,0.0000
+read sentences,test/13124694648201311072.wav,allow,,0.0000
+read sentences,test/5675366503836302064.wav,allow,,0.0000
+read sentences,test/12372260898975159391.wav,allow,,0.0000
+read sentences,test/6082407652904170996.wav,allow,,0.0000
+read sentences,test/17484816968255029901.wav,allow,,0.0000
+read sentences,test/10108055665962923730.wav,allow,,0.0000
+read sentences,test/15541749619299432134.wav,allow,,0.0000
+read sentences,test/5842941653243164512.wav,allow,,0.0000
+read sentences,test/13226758815315737902.wav,allow,,0.0000
+read sentences,test/15387389436262429568.wav,allow,,0.0000
+read sentences,test/18229840295897179314.wav,allow,,0.1097
+read sentences,test/7263830240128285723.wav,allow,,0.0000
+read sentences,test/4103277092990497787.wav,allow,,0.0000
+read sentences,test/13806914877969209064.wav,allow,,0.0000
+read sentences,test/4621908056378069315.wav,allow,,0.0000
+read sentences,test/5233378703098973456.wav,allow,,0.0000
+read sentences,test/8149426793343352936.wav,allow,,0.0000
+read sentences,test/16922649081709763775.wav,allow,,0.0000
+read sentences,test/9874395675737418490.wav,allow,,0.0000
+read sentences,test/3043811545761804966.wav,allow,,0.0000
+read sentences,test/13923968370116661868.wav,allow,,0.0000
+read sentences,test/12334787970227383438.wav,allow,,0.0000
+read sentences,test/14497169021568955263.wav,allow,,0.0000
+read sentences,test/4118556240111094402.wav,allow,,0.0000
+read sentences,test/7053312219873802735.wav,allow,,0.0000
+read sentences,test/2837575243638561018.wav,allow,,0.0000
+read sentences,test/6797873048906813981.wav,allow,,0.0000
+read sentences,test/163639128104100352.wav,allow,,0.0000
+read sentences,test/9860344929419659329.wav,allow,,0.0000
+read sentences,test/1638268318693600098.wav,allow,,0.0000
+read sentences,test/6186803516582977612.wav,allow,,0.0000
+read sentences,test/7801309231844093427.wav,allow,,0.1672
+read sentences,test/2666356030696426334.wav,allow,,0.0000
+read sentences,test/11429595225259689399.wav,allow,,0.0000
+read sentences,test/8246688079054012741.wav,allow,,0.0000
+read sentences,test/1835263196073745827.wav,allow,,0.0000
+read sentences,test/9551168339892232318.wav,allow,,0.0000
+read sentences,test/9041331201609109526.wav,allow,,0.0000
+read sentences,test/9232258902647022612.wav,review,,0.9963
+read sentences,test/17466191169987446539.wav,allow,,0.0000
+read sentences,test/13536191043747116704.wav,allow,,0.0000
+read sentences,test/2491004769399900658.wav,allow,,0.0000
+read sentences,test/13558298765563176043.wav,allow,,0.0000
+read sentences,test/9483442041066392410.wav,allow,,0.0000
+read sentences,test/5851886915329118776.wav,allow,,0.0000
+read sentences,test/4615908803448429782.wav,allow,,0.0000
+read sentences,test/17165136071384752098.wav,allow,,0.0000
+read sentences,test/15567626834188445568.wav,allow,,0.0000
+read sentences,test/15165169269180286179.wav,allow,,0.0000
+read sentences,test/9117499538790560847.wav,allow,,0.0000
+read sentences,test/1817779316041874643.wav,allow,,0.0000
+read sentences,test/4064869312133226138.wav,allow,,0.0000
+read sentences,test/15207119305322687635.wav,allow,,0.0000
+read sentences,test/12029154431276818879.wav,allow,,0.0000
+read sentences,test/12764532283583258781.wav,allow,,0.0000
+read sentences,test/8717409016987735821.wav,allow,,0.0000
+read sentences,test/8338649719644748139.wav,allow,,0.0000
+read sentences,test/17836680211971102968.wav,allow,,0.0000
+read sentences,test/9793206920518694411.wav,allow,,0.0000
+read sentences,test/1845375590682429251.wav,allow,,0.0000
+read sentences,test/3974123642343458924.wav,allow,,0.0000
+read sentences,test/3243053285026949148.wav,allow,,0.0000
+read sentences,test/6858627546167772735.wav,allow,,0.0000
+read sentences,test/1851779513080012007.wav,allow,,0.0000
+read sentences,test/5034303024756057694.wav,allow,,0.0000
+read sentences,test/15587607056776130293.wav,allow,,0.0000
+read sentences,test/2276021341751804161.wav,allow,,0.0000
+read sentences,test/9348637423109516887.wav,allow,,0.0000
+read sentences,test/16995632306724180955.wav,allow,,0.0000
+read sentences,test/9757791660141188219.wav,allow,,0.0000
+read sentences,test/18283464906522158142.wav,allow,,0.0000
+read sentences,test/10736777762167781623.wav,allow,,0.0000
+read sentences,test/16301349172912266039.wav,allow,,0.0000
+read sentences,test/5247496425438277286.wav,allow,,0.0000
+read sentences,test/7672713085554367938.wav,allow,,0.0000
+read sentences,test/5042971855752785418.wav,allow,,0.0000
+read sentences,test/6978055091167359170.wav,allow,,0.0000
+read sentences,test/2222427730189227396.wav,allow,,0.0000
+read sentences,test/64123455494235414.wav,allow,,0.0000
+read sentences,test/10126359735675809448.wav,allow,,0.0000
+read sentences,test/14319887797529458829.wav,allow,,0.0000
+read sentences,test/11447538482648695366.wav,allow,,0.0000
+read sentences,test/10932578062162724181.wav,allow,,0.0000
+read sentences,test/5020433104459274264.wav,allow,,0.0000
+read sentences,test/14748126172566813904.wav,allow,,0.0000
+read sentences,test/6603697711778687351.wav,allow,,0.0000
+read sentences,test/3863948189877160580.wav,allow,,0.0000
+read sentences,test/2308603918637543110.wav,allow,,0.0000
+read sentences,test/4809040199167475549.wav,allow,,0.0000
+read sentences,test/2853096413283013740.wav,allow,,0.0000
+read sentences,test/9192869415411533971.wav,allow,,0.0000
+read sentences,test/6286812014864111386.wav,allow,,0.0000
+read sentences,test/16685394199290651641.wav,allow,,0.0000
+read sentences,test/14682867812076124408.wav,allow,,0.0000
+read sentences,test/12701931191774945405.wav,allow,,0.0000
+read sentences,test/1829296674428517320.wav,allow,,0.0000
+read sentences,test/15509145914525535115.wav,allow,,0.0000
+read sentences,test/12048358931324329790.wav,allow,,0.0000
+read sentences,test/7278633460137138195.wav,allow,,0.0000
+read sentences,test/15837572489417525693.wav,allow,,0.0000
+read sentences,test/7359866171598528119.wav,allow,,0.0000
+read sentences,test/499230490446199597.wav,allow,,0.0000
+read sentences,test/7627322094947029681.wav,allow,,0.0000
+read sentences,test/4380326962672014961.wav,allow,,0.0000
+read sentences,test/8393338623043181500.wav,allow,,0.0000
+read sentences,test/13006793736370380383.wav,allow,,0.0000
+read sentences,test/17132827069051005855.wav,allow,,0.0000
+read sentences,test/4063088997998314721.wav,allow,,0.0000
+read sentences,test/14178273578106621418.wav,allow,,0.0000
+read sentences,test/15231790507871636407.wav,allow,,0.0000
+read sentences,test/12363190196820664338.wav,allow,,0.0000
+read sentences,test/3712247733537315821.wav,allow,,0.0000
+read sentences,test/3126178431926347242.wav,allow,,0.0000
+read sentences,test/3912913759807173268.wav,allow,,0.0000
+read sentences,test/14723530716710254038.wav,allow,,0.0000
+read sentences,test/15334279588399248263.wav,allow,,0.0000
+read sentences,test/8844155954590586509.wav,allow,,0.0000
+read sentences,test/7833750420835136774.wav,allow,,0.0000
+read sentences,test/13848108088565610161.wav,allow,,0.0000
+read sentences,test/1160387953680608086.wav,allow,,0.0000
+read sentences,test/13712473657490099636.wav,allow,,0.0000
+read sentences,test/4583267438887570059.wav,allow,,0.0000
+read sentences,test/18308534389371059004.wav,allow,,0.0000
+read sentences,test/11366501959463360280.wav,allow,,0.0000
+read sentences,test/17240614333853828505.wav,allow,,0.0000
+read sentences,test/14178849264481123015.wav,allow,,0.0000
+read sentences,test/18186372093602187070.wav,allow,,0.0000
+read sentences,test/11732620590954987888.wav,allow,,0.0000
+read sentences,test/16428628591152504351.wav,allow,,0.0000
+read sentences,test/9749676208484138455.wav,allow,,0.0000
+read sentences,test/8615900507613087724.wav,allow,,0.0000
+read sentences,test/144959510759514546.wav,allow,,0.0000
+read sentences,test/12591878389234752330.wav,allow,,0.0000
+read sentences,test/17039771614307754879.wav,allow,,0.0000
+read sentences,test/12386483216295646639.wav,allow,,0.0000
+read sentences,test/12268058371295260728.wav,allow,,0.0000
+read sentences,test/15136839226801283727.wav,allow,,0.0000
+read sentences,test/13506486401178397811.wav,allow,,0.0000
+read sentences,test/8721294267609812839.wav,allow,,0.0000
+read sentences,test/14540627543180752553.wav,allow,,0.0000
+read sentences,test/8755224654039694063.wav,allow,,0.0000
+read sentences,test/8230933281611573566.wav,allow,,0.0000
+read sentences,test/1817385763519707952.wav,allow,,0.0000
+read sentences,test/13280247163090500061.wav,allow,,0.0000
+read sentences,test/8153066312812998195.wav,allow,,0.0000
+read sentences,test/10095052411990461296.wav,allow,,0.0000
+read sentences,test/7307867681549019556.wav,allow,,0.0000
+read sentences,test/7057217131917697242.wav,allow,,0.0000
+read sentences,test/13747685295195989218.wav,allow,,0.0000
+read sentences,test/750097378104458054.wav,allow,,0.0000
+read sentences,test/10999061020252317583.wav,allow,,0.0000
+read sentences,test/14879883797271956360.wav,allow,,0.0000
+read sentences,test/1584002285463223937.wav,allow,,0.0000
+read sentences,test/17534346196718385854.wav,allow,,0.0000
+read sentences,test/9971736456060228006.wav,allow,,0.0000
+read sentences,test/11661046372543178464.wav,allow,,0.0000
+read sentences,test/18432122955468953059.wav,allow,,0.0000
+read sentences,test/16026745332930922982.wav,allow,,0.0000
+read sentences,test/16335240821269771808.wav,allow,,0.0000
+music and noise,nospeech/forest.wav,allow,,0.0000
+music and noise,nospeech/music1.wav,allow,,0.0000
+music and noise,nospeech/music2.wav,allow,,0.0000
+music and noise,nospeech/music3.wav,allow,,0.0000
+music and noise,nospeech/music4.wav,allow,,0.0000
+music and noise,nospeech/rain.wav,allow,,0.0000
+music and noise,nospeech/street1.wav,allow,,0.0000

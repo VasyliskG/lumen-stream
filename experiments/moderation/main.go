@@ -15,7 +15,8 @@ const usage = `usage: moderation <command>
   check    send all texts to the service and write the verdicts
   report   count the metrics from the verdicts
   errors   print the texts of the second half with a wrong verdict
-  latency  measure the time of requests`
+  latency  measure the time of requests
+  audio    send the recordings of experiments/speech and count the answers`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -34,6 +35,7 @@ func run(ctx context.Context, args []string) error {
 	url := flags.String("url", "http://localhost:8098", "address of the service")
 	name := flags.String("variant", "both", "rules, model, both or recommended")
 	out := flags.String("out", "", "file for the result")
+	data := flags.String("data", "../speech/data", "audio: directory with the recordings")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -46,6 +48,8 @@ func run(ctx context.Context, args []string) error {
 		return report(*out)
 	case "errors":
 		return printErrors(*name)
+	case "audio":
+		return checkSound(ctx, newClient(*url, os.Getenv("MODERATION_API_KEY")), *data)
 	case "latency":
 		return latency(ctx, newClient(*url, os.Getenv("MODERATION_API_KEY")), *out)
 	}

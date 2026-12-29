@@ -10,6 +10,7 @@ const item = (id: string, title: string, change: Partial<HistoryItem> = {}): His
     channel: { id: 'c1', handle: 'karpaty', title: 'Карпати щодня' },
     thumbnailUrl: null,
     durationMs: 120_000,
+    isShort: false,
     viewCount: 3,
     publishedAt: '2026-12-20T09:00:00Z',
   },

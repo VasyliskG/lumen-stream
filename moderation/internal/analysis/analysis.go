@@ -32,15 +32,18 @@ type Kind string
 const (
 	KindText  Kind = "text"
 	KindImage Kind = "image"
+	KindAudio Kind = "audio"
 )
 
-// Item is one text or one image.
+// Item is one text, one image or one excerpt of sound.
 type Item struct {
 	Kind  Kind
 	Label string
 	Text  string
 	// Image is the content of a JPEG, PNG or WebP file.
 	Image []byte
+	// Audio is the content of a WAV file.
+	Audio []byte
 }
 
 // Finding is a problem that an analyzer sees in an item.
@@ -64,6 +67,15 @@ type Result struct {
 	Finding
 	Position int
 	Analyzer string
+	// Moment is set for findings about recognized speech.
+	Moment *Moment
+}
+
+// Report is what the analyzers say about the items of one call.
+type Report struct {
+	Results []Result
+	// Transcripts have the speech of the sound items by their positions.
+	Transcripts map[int]Transcript
 }
 
 // Dispatcher passes content to the analyzers.
@@ -73,6 +85,8 @@ type Dispatcher struct {
 	// slots bounds the parallel work of all requests together. Every analyzer has
 	// its own, otherwise the frames of a few videos would keep all texts waiting.
 	slots []chan struct{}
+	// transcriber is nil when nothing understands sound.
+	transcriber Transcriber
 }
 
 // NewDispatcher returns a dispatcher that gives all analyzers together the
@@ -85,8 +99,18 @@ func NewDispatcher(timeout time.Duration, analyzers ...Analyzer) *Dispatcher {
 	return d
 }
 
+// WithSpeech makes the dispatcher understand sound: the analyzers of texts get
+// what the transcriber hears.
+func (d *Dispatcher) WithSpeech(t Transcriber) *Dispatcher {
+	d.transcriber = t
+	return d
+}
+
 // Covers reports whether any analyzer understands the kind.
 func (d *Dispatcher) Covers(kind Kind) bool {
+	if kind == KindAudio {
+		return d.transcriber != nil
+	}
 	return slices.ContainsFunc(d.analyzers, func(a Analyzer) bool { return slices.Contains(a.Kinds(), kind) })
 }
 
@@ -96,29 +120,64 @@ type answer struct {
 	err     error
 }
 
+// part is what one analyzer looks at: an item or an utterance of it.
+type part struct {
+	Item
+	position int
+	moment   *Moment
+}
+
+func parts(items []Item, transcripts map[int]Transcript) []part {
+	all := make([]part, 0, len(items))
+	for position, item := range items {
+		if item.Kind != KindAudio {
+			all = append(all, part{Item: item, position: position})
+			continue
+		}
+		for _, u := range transcripts[position] {
+			said := Item{Kind: KindText, Label: item.Label, Text: u.String()}
+			all = append(all, part{Item: said, position: position, moment: NewMoment(u)})
+		}
+	}
+	return all
+}
+
 // Analyze returns the findings in the order of the items. If any analyzer fails
 // or is late, the error is ErrFailed and there are no findings.
-func (d *Dispatcher) Analyze(ctx context.Context, items []Item) ([]Result, error) {
+func (d *Dispatcher) Analyze(ctx context.Context, items []Item) (Report, error) {
 	ctx, cancel := context.WithTimeout(ctx, d.timeout)
 	defer cancel()
 
+	transcripts, err := d.listen(ctx, items)
+	if err != nil {
+		return Report{}, err
+	}
+	all := parts(items, transcripts)
 	// The buffer lets a late analyzer finish when nobody waits for it any more.
-	answers := make(chan answer, len(items)*len(d.analyzers))
+	answers := make(chan answer, len(all)*len(d.analyzers))
 	started := 0
-	for position, item := range items {
+	for _, p := range all {
 		for i, analyzer := range d.analyzers {
-			if !slices.Contains(analyzer.Kinds(), item.Kind) {
+			if !slices.Contains(analyzer.Kinds(), p.Kind) {
 				continue
 			}
 			order := started
 			started++
 			go func() {
-				results, err := d.run(ctx, d.slots[i], analyzer, position, item)
+				results, err := d.run(ctx, d.slots[i], analyzer, p)
 				answers <- answer{order, results, err}
 			}()
 		}
 	}
+	results, err := collect(ctx, answers, started)
+	if err != nil {
+		return Report{}, err
+	}
+	return Report{Results: results, Transcripts: transcripts}, nil
+}
 
+// collect waits for all answers and puts them in order.
+func collect(ctx context.Context, answers <-chan answer, started int) ([]Result, error) {
 	all := make([]answer, 0, started)
 	for range started {
 		select {
@@ -140,7 +199,7 @@ func (d *Dispatcher) Analyze(ctx context.Context, items []Item) ([]Result, error
 }
 
 func (d *Dispatcher) run(
-	ctx context.Context, slots chan struct{}, analyzer Analyzer, position int, item Item,
+	ctx context.Context, slots chan struct{}, analyzer Analyzer, p part,
 ) (results []Result, err error) {
 	select {
 	case slots <- struct{}{}:
@@ -151,11 +210,11 @@ func (d *Dispatcher) run(
 	defer func() {
 		// A panic in a goroutine would stop the whole service.
 		if v := recover(); v != nil {
-			results, err = nil, fmt.Errorf("analyzer %s: panic on item %d: %v", analyzer.Name(), position, v)
+			results, err = nil, fmt.Errorf("analyzer %s: panic on item %d: %v", analyzer.Name(), p.position, v)
 		}
 	}()
 
-	findings, err := analyzer.Analyze(ctx, item)
+	findings, err := analyzer.Analyze(ctx, p.Item)
 	if err == nil {
 		// An analyzer that gave up on time may forget to say so.
 		err = ctx.Err()
@@ -163,10 +222,10 @@ func (d *Dispatcher) run(
 	if errors.Is(err, ErrUnreadable) {
 		// The confidence is 0 because it is not a sign of a problem.
 		unchecked := Finding{Category: CategoryUnchecked, Explanation: err.Error()}
-		return []Result{{Finding: unchecked, Position: position, Analyzer: analyzer.Name()}}, nil
+		return []Result{{Finding: unchecked, Position: p.position, Analyzer: analyzer.Name(), Moment: p.moment}}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("analyzer %s: item %d: %w", analyzer.Name(), position, err)
+		return nil, fmt.Errorf("analyzer %s: item %d: %w", analyzer.Name(), p.position, err)
 	}
 	for _, f := range findings {
 		if n := utf8.RuneCountInString(f.Category); n < 1 || n > maxCategoryLen {
@@ -175,7 +234,7 @@ func (d *Dispatcher) run(
 		if !(f.Confidence >= 0 && f.Confidence <= 1) { // also catches NaN
 			return nil, fmt.Errorf("analyzer %s: confidence %v is not between 0 and 1", analyzer.Name(), f.Confidence)
 		}
-		results = append(results, Result{Finding: f, Position: position, Analyzer: analyzer.Name()})
+		results = append(results, Result{Finding: f, Position: p.position, Analyzer: analyzer.Name(), Moment: p.moment})
 	}
 	return results, nil
 }

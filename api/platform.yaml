@@ -284,6 +284,16 @@ paths:
         schema:
           type: string
           format: uuid
+      - name: format
+        in: query
+        description: "`short` leaves upright videos of at most a minute, `regular` leaves the others"
+        schema:
+          type: string
+          enum:
+          - all
+          - regular
+          - short
+          default: all
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -439,6 +449,16 @@ paths:
           - newest
           - popular
           default: newest
+      - name: format
+        in: query
+        description: "`short` leaves upright videos of at most a minute, `regular` leaves the others"
+        schema:
+          type: string
+          enum:
+          - all
+          - regular
+          - short
+          default: all
       - $ref: '#/components/parameters/Cursor'
       - $ref: '#/components/parameters/Limit'
       responses:
@@ -825,7 +845,8 @@ paths:
       summary: Record a watch event
       description: >-
         A view counts after 10 seconds or at the end, once a day for a user and a
-        video. A position after the end of the video is saved as the end.
+        video. A position after the end of the video is saved as the end. In the feed of short videos every new round
+        of the same video is a new viewing with its own `viewId`: watching to the end again shows a stronger interest.
       parameters:
       - name: videoId
         in: path
@@ -1375,7 +1396,8 @@ paths:
       - recommendations
       summary: Personal feed
       description: >-
-        Guests and new users get popular videos, preferring their favourite categories. The first page fixes the
+        Guests and new users get popular videos, preferring their favourite categories. Short videos are not here, they
+        have their own feed, `/shorts`. The first page fixes the
         order for its cursors, so later pages neither repeat nor lose videos. The cursors stop working after two hours
         without requests, and the answer is 400; then start from the first page.
       security:
@@ -1394,6 +1416,44 @@ paths:
                 $ref: '#/components/schemas/FeedItemPage'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /shorts:
+    get:
+      operationId: getShorts
+      tags:
+      - recommendations
+      summary: Personal feed of short videos
+      description: >-
+        Short videos are upright and last at most a minute. The feed works like `/feed`, and its items have
+        everything to show and play a video. Videos that the viewer has watched to the end, liked or skipped are left
+        out.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: start
+        in: query
+        description: >-
+          The video to begin with, for example from a link; the feed follows it. It matters only without a cursor. If
+          there is no such public short video, the answer is 404.
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
   /videos/{videoId}/similar:
@@ -2689,6 +2749,9 @@ components:
           - 'null'
         durationMs:
           type: integer
+        isShort:
+          type: boolean
+          description: An upright video of at most a minute; such videos have their own feed
         viewCount:
           type: integer
         publishedAt:
@@ -2700,6 +2763,7 @@ components:
       - channel
       - thumbnailUrl
       - durationMs
+      - isShort
       - viewCount
       - publishedAt
     Video:
@@ -2883,6 +2947,10 @@ components:
           - start
           - progress
           - finish
+          - skip
+          description: >-
+            `skip` means that the viewer went on to the next short video less than 3 seconds after the start; its
+            position must be less than 3000
         positionMs:
           type: integer
           minimum: 0
@@ -2924,6 +2992,51 @@ components:
           - new
       required:
       - video
+      - source
+    Short:
+      type: object
+      properties:
+        video:
+          $ref: '#/components/schemas/VideoCard'
+        description:
+          type: string
+        playlistUrl:
+          type: string
+          description: The master playlist for the player, relative to the address of the API server
+        width:
+          type: integer
+          description: Of the picture as viewers see it, in pixels
+        height:
+          type: integer
+        likeCount:
+          type: integer
+        commentCount:
+          type: integer
+        isLiked:
+          type: boolean
+          description: Always false for guests
+        isSubscribed:
+          type: boolean
+          description: To the channel; always false for guests
+        source:
+          type: string
+          description: The same as in `FeedItem`; `link` is the video from `start`
+          enum:
+          - item_based
+          - content
+          - popular
+          - new
+          - link
+      required:
+      - video
+      - description
+      - playlistUrl
+      - width
+      - height
+      - likeCount
+      - commentCount
+      - isLiked
+      - isSubscribed
       - source
     CommentInput:
       type: object
@@ -3175,12 +3288,41 @@ components:
           maximum: 1
         explanation:
           type: string
+        speech:
+          description: Where the problem is in the sound. Null for everything except recognized speech
+          oneOf:
+          - $ref: '#/components/schemas/SpeechMoment'
+          - type: 'null'
       required:
       - label
       - analyzer
       - category
       - confidence
       - explanation
+      - speech
+    SpeechMoment:
+      type: object
+      properties:
+        phrase:
+          type: string
+          description: What was recognized automatically. It can have mistakes
+        startMs:
+          type: integer
+          minimum: 0
+          description: Milliseconds from the start of the video
+        endMs:
+          type: integer
+          minimum: 0
+        isExact:
+          type:
+          - boolean
+          - 'null'
+          description: False when the word differs from the stop word by one letter; null for a finding of a model
+      required:
+      - phrase
+      - startMs
+      - endMs
+      - isExact
     ContentType:
       type: string
       enum:
@@ -3891,6 +4033,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/FeedItem'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    ShortPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Short'
         nextCursor:
           type:
           - string

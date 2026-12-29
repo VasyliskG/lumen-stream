@@ -90,8 +90,8 @@ func TestCheckText(t *testing.T) {
 	c.wantWithKey(http.StatusCreated, "3", "POST", "/v1/checks",
 		content(textItem("Опис"), textItem("https://example.com"), textItem("ПPИВІІТ")), &rejected)
 	want := []findingBody{
-		{1, "rules", "max_links", 1, "1 links, the limit is 0", &links.ID},
-		{2, "rules", "stop_word", 1, `contains the stop word "привіт"`, &stop.ID},
+		{1, "rules", "max_links", 1, "1 links, the limit is 0", &links.ID, nil},
+		{2, "rules", "stop_word", 1, `contains the stop word "привіт"`, &stop.ID, nil},
 	}
 	if rejected.Verdict != "reject" || !reflect.DeepEqual(rejected.Findings, want) {
 		t.Errorf("two broken rules: %+v, want reject and %+v", rejected, want)
@@ -291,7 +291,7 @@ func TestAnalyzers(t *testing.T) {
 
 	var got checkBody
 	c.wantWithKey(http.StatusCreated, "default", "POST", "/v1/checks", content(imageItem(pngImage)), &got)
-	want := []findingBody{{0, "test-model", "violence", 0.6, "a fight", nil}}
+	want := []findingBody{{0, "test-model", "violence", 0.6, "a fight", nil, nil}}
 	if got.Verdict != "review" || !reflect.DeepEqual(got.Findings, want) {
 		t.Errorf("default thresholds: %+v, want review and %+v", got, want)
 	}
@@ -326,7 +326,7 @@ func TestUnreadableImageWaitsForModerator(t *testing.T) {
 	c.want(http.StatusOK, "PUT", "/v1/thresholds", []thresholdBody{{"unchecked", 1, 1}}, nil)
 	var got checkBody
 	c.wantWithKey(http.StatusCreated, "1", "POST", "/v1/checks", content(textItem("Назва"), imageItem(pngImage)), &got)
-	want := []findingBody{{1, "test-model", "unchecked", 0, "the content cannot be read: cut off", nil}}
+	want := []findingBody{{1, "test-model", "unchecked", 0, "the content cannot be read: cut off", nil, nil}}
 	if got.Verdict != "review" || !reflect.DeepEqual(got.Findings, want) {
 		t.Errorf("broken image: %+v, want review and %+v", got, want)
 	}
@@ -355,6 +355,7 @@ func TestCheckValidation(t *testing.T) {
 		"items.2.data":  content(textItem("a"), textItem("a"), both),
 		"items.0.kind":  content(object{"kind": "sound"}),
 		"items.0.label": content(longLabel),
+		"items.3.data":  content(textItem("a"), textItem("a"), textItem("a"), audioItem([]byte("ID3 not a WAV"))),
 		"reference":     badReference,
 	} {
 		var got errorBody

@@ -27,6 +27,18 @@ func (q *Queries) ClearSimilarities(ctx context.Context) error {
 	return err
 }
 
+const getShortChannel = `-- name: GetShortChannel :one
+SELECT channel_id FROM videos WHERE id = $1 AND status = 'published' AND is_short
+`
+
+// No row means that the viewers have no such short video.
+func (q *Queries) GetShortChannel(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getShortChannel, id)
+	var channel_id uuid.UUID
+	err := row.Scan(&channel_id)
+	return channel_id, err
+}
+
 const keepVideos = `-- name: KeepVideos :many
 SELECT id FROM videos WHERE id = ANY ($1::uuid[]) ORDER BY id FOR KEY SHARE
 `
@@ -55,7 +67,7 @@ func (q *Queries) KeepVideos(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID,
 }
 
 const listAlike = `-- name: ListAlike :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM videos v
@@ -84,6 +96,7 @@ type ListAlikeRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -107,6 +120,7 @@ func (q *Queries) ListAlike(ctx context.Context, arg ListAlikeParams) ([]ListAli
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,
@@ -148,7 +162,7 @@ func (q *Queries) ListFavouriteCategories(ctx context.Context, userID uuid.UUID)
 }
 
 const listFeedVideos = `-- name: ListFeedVideos :many
-SELECT v.id, v.channel_id, c.owner_id, v.category_id, v.view_count, v.published_at::timestamptz AS published_at,
+SELECT v.id, v.channel_id, c.owner_id, v.category_id, v.is_short, v.view_count, v.published_at::timestamptz AS published_at,
        ARRAY(SELECT vt.tag_id FROM video_tags vt WHERE vt.video_id = v.id ORDER BY vt.tag_id)::bigint[] AS tag_ids,
        COALESCE(n.votes, 0)::bigint AS votes, COALESCE(n.recent_votes, 0)::bigint AS recent_votes,
        (EXISTS (SELECT 1 FROM content_checks k
@@ -169,7 +183,8 @@ LEFT JOIN (
             SELECT o.owner_id, i.video_id, o.created_at FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
             UNION ALL
             SELECT w.user_id, w.video_id, w.watched_at FROM watch_progress w JOIN videos d ON d.id = w.video_id
-            WHERE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms
+            WHERE CASE WHEN d.is_short THEN w.finish_count > 0
+                       ELSE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms END
         ) p
         JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
         GROUP BY p.user_id, p.video_id
@@ -185,6 +200,7 @@ type ListFeedVideosRow struct {
 	ChannelID             uuid.UUID
 	OwnerID               uuid.UUID
 	CategoryID            int16
+	IsShort               bool
 	ViewCount             int64
 	PublishedAt           time.Time
 	TagIds                []int64
@@ -209,6 +225,7 @@ func (q *Queries) ListFeedVideos(ctx context.Context, recentSince time.Time) ([]
 			&i.ChannelID,
 			&i.OwnerID,
 			&i.CategoryID,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.TagIds,
@@ -253,7 +270,7 @@ func (q *Queries) ListNeighbours(ctx context.Context, videoIds []uuid.UUID) ([]V
 }
 
 const listPlaced = `-- name: ListPlaced :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title,
        array_position($1::uuid[], v.id)::integer AS place
@@ -274,6 +291,7 @@ type ListPlacedRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -298,12 +316,99 @@ func (q *Queries) ListPlaced(ctx context.Context, arg ListPlacedParams) ([]ListP
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,
 			&i.ChannelHandle,
 			&i.ChannelTitle,
 			&i.Place,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPlacedShorts = `-- name: ListPlacedShorts :many
+SELECT v.id, v.title, v.description, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count, v.like_count,
+       v.width::integer AS width, v.height::integer AS height, v.published_at::timestamptz AS published_at,
+       c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title, v.place,
+       (SELECT count(*) FROM comments k WHERE k.video_id = v.id AND k.status = 'published') AS comment_count,
+       EXISTS (SELECT 1 FROM likes l
+               WHERE l.video_id = v.id AND l.user_id = $1) AS is_liked,
+       EXISTS (SELECT 1 FROM subscriptions s
+               WHERE s.channel_id = v.channel_id AND s.user_id = $1) AS is_subscribed
+FROM (
+    SELECT o.id, o.channel_id, o.category_id, o.title, o.description, o.content_version, o.status, o.source_key, o.thumbnail_key, o.duration_ms, o.view_count, o.like_count, o.created_at, o.published_at, o.search, o.width, o.height, o.is_short, array_position($2::uuid[], o.id)::integer AS place
+    FROM videos o
+    WHERE o.id = ANY ($2::uuid[]) AND o.status = 'published'
+    ORDER BY place
+    LIMIT $3
+) v
+JOIN channels c ON c.id = v.channel_id
+ORDER BY v.place
+`
+
+type ListPlacedShortsParams struct {
+	ViewerID *uuid.UUID
+	Ids      []uuid.UUID
+	MaxRows  int32
+}
+
+type ListPlacedShortsRow struct {
+	ID            uuid.UUID
+	Title         string
+	Description   string
+	ThumbnailKey  *string
+	DurationMs    int32
+	ViewCount     int64
+	LikeCount     int64
+	Width         int32
+	Height        int32
+	PublishedAt   time.Time
+	ChannelID     uuid.UUID
+	ChannelHandle string
+	ChannelTitle  string
+	Place         int32
+	CommentCount  int64
+	IsLiked       bool
+	IsSubscribed  bool
+}
+
+// The same as ListPlaced with everything that the feed of short videos shows. The
+// page is chosen first, so the counts are only for its videos.
+func (q *Queries) ListPlacedShorts(ctx context.Context, arg ListPlacedShortsParams) ([]ListPlacedShortsRow, error) {
+	rows, err := q.db.Query(ctx, listPlacedShorts, arg.ViewerID, arg.Ids, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlacedShortsRow
+	for rows.Next() {
+		var i ListPlacedShortsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Description,
+			&i.ThumbnailKey,
+			&i.DurationMs,
+			&i.ViewCount,
+			&i.LikeCount,
+			&i.Width,
+			&i.Height,
+			&i.PublishedAt,
+			&i.ChannelID,
+			&i.ChannelHandle,
+			&i.ChannelTitle,
+			&i.Place,
+			&i.CommentCount,
+			&i.IsLiked,
+			&i.IsSubscribed,
 		); err != nil {
 			return nil, err
 		}
@@ -392,7 +497,7 @@ func (q *Queries) ListRejections(ctx context.Context, since time.Time) ([]ListRe
 }
 
 const listSimilar = `-- name: ListSimilar :many
-SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.view_count,
+SELECT v.id, v.title, v.thumbnail_key, v.duration_ms::integer AS duration_ms, v.is_short, v.view_count,
        v.published_at::timestamptz AS published_at,
        c.id AS channel_id, c.handle AS channel_handle, c.title AS channel_title
 FROM video_similarities s
@@ -413,6 +518,7 @@ type ListSimilarRow struct {
 	Title         string
 	ThumbnailKey  *string
 	DurationMs    int32
+	IsShort       bool
 	ViewCount     int64
 	PublishedAt   time.Time
 	ChannelID     uuid.UUID
@@ -434,6 +540,7 @@ func (q *Queries) ListSimilar(ctx context.Context, arg ListSimilarParams) ([]Lis
 			&i.Title,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.PublishedAt,
 			&i.ChannelID,
@@ -450,15 +557,44 @@ func (q *Queries) ListSimilar(ctx context.Context, arg ListSimilarParams) ([]Lis
 	return items, nil
 }
 
+const listSkipped = `-- name: ListSkipped :many
+SELECT p.video_id
+FROM watch_progress p JOIN videos v ON v.id = p.video_id
+WHERE p.user_id = $1 AND p.skipped_at IS NOT NULL AND v.is_short AND v.status = 'published'
+ORDER BY p.skipped_at DESC, p.video_id
+`
+
+// Short videos that the viewer left at once, the latest first.
+func (q *Queries) ListSkipped(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSkipped, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var video_id uuid.UUID
+		if err := rows.Scan(&video_id); err != nil {
+			return nil, err
+		}
+		items = append(items, video_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVotes = `-- name: ListVotes :many
-SELECT p.user_id, p.video_id, EXTRACT(epoch FROM max(p.at))::bigint AS at
+SELECT p.user_id, p.video_id, EXTRACT(epoch FROM max(p.at))::bigint AS at, bool_or(p.is_repeated)::boolean AS is_repeated
 FROM (
-    SELECT l.user_id, l.video_id, l.created_at AS at FROM likes l
+    SELECT l.user_id, l.video_id, l.created_at AS at, false AS is_repeated FROM likes l
     UNION ALL
-    SELECT o.owner_id, i.video_id, o.created_at FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
+    SELECT o.owner_id, i.video_id, o.created_at, false FROM playlist_items i JOIN playlists o ON o.id = i.playlist_id
     UNION ALL
-    SELECT w.user_id, w.video_id, w.watched_at FROM watch_progress w JOIN videos d ON d.id = w.video_id
-    WHERE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms
+    SELECT w.user_id, w.video_id, w.watched_at, d.is_short AND w.finish_count > 1 FROM watch_progress w JOIN videos d ON d.id = w.video_id
+    WHERE CASE WHEN d.is_short THEN w.finish_count > 0
+               ELSE w.is_finished OR w.position_ms::bigint * 2 > d.duration_ms END
 ) p
 JOIN videos v ON v.id = p.video_id AND v.status = 'published'
 JOIN users u ON u.id = p.user_id AND NOT u.is_blocked
@@ -468,14 +604,17 @@ ORDER BY p.user_id, p.video_id
 `
 
 type ListVotesRow struct {
-	UserID  uuid.UUID
-	VideoID uuid.UUID
-	At      int64
+	UserID     uuid.UUID
+	VideoID    uuid.UUID
+	At         int64
+	IsRepeated bool
 }
 
 // A like, a place in a playlist or a view of more than half is one vote, and all
-// of them together are still one. A history that the user has cleared gives none.
-// Without a user it returns the votes of everyone.
+// of them together are still one. A half of a short video is only some seconds, so it
+// must be watched to the end; is_repeated means that it was, more than once. A
+// history that the user has cleared gives none. Without a user it returns the votes
+// of everyone.
 func (q *Queries) ListVotes(ctx context.Context, userID *uuid.UUID) ([]ListVotesRow, error) {
 	rows, err := q.db.Query(ctx, listVotes, userID)
 	if err != nil {
@@ -485,7 +624,12 @@ func (q *Queries) ListVotes(ctx context.Context, userID *uuid.UUID) ([]ListVotes
 	var items []ListVotesRow
 	for rows.Next() {
 		var i ListVotesRow
-		if err := rows.Scan(&i.UserID, &i.VideoID, &i.At); err != nil {
+		if err := rows.Scan(
+			&i.UserID,
+			&i.VideoID,
+			&i.At,
+			&i.IsRepeated,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

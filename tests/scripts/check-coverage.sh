@@ -14,7 +14,7 @@ module=$1 profile=$2 min=70
 excluded='/([a-z]+db|testenv)/[^/]+$'
 # The bridge to ONNX Runtime needs its library and the models, "make
 # moderation-model-test" runs it.
-[[ $module != moderation ]] || excluded="$excluded|/internal/onnx/|/toxicity/model_onnx"
+[[ $module != moderation ]] || excluded="$excluded|/internal/onnx/|/toxicity/model_onnx|/speech/engine_onnx"
 
 summary=$(awk -v excluded="$excluded" -v module="$module" -v min="$min" '
   NR == 1 { next }

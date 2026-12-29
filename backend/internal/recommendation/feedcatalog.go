@@ -95,15 +95,20 @@ func newFeedCatalog(
 	c.itemsWith = invert(c.features, 0)
 	// A young platform may have no recent votes or no votes at all, so the next
 	// number decides, and at last the time.
-	slices.SortFunc(c.popular, func(a, b int32) int {
-		x, y := videos[a], videos[b]
-		return cmp.Or(
-			cmp.Compare(float64(y.RecentVotes)*c.factors[b], float64(x.RecentVotes)*c.factors[a]),
-			cmp.Compare(float64(y.Votes)*c.factors[b], float64(x.Votes)*c.factors[a]),
-			cmp.Compare(float64(y.ViewCount)*c.factors[b], float64(x.ViewCount)*c.factors[a]),
-			y.PublishedAt.Compare(x.PublishedAt), cmp.Compare(a, b))
-	})
+	slices.SortFunc(c.popular, c.morePopular(c.factors))
 	return c
+}
+
+// morePopular compares videos by the numbers multiplied by the factors.
+func (c *feedCatalog) morePopular(factors []float64) func(a, b int32) int {
+	return func(a, b int32) int {
+		x, y := c.videos[a], c.videos[b]
+		return cmp.Or(
+			cmp.Compare(float64(y.RecentVotes)*factors[b], float64(x.RecentVotes)*factors[a]),
+			cmp.Compare(float64(y.Votes)*factors[b], float64(x.Votes)*factors[a]),
+			cmp.Compare(float64(y.ViewCount)*factors[b], float64(x.ViewCount)*factors[a]),
+			y.PublishedAt.Compare(x.PublishedAt), cmp.Compare(a, b))
+	}
 }
 
 func (c *feedCatalog) channelOf(item int32) uuid.UUID {
@@ -121,15 +126,16 @@ func (c *feedCatalog) contentScore(a, b int32) float64 {
 	return videoParameters.ContentWeight * commonFeatures(shared, len(c.features[a]), len(c.features[b]))
 }
 
-// alike finds neighbours by content for a video that the worker has not counted
-// yet. Otherwise a like of a new video would change nothing for an hour.
-func (c *feedCatalog) alike(item int32, shared *counter) []Neighbour {
+// alike finds neighbours by content, short ones or others. It is for a video that the
+// worker has not counted yet, otherwise a like of a new video would change nothing for
+// an hour, and for one whose counted neighbours all belong to the other feed.
+func (c *feedCatalog) alike(item int32, isShort bool, shared *counter) []Neighbour {
 	for _, feature := range c.features[item] {
 		shared.add(c.itemsWith[feature])
 	}
 	best := newTop(videoParameters.Neighbours)
 	for _, other := range shared.touched {
-		if other != item {
+		if other != item && c.videos[other].IsShort == isShort {
 			score := videoParameters.ContentWeight *
 				commonFeatures(shared.of[other], len(c.features[item]), len(c.features[other]))
 			best.add(candidate{item: other, score: float32(score)})

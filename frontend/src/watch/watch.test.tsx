@@ -80,6 +80,7 @@ async function open(
   change: Partial<Video> = {},
   me?: object,
   similarReply: { status: number; body?: unknown } = { status: 200, body: [similar] },
+  query = '',
 ) {
   mockServer({
     ...(me && { 'GET /me': { status: 200, body: { ...user, ...me } } }),
@@ -87,7 +88,7 @@ async function open(
     [`GET ${path}/similar`]: similarReply,
     [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
   });
-  const page = openPage(path);
+  const page = openPage(path + query);
   await screen.findByRole('heading', { name: video.title });
   await waitFor(() => expect(FakeHls.last.sources).toEqual([manifest]));
   return page;
@@ -95,6 +96,15 @@ async function open(
 
 beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ['?t=7', 7],
+  ['?t=0', -1], // from the beginning
+  ['?t=soon', 5],
+])('starts at the time of the address: %s', async (query, seconds) => {
+  await open({}, undefined, undefined, query);
+  expect(FakeHls.last.config.startPosition).toBe(seconds);
+});
 
 it('shows a published video to everyone and starts where the viewer stopped', async () => {
   await open();

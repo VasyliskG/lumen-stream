@@ -134,7 +134,7 @@ func TestSimilarVideosAccess(t *testing.T) {
 	}
 	// Scores or numbers of common viewers would tell what other people watch.
 	for field := range cards[0] {
-		if !slices.Contains([]string{"id", "title", "channel", "thumbnailUrl", "durationMs", "viewCount", "publishedAt"}, field) {
+		if !slices.Contains([]string{"id", "title", "channel", "thumbnailUrl", "durationMs", "isShort", "viewCount", "publishedAt"}, field) {
 			t.Errorf("unexpected field %q", field)
 		}
 	}

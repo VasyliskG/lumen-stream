@@ -43,6 +43,34 @@ The [README of the project](../../README.md#text-model) recommends 50 % for revi
 
 The rule for the choice was written before the first run (`choose` in `report.go`): the best F1 for review, and for reject the lowest threshold that hides at most 1 % of the good texts.
 
+## Sound
+
+The [recordings of the probe](../speech/README.md) go to the service one by one, as the excerpts of a video do: the rules of [`rules.json`](rules.json), the text model with the recommended thresholds. Raw data: [`results/audio.csv`](results/audio.csv).
+
+| Recordings | Right answer | Number | To a moderator | Exact word | Near word | Only the model | Rejected |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| phrases with a stop word | review | 120 | 107, 0.89 (0.82-0.94) | 96 | 5 | 6 | 0 |
+| read sentences | allow | 250 | 2, 0.01 (0.00-0.03) | 0 | 0 | 2 | 0 |
+| music and noise | allow | 7 | 0, 0.00 (0.00-0.35) | 0 | 0 | 0 | 0 |
+
+- **Nothing is rejected**, although the rule about "казино" has the action `reject`: sound gives at most `review`.
+- **Stop words gave no false alarm.** Both alarms come from the text model. One sentence, about beetles, was recognized without a mistake, so the model would stop such a comment too. In the other one foreign names became words that do not exist.
+- **What is lost.** "Мразі" is heard as "разі", and "гнида" and "наволоч" are never recognized; the text model catches a part of them.
+- **The phrases are easy.** Four synthetic voices say the 30 phrases of the probe without noise. Real people, noise and music behind speech would give less.
+
+### One wrong letter
+
+How long a word must be to forgive one letter. The first number is the length of the stop word, the second is the shortest recognized word. Phrases: 120, without the text model. Texts: 1787 different sentences of FLEURS as they are written.
+
+| Limits | Phrases found | Near matches in the 1787 texts |
+| --- | --- | --- |
+| only exact | 96 | 0 |
+| 5 and 4 | 106 | "разі" as "мразі" and others |
+| 5 and 5 | 101 | "уряди" as "уроди", "барах" as "баран", "дурні" as "дурню" |
+| **6 and 5** | 101 | 0 |
+
+6 and 5 find as much as 5 and 5 without the false alarms. The phrases and the limits come from the same set, so on other words the gain may be smaller.
+
 ## Latency
 
 Rules and both models, milliseconds from the start of the request to the end of the answer, [`results/latency.md`](results/latency.md):
@@ -111,6 +139,7 @@ docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data:/data" onnx-probe-pytho
 
 scripts/run.sh                          # verdicts and report, about 2 minutes
 scripts/run.sh latency                  # time, about 8 minutes on an idle machine
+scripts/run.sh audio                    # recordings of ../speech/data, prepared as its README says, 3 minutes
 ./moderation errors -variant both       # wrong verdicts of the second half with the texts
 ```
 
@@ -120,5 +149,6 @@ scripts/run.sh latency                  # time, about 8 minutes on an idle machi
 | --- | --- |
 | Text model | [dardem/xlm-roberta-base-uk-toxicity](https://huggingface.co/dardem/xlm-roberta-base-uk-toxicity) `df92262`, int8, [checksums](../../moderation/internal/toxicity/model.sha256) |
 | Image model, only for the latency | [Falconsai/nsfw_image_detection](https://huggingface.co/Falconsai/nsfw_image_detection) `96cb0d0`, int8, [checksum](../../moderation/internal/nsfw/model.sha256) |
-| ONNX Runtime | 1.31.0 |
+| Speech model | [nvidia/parakeet-tdt-0.6b-v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), int8, [checksums](../../moderation/internal/speech/model.sha256) |
+| ONNX Runtime | 1.31.0, for speech 1.28.2 inside sherpa-onnx 1.13.8 |
 | Rules | [`rules.json`](rules.json): 36 stop words and phrases and a limit of 2 links |

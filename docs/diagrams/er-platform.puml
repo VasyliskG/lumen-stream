@@ -82,6 +82,9 @@ entity videos {
     source_key : text
     thumbnail_key : text
     duration_ms : integer
+    width : integer
+    height : integer
+  * is_short : boolean
   * view_count : bigint
   * like_count : bigint
     search : tsvector
@@ -126,6 +129,8 @@ entity watch_progress {
   --
   * position_ms : integer
   * is_finished : boolean
+  * finish_count : integer
+    skipped_at : timestamptz
   * watched_at : timestamptz
 }
 entity likes {

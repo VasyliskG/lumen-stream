@@ -34,11 +34,12 @@ func echo(_ context.Context, item Item) ([]Finding, error) {
 
 func TestAnalyze(t *testing.T) {
 	d := NewDispatcher(time.Minute, text("a", echo), fake{"b", []Kind{KindText, KindImage}, echo})
-	got, err := d.Analyze(context.Background(), []Item{
+	report, err := d.Analyze(context.Background(), []Item{
 		{Kind: KindImage, Image: []byte("0")}, {Kind: KindText, Text: "1"}, {Kind: "sound", Text: "2"},
 	})
+	got := report.Results
 	want := []Result{
-		{Finding{"0", 0.5, ""}, 0, "b"}, {Finding{"1", 0.5, ""}, 1, "a"}, {Finding{"1", 0.5, ""}, 1, "b"},
+		{Finding{"0", 0.5, ""}, 0, "b", nil}, {Finding{"1", 0.5, ""}, 1, "a", nil}, {Finding{"1", 0.5, ""}, 1, "b", nil},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Analyze() = %v, %v, want %v", got, err, want)
@@ -76,7 +77,7 @@ func TestAnalyzeFailures(t *testing.T) {
 				d := NewDispatcher(time.Second, text("good", echo), text("bad", analyze))
 				start := time.Now()
 				got, err := d.Analyze(t.Context(), []Item{{Kind: KindText, Text: "a"}})
-				if !errors.Is(err, ErrFailed) || got != nil {
+				if !errors.Is(err, ErrFailed) || got.Results != nil {
 					t.Errorf("Analyze() = %v, %v, want ErrFailed", got, err)
 				}
 				if waited := time.Since(start); waited > time.Second {
@@ -95,9 +96,10 @@ func TestUnreadableItemDoesNotFailTheOthers(t *testing.T) {
 		}
 		return echo(ctx, item)
 	}))
-	got, err := d.Analyze(t.Context(), []Item{{Kind: KindText, Text: "broken"}, {Kind: KindText, Text: "1"}})
+	report, err := d.Analyze(t.Context(), []Item{{Kind: KindText, Text: "broken"}, {Kind: KindText, Text: "1"}})
+	got := report.Results
 	want := []Result{
-		{Finding{"unchecked", 0, "the content cannot be read: cut off"}, 0, "a"}, {Finding{"1", 0.5, ""}, 1, "a"},
+		{Finding{"unchecked", 0, "the content cannot be read: cut off"}, 0, "a", nil}, {Finding{"1", 0.5, ""}, 1, "a", nil},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Analyze() = %v, %v, want %v", got, err, want)

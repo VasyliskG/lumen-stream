@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { makeVideo } from '../stack.ts';
-import { expectStatus, signUp, signUpAuthor, upload } from './site.ts';
+import {
+  addStopWord,
+  expectStatus,
+  signUp,
+  signUpAuthor,
+  signUpModerator,
+  upload,
+} from './site.ts';
 
 test('the models let a good video through and stop an insult', async ({ browser }) => {
   // Ordinary words only: the model takes an invented one for an insult.
@@ -10,7 +17,7 @@ test('the models let a good video through and stop an insult', async ({ browser 
   await (
     await expectStatus(author, title, 'Опубліковано')
   )
-    .getByRole('link', { name: title })
+    .getByRole('link', { name: title, exact: true })
     .click();
 
   const { page: viewer } = await signUp(browser, 'Глядач');
@@ -29,4 +36,27 @@ test('the models let a good video through and stop an insult', async ({ browser 
   const kind = await comment('Дуже гарне відео, дякую автору');
   await expect(kind.getByText('На перевірці')).toBeHidden();
   await expect(kind.getByText('Відхилено')).toBeHidden();
+});
+
+test('a forbidden word in the sound calls a moderator and never rejects the video', async ({
+  browser,
+}) => {
+  const { page: moderator } = await signUpModerator(browser);
+  // The recording says "ask not what your country can do for you".
+  await addStopWord(moderator, 'country', 'reject');
+
+  const { page: author } = await signUpAuthor(browser, 'Канал про історію');
+  const title = 'Відома промова';
+  await upload(author, makeVideo(8, '640x360', true), title, 'історія');
+  await expectStatus(author, title, 'Перевіряє модератор');
+
+  await moderator.goto('/moderation');
+  await moderator.getByRole('link', { name: title }).first().click();
+  const heard = moderator
+    .getByRole('region', { name: title })
+    .getByRole('list', { name: 'Сказано у відео' });
+  await expect(heard).toContainText('заборонене слово «country»');
+  await heard.getByRole('link').first().click();
+  await expect(moderator).toHaveURL(/\/videos\/[^?]+\?t=\d+$/);
+  await expect(moderator.getByRole('heading', { name: title })).toBeVisible();
 });

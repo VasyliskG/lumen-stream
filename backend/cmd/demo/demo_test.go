@@ -241,6 +241,12 @@ func TestCut(t *testing.T) {
 	if info.Width != 1280 || info.Height != 720 || info.HasAudio || info.Duration.Round(100*time.Millisecond) != 2*time.Second {
 		t.Errorf("got %+v, want 1280x720, 2s, no audio", info)
 	}
+	if err := cut(t.Context(), input, output, clip{Length: 2 * time.Second, Upright: true}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err = media.Probe(t.Context(), output); err != nil || info.Width != 606 || info.Height != 1080 || !info.IsShort() {
+		t.Errorf("an upright clip is %+v, %v, want 606x1080", info, err)
+	}
 	if err := cut(t.Context(), filepath.Join(dir, "missing"), output, clip{}); err == nil || errors.Is(err, context.Canceled) {
 		t.Errorf("cut() of a missing file: error = %v", err)
 	}

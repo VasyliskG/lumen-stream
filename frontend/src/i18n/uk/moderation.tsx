@@ -33,9 +33,11 @@ export const moderation = {
     tags: 'Теги',
     comment: 'Коментар',
     frame: 'Кадри',
+    audio: 'Звук',
   },
   finding: (part: string, problem: string) => `${part}: ${problem}`,
   foundWord: (word: string) => `заборонене слово «${word}»`,
+  foundSimilarWord: (word: string) => `схоже на заборонене слово «${word}»`,
   foundLinks: (links: number, max: number) =>
     `посилань ${format.number(links)}, дозволено ${format.number(max)}`,
   foundCharacters: (characters: number, max: number) =>
@@ -68,6 +70,10 @@ export const moderation = {
   },
   commentName: (author: string) => `коментар, автор ${author}`,
   whyInQueue: 'Чому потрапило в чергу',
+  heard: 'Сказано у відео',
+  heardHint: 'Текст розпізнано автоматично, він може містити помилки. Послухайте це місце.',
+  watchFrom: (time: string) => `Дивитися відео з ${time}`,
+  quote: (phrase: string) => `«${phrase}»:`,
   scores: 'Оцінки моделі',
   zones: 'Пороги',
   zoneAllow: (review: number) => `Пропустити: до ${format.number(review)}\u00a0%`,
