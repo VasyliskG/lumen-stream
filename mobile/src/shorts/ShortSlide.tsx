@@ -64,8 +64,7 @@ export function ShortSlide(props: Props) {
   const { thumbnailUrl } = video;
 
   function share() {
-    // The page of the video exists on the site for any video.
-    const message = `${getSession().server ?? ''}/videos/${video.id}`;
+    const message = `${getSession().server ?? ''}/shorts/${video.id}`;
     // A closed window of the system is not an error for the viewer.
     void Share.share({ message, title: video.title }).catch(() => undefined);
   }

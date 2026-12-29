@@ -20,6 +20,12 @@ export type Tracker = {
   flush: () => void;
 };
 
+/** What outlives a tracker: the list frees the pages that are far from the screen. */
+export type Memory = {
+  /** The viewer has not skipped this video, so passing it again is not a skip. */
+  isWatched: boolean;
+};
+
 /**
  * Turns the events of the player into the same reports as on the site. One viewing lasts
  * from the first frame to the end of the video; playing it again starts a new one.
@@ -31,13 +37,13 @@ export function trackWatching(
   report: (event: WatchEvent) => void,
   newId: () => string,
   now: () => number = Date.now,
+  memory: Memory = { isWatched: false },
 ): Tracker {
   let viewId: string | null = null;
   let isPlaying = false;
   let positionMs = 0;
   let reportedMs = -1;
   let reportedAt = 0;
-  let hasEnded = false;
 
   function send(kind: WatchEvent['kind']) {
     if (!viewId || (kind === 'progress' && positionMs === reportedMs)) return;
@@ -68,13 +74,15 @@ export function trackWatching(
       isPlaying = false;
       send('finish');
       viewId = null;
-      hasEnded = true;
+      memory.isWatched = true;
     },
     left(isForward) {
-      send(isForward && !hasEnded && positionMs < skipLimitMs ? 'skip' : 'progress');
+      if (!viewId) return;
+      const isSkipped = isForward && !memory.isWatched && positionMs < skipLimitMs;
+      send(isSkipped ? 'skip' : 'progress');
+      if (!isSkipped) memory.isWatched = true;
       viewId = null;
       isPlaying = false;
-      hasEnded = false;
     },
     flush: () => send('progress'),
   };

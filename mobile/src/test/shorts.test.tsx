@@ -244,7 +244,7 @@ test('sharing gives the address of the video on the site', async () => {
   await open();
   await fireEvent.press(await button(uk.mobile.shorts.share));
   expect(share).toHaveBeenCalledWith({
-    message: `${server}/videos/${idOf(0)}`,
+    message: `${server}/shorts/${idOf(0)}`,
     title: 'Перше',
   });
 });

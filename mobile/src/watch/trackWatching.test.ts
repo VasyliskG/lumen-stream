@@ -111,6 +111,25 @@ test('a video that was watched to the end is not skipped in its next round', () 
   ]);
 });
 
+test('passing a video again is not a skip, also after the list has freed its page', () => {
+  const events: WatchEvent[] = [];
+  const memory = { isWatched: false };
+  const visit = (positionMs: number) => {
+    const tracker = trackWatching(
+      (event) => events.push(event),
+      () => 'view',
+      Date.now,
+      memory,
+    );
+    tracker.playing(0);
+    tracker.moved(positionMs);
+    tracker.left(true);
+  };
+  visit(10_000);
+  visit(1000);
+  expect(events.map(({ kind }) => kind)).toEqual(['start', 'progress', 'start', 'progress']);
+});
+
 test('a short video that did not start before the viewer left reports nothing', () => {
   const { events, tracker } = watch();
   tracker.left(true);
