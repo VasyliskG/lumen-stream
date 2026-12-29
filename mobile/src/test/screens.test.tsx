@@ -117,6 +117,25 @@ test('a guest sends no events, and the player gets no key', async () => {
   expect(lastPlayer().sources[0]).toMatchObject({ headers: undefined });
 });
 
+test('a deleted comment that holds replies is shown as deleted', async () => {
+  const comment = {
+    id: 'comment-1',
+    threadId: null,
+    author: { id: '00000000-0000-0000-0000-000000000000', displayName: '' },
+    body: '',
+    status: 'published',
+    isDeleted: true,
+    replyToName: null,
+    replyCount: 1,
+    hasOwnHiddenReplies: false,
+    createdAt: '2026-12-20T10:00:00Z',
+    updatedAt: '2026-12-20T10:00:00Z',
+  };
+  fakeServer({ ...videoRoutes, [`GET ${watch}/comments`]: page(comment) });
+  await open(`/videos/${id}`);
+  expect(await screen.findByText('Коментар видалено')).toBeVisible();
+});
+
 test('another quality goes on from the same moment', async () => {
   fakeServer(videoRoutes);
   await open(watch);
