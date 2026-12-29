@@ -8,14 +8,19 @@ import { VideoGrid } from '../catalog/VideoGrid.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { ShortsShelf } from '../shorts/ShortsShelf.tsx';
 import { EmptyState } from '../ui/EmptyState.tsx';
+import { Icon } from '../ui/Icon.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { siteName } from '../ui/title.ts';
+import { HiddenNote } from './HiddenNote.tsx';
+import { RecommendationMenu } from './RecommendationMenu.tsx';
+import { useFeedMarks } from './useFeedMarks.ts';
 
 /** The home page: videos chosen for the user, or the popular ones for a guest. */
 export function FeedPage() {
   const t = useMessages();
   const { data: user } = useQuery(meQuery);
   const list = useInfiniteQuery({ ...feedQuery, select: toVideos });
+  const { marks, restored, hide, undo } = useFeedMarks();
   const { data, error, isFetchNextPageError, hasNextPage, refetch } = list;
 
   // The server forgets the order of a feed that was open for hours.
@@ -28,13 +33,41 @@ export function FeedPage() {
   return (
     <main className="page page-catalog">
       <title>{siteName}</title>
-      <PageHead title={t.catalog.feed} />
+      <PageHead
+        title={t.catalog.feed}
+        actions={user && <Link to="/interests">{t.interests.title}</Link>}
+      />
       <VideoGrid
         list={list}
         shelf={<ShortsShelf />}
         note={({ id }) => {
-          const source = data?.sources.get(id);
-          return source && t.catalog.sources[source];
+          const item = data?.items.get(id);
+          if (!item) return undefined;
+          return item.similarTo === null
+            ? t.catalog.sources[item.source]
+            : t.interests.similarTo(item.similarTo);
+        }}
+        menu={({ id }) => {
+          const item = data?.items.get(id);
+          if (!user || !item) return undefined;
+          return (
+            <RecommendationMenu
+              item={item}
+              className="icon-button"
+              isFocused={restored === id}
+              onHide={hide}
+            >
+              <Icon name="more" />
+            </RecommendationMenu>
+          );
+        }}
+        instead={({ id, channel }) => {
+          const mark = marks.find(({ video }) => video.id === id);
+          if (mark) return <HiddenNote mark={mark} onUndo={undo} />;
+          const isGone = marks.some(
+            ({ kind, video }) => kind === 'channel' && video.channel.id === channel.id,
+          );
+          return isGone ? null : undefined;
         }}
         empty={
           // The feed has no own videos, so on a new site its author sees nothing here.
@@ -62,7 +95,7 @@ export function FeedPage() {
           )
         }
       />
-      {data && data.sources.size > 0 && !hasNextPage && (
+      {data && data.items.size > 0 && !hasNextPage && (
         <p className="feed-end">{t.catalog.feedEnd(toCatalog)}</p>
       )}
     </main>
@@ -75,8 +108,6 @@ function toVideos({ pages, pageParams }: FeedPages) {
   return {
     pages: pages.map(({ items }) => ({ items: items.map(({ video }) => video) })),
     pageParams,
-    sources: new Map(
-      pages.flatMap(({ items }) => items.map((item) => [item.video.id, item.source])),
-    ),
+    items: new Map(pages.flatMap(({ items }) => items.map((item) => [item.video.id, item]))),
   };
 }

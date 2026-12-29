@@ -6,6 +6,7 @@ import { catalog } from './catalog.tsx';
 import { common } from './common.ts';
 import { format } from './format.ts';
 import { history } from './history.ts';
+import { interests } from './interests.tsx';
 import { moderation } from './moderation.tsx';
 import { notifications } from './notifications.ts';
 import { playlists } from './playlists.ts';
@@ -25,6 +26,7 @@ export const messages: Messages = {
   shorts,
   playlists,
   history,
+  interests,
   studio,
   moderation,
   notifications,

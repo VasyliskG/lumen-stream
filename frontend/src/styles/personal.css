@@ -72,6 +72,65 @@
   margin-block: 0;
 }
 
+/* Interests */
+
+.interests > section {
+  margin-top: var(--space-6);
+}
+
+.interests .topics {
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.interests [role='status'] p {
+  margin-top: var(--space-3);
+}
+
+.hidden-list {
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hidden-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+}
+
+.hidden-item + .hidden-item {
+  border-top: 1px solid var(--hairline);
+}
+
+.hidden-picture {
+  flex: none;
+  width: 7rem;
+}
+
+.hidden-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hidden-text a {
+  font-weight: 600;
+  color: inherit;
+}
+
+.hidden-text p,
+.hidden-empty {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+@media (width < 30rem) {
+  .hidden-picture {
+    width: 5rem;
+  }
+}
+
 /* Notifications */
 
 .notifications {

@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Ref } from 'react';
 import { Link } from 'react-router';
-import type { Short } from '../api/client.ts';
+import type { Short, VideoCard } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
+import { RecommendationMenu } from '../feed/RecommendationMenu.tsx';
+import type { MarkKind } from '../feed/useFeedMarks.ts';
 import { useMessages } from '../i18n/context.ts';
 import { LikeButton } from '../social/LikeButton.tsx';
 import { ReportButton } from '../social/ReportButton.tsx';
@@ -18,10 +20,14 @@ type Props = {
   commentsButton: Ref<HTMLButtonElement> | undefined;
   areCommentsOpen: boolean;
   onComments: () => void;
+  /** The video has just come back. */
+  isRestored: boolean;
+  onHide: (kind: MarkKind, video: VideoCard) => void;
 };
 
 /** The name of a short video and what the viewer can do with it. */
-export function ShortDetails({ item, commentsButton, areCommentsOpen, onComments }: Props) {
+export function ShortDetails(props: Props) {
+  const { item, commentsButton, areCommentsOpen, onComments, isRestored, onHide } = props;
   const t = useMessages();
   const { data: user } = useQuery(meQuery);
   const { video, description, likeCount, isLiked, commentCount, isSubscribed } = item;
@@ -66,6 +72,12 @@ export function ShortDetails({ item, commentsButton, areCommentsOpen, onComments
         </button>
         {user?.channelId !== channel.id && (
           <ReportButton contentType="video" contentId={id} className="toggle" />
+        )}
+        {user && user.channelId !== channel.id && (
+          <RecommendationMenu item={item} className="toggle" isFocused={isRestored} onHide={onHide}>
+            <Icon name="more" />
+            <span className="toggle-label">{t.interests.menuShort}</span>
+          </RecommendationMenu>
         )}
       </div>
     </div>

@@ -20,6 +20,10 @@ type VideoGridProps = {
   hideChannel?: boolean;
   /** A short remark under a video. */
   note?: (video: VideoCard) => string | undefined;
+  /** A button beside the facts of a video. */
+  menu?: (video: VideoCard) => ReactNode;
+  /** What stands in place of a video: null means nothing, undefined the usual card. */
+  instead?: (video: VideoCard) => ReactNode;
   /** An item of the list that stands among the first videos. */
   shelf?: ReactNode;
 };
@@ -27,7 +31,8 @@ type VideoGridProps = {
 /** How many videos stand before the shelf. */
 const beforeShelf = 4;
 
-export function VideoGrid({ list, empty, hideChannel, note, shelf }: VideoGridProps) {
+export function VideoGrid(props: VideoGridProps) {
+  const { list, empty, hideChannel, note, menu, instead, shelf } = props;
   const t = useMessages();
   const progress = useProgress();
   const videos = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -40,17 +45,25 @@ export function VideoGrid({ list, empty, hideChannel, note, shelf }: VideoGridPr
       </div>
       {list.data && videos.length === 0 && empty}
       <ul className="cards" aria-busy={list.isPlaceholderData}>
-        {videos.map((video, i) => (
-          <Fragment key={video.id}>
-            {i === beforeShelf && shelf}
-            <Card
-              video={video}
-              progress={progress.get(video.id)}
-              hideChannel={hideChannel}
-              note={note?.(video)}
-            />
-          </Fragment>
-        ))}
+        {videos.map((video, i) => {
+          const replacement = instead?.(video);
+          return (
+            <Fragment key={video.id}>
+              {i === beforeShelf && shelf}
+              {replacement === undefined ? (
+                <Card
+                  video={video}
+                  progress={progress.get(video.id)}
+                  hideChannel={hideChannel}
+                  note={note?.(video)}
+                  menu={menu?.(video)}
+                />
+              ) : (
+                replacement && <li className="card card-hidden">{replacement}</li>
+              )}
+            </Fragment>
+          );
+        })}
         {list.data && videos.length <= beforeShelf && shelf}
       </ul>
       {list.hasNextPage && (
@@ -67,9 +80,15 @@ export function VideoGrid({ list, empty, hideChannel, note, shelf }: VideoGridPr
   );
 }
 
-type CardProps = { video: VideoCard; progress?: number; hideChannel?: boolean; note?: string };
+type CardProps = {
+  video: VideoCard;
+  progress?: number;
+  hideChannel?: boolean;
+  note?: string;
+  menu?: ReactNode;
+};
 
-function Card({ video, progress, hideChannel, note }: CardProps) {
+function Card({ video, progress, hideChannel, note, menu }: CardProps) {
   const t = useMessages();
   const { title, channel, viewCount, publishedAt } = video;
   return (
@@ -93,6 +112,7 @@ function Card({ video, progress, hideChannel, note }: CardProps) {
             </time>
           </p>
         </div>
+        {menu && <div className="card-menu">{menu}</div>}
       </div>
       {note && (
         <p className="card-note">

@@ -143,6 +143,41 @@ export const shortsShelfQuery = queryOptions({
     (await unwrap(api.GET('/shorts', { params: { query: { limit: 12 } } }))).items,
 });
 
+/** What the user has asked not to recommend. */
+export const interestsKey = ['interests'];
+
+export const hiddenVideosQuery = infiniteQueryOptions({
+  queryKey: [...interestsKey, 'videos'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/me/hidden-videos', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
+export const hiddenChannelsQuery = infiniteQueryOptions({
+  queryKey: [...interestsKey, 'channels'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/me/hidden-channels', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
+/** Favourite categories. A form begins with them, so an old answer must not be shown. */
+export const topicsQuery = queryOptions({
+  queryKey: ['topics'],
+  queryFn: async () => (await unwrap(api.GET('/me/categories'))).categoryIds,
+  gcTime: 0,
+  refetchOnWindowFocus: false,
+});
+
 export const catalogQuery = (filter: VideoFilter) =>
   infiniteQueryOptions({
     queryKey: ['videos', filter],
@@ -179,10 +214,13 @@ export const videoQuery = (videoId: string) =>
     queryFn: () => unwrap(api.GET('/videos/{videoId}', { params: { path: { videoId } } })),
   });
 
+/** All lists of similar videos that the browser remembers. */
+export const similarVideosKey = ['similar-videos'];
+
 /** Has its own key, because a like or a comment does not change the list. */
 export const similarVideosQuery = (videoId: string) =>
   queryOptions({
-    queryKey: ['similar-videos', videoId],
+    queryKey: [...similarVideosKey, videoId],
     queryFn: () => unwrap(api.GET('/videos/{videoId}/similar', { params: { path: { videoId } } })),
   });
 

@@ -352,6 +352,20 @@
   overflow-wrap: anywhere;
 }
 
+.menu-text {
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Beside its button, see RecommendationMenu. */
+.menu-placed {
+  position: absolute;
+  inset: auto;
+  max-height: calc(100dvh - var(--space-4));
+  font-size: var(--text-md);
+}
+
 .menu-item {
   display: flex;
   align-items: center;

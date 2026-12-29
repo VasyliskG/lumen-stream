@@ -18,6 +18,7 @@ import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { movedCatalogUrl } from './catalog/filter.ts';
 import { FeedPage } from './feed/FeedPage.tsx';
+import { InterestsPage } from './feed/InterestsPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
 import { NotificationsPage } from './notifications/NotificationsPage.tsx';
 import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
@@ -61,6 +62,7 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'reset-password', element: <ResetPasswordPage /> },
             { path: 'confirm-email', element: <ConfirmEmailPage /> },
             { path: 'settings', loader: requireUser(queryClient), element: <SettingsPage /> },
+            { path: 'interests', loader: requireUser(queryClient), element: <InterestsPage /> },
             // One route, so the feed stays when it changes the address.
             { path: 'shorts/:videoId?', element: <ShortsPage /> },
             { path: 'channels/:channelId', element: <ChannelVideosPage format="regular" /> },
