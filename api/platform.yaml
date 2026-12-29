@@ -2878,6 +2878,9 @@ components:
           type:
           - integer
           - 'null'
+        isShort:
+          type: boolean
+          description: Viewers see it in the feed of short videos; false until the video is processed
         viewCount:
           type: integer
         likeCount:
@@ -2900,6 +2903,7 @@ components:
       - reason
       - thumbnailUrl
       - durationMs
+      - isShort
       - viewCount
       - likeCount
       - createdAt

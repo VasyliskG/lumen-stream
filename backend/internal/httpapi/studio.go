@@ -23,6 +23,7 @@ type studioVideoBody struct {
 	Reason       *string      `json:"reason"`
 	ThumbnailURL *string      `json:"thumbnailUrl"`
 	DurationMs   *int32       `json:"durationMs"`
+	IsShort      bool         `json:"isShort"`
 	ViewCount    int64        `json:"viewCount"`
 	LikeCount    int64        `json:"likeCount"`
 	CreatedAt    time.Time    `json:"createdAt"`

@@ -115,7 +115,7 @@ func (q *Queries) DeleteVideo(ctx context.Context, id uuid.UUID) error {
 
 const getOwnVideo = `-- name: GetOwnVideo :one
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
-       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       v.duration_ms, v.is_short, v.view_count, v.like_count, v.created_at, v.published_at,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        COALESCE(CASE v.status
@@ -143,6 +143,7 @@ type GetOwnVideoRow struct {
 	SourceKey    *string
 	ThumbnailKey *string
 	DurationMs   *int32
+	IsShort      bool
 	ViewCount    int64
 	LikeCount    int64
 	CreatedAt    time.Time
@@ -163,6 +164,7 @@ func (q *Queries) GetOwnVideo(ctx context.Context, arg GetOwnVideoParams) (GetOw
 		&i.SourceKey,
 		&i.ThumbnailKey,
 		&i.DurationMs,
+		&i.IsShort,
 		&i.ViewCount,
 		&i.LikeCount,
 		&i.CreatedAt,
@@ -272,7 +274,7 @@ func (q *Queries) KeepJob(ctx context.Context, arg KeepJobParams) (int64, error)
 
 const listOwnVideos = `-- name: ListOwnVideos :many
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
-       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       v.duration_ms, v.is_short, v.view_count, v.like_count, v.created_at, v.published_at,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        COALESCE(CASE v.status
@@ -308,6 +310,7 @@ type ListOwnVideosRow struct {
 	SourceKey    *string
 	ThumbnailKey *string
 	DurationMs   *int32
+	IsShort      bool
 	ViewCount    int64
 	LikeCount    int64
 	CreatedAt    time.Time
@@ -340,6 +343,7 @@ func (q *Queries) ListOwnVideos(ctx context.Context, arg ListOwnVideosParams) ([
 			&i.SourceKey,
 			&i.ThumbnailKey,
 			&i.DurationMs,
+			&i.IsShort,
 			&i.ViewCount,
 			&i.LikeCount,
 			&i.CreatedAt,
