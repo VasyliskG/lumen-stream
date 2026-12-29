@@ -20,16 +20,23 @@ configMapGenerator:
     behavior: merge
     literals:
       - APP_ENV=production
-      # The address of the site in the browser; upload links are signed for it.
+      # The address of the site in the browser; upload links are signed for it. The real one
+      # is not in the repository: the config map "site" replaces it, see docs/edge.md.
       - S3_PUBLIC_URL=http://localhost:30080
       # An own address for thumbnails, for example behind a CDN. Empty: the same as above.
       - S3_THUMBNAIL_URL=
-      # nginx is one, a gateway in front of it adds one more.
+      # nginx is one, a gateway in front of it adds one more, also in "site".
       - API_TRUSTED_PROXIES=1
       - MODERATION_TEXT_MODEL=/models/text
       - MODERATION_IMAGE_MODEL=/models/image
       - MODERATION_SPEECH_MODEL=/models/speech
 patches:
+  # The later source wins. Without a gateway there is no such config map.
+  - target: { kind: Deployment, name: api|moderation }
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/envFrom/-
+        value: { configMapRef: { name: site, optional: true } }
   - target: { kind: StatefulSet }
     patch: |
       - op: add

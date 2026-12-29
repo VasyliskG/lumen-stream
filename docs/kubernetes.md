@@ -58,7 +58,7 @@ The server needs Linux with systemd. Memory: about 2 GB for the platform, up to 
    sudo k3s kubectl -n lumen exec deployment/api -- /api grant-role me@example.com admin
    ```
 
-The site is on `http://localhost:30080`, only on this computer. The address for the browser is `S3_PUBLIC_URL` in `home/kustomization.yaml`; the cookie of production works only with HTTPS and on localhost. A gateway in front of nginx needs `API_TRUSTED_PROXIES=2`, and if it comes from another address, that address in `nodeport-addresses` of `k3s.yaml`.
+The site is on `http://localhost:30080`, only on this computer. The address for the browser is `S3_PUBLIC_URL` in `home/kustomization.yaml`; the cookie of production works only with HTTPS and on localhost. With the [gateway](edge.md#connecting-home) the config map `site` replaces `S3_PUBLIC_URL` and `API_TRUSTED_PROXIES`, so the real address is not in the repository. `k3s.yaml` already lets the site answer on the address of the tunnel, `10.8.0.2`.
 
 The first deployment also creates a client in the moderation service and puts its key into the secret `moderation-client`. Nobody sees the key.
 

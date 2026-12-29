@@ -2,7 +2,7 @@
 
 The gateway of [infra/edge](../infra/edge/README.md) stands on Amazon Lightsail: 2 GB of memory, 60 GB of disk, 3 TB of traffic a month. The port is fast enough to spend this in an hour and a half, and every GB above it costs money. So the limit of volume is the main protection, and the rest makes it hard to reach.
 
-One command, `lumen-edge`, installs and runs everything. The domain, HTTPS and the tunnel come with DYP-64.
+One command, `lumen-edge`, installs and runs everything: the limits, HTTPS and the tunnel to the home server.
 
 ## Installation
 
@@ -22,13 +22,88 @@ Before it, in the console of Lightsail:
 Then on the server, with the folder `infra/edge` of this repository:
 
 ```bash
-sudo EDGE_HOSTS=video.example.com HOME_UPSTREAM=10.8.0.2:30080 EDGE_KEY=<the key of the API> \
-  EDGE_SERVER_SINCE=2027-02-10 infra/edge/lumen-edge install
+sudo EDGE_SERVER_SINCE=2027-02-10 infra/edge/lumen-edge install
 ```
+
+This already protects the server, a domain is not needed for it. The site starts in [the next part](#connecting-home).
 
 `EDGE_SERVER_SINCE` is the day when the server was created: the traffic of the first month is probably given only for the days that are left. If something was already spent, copy it from the console: `sudo lumen-edge set-usage <GB today> <GB this month>`.
 
 Keep the open SSH session, check that a new one connects, and only then close the old one. The command can be repeated: it updates the programs and keeps the settings and the counter. `sudo lumen-edge uninstall` removes everything except them.
+
+## Connecting home
+
+The home server has no public IPv4 address, so it begins the connection itself, and nothing has to be opened in its router. IPv6 is not used. The names and addresses below are examples: do not write the real ones into the repository.
+
+1. **DNS.** An `A` record of the domain with the static IP of the VPS, no `AAAA` record. Delete the records that the registrar has made. Check: `dig +short video.example.com`.
+
+2. **A key at home.** The private key never leaves the home server:
+
+   ```bash
+   sudo apt install wireguard-tools nftables
+   sudo sh -c 'umask 077; wg genkey >/etc/wireguard/lumen-edge.key; wg pubkey </etc/wireguard/lumen-edge.key'
+   ```
+
+3. **The tunnel.** On the VPS, with the public key from the last step and the static IP:
+
+   ```bash
+   sudo lumen-edge tunnel <public key of home> <static IP>
+   ```
+
+   It prints a file. Save it at home as `/etc/wireguard/lumen-edge.conf` and start it:
+
+   ```bash
+   sudo systemctl enable --now wg-quick@lumen-edge
+   ping -c 3 10.8.0.1
+   ```
+
+4. **The site at home.** k3s has to answer on the address of the tunnel: copy `infra/k8s/home/k3s.yaml` to `/etc/rancher/k3s/config.yaml` and run `sudo systemctl restart k3s`. Then the address of the site, the number of proxies (nginx and the gateway) and a new key:
+
+   ```bash
+   k() { sudo k3s kubectl -n lumen "$@"; }
+   k create configmap site --from-literal=S3_PUBLIC_URL=https://video.example.com --from-literal=API_TRUSTED_PROXIES=2
+   openssl rand -hex 32   # EDGE_KEY, the same here and on the VPS
+   k create secret generic edge --from-literal=EDGE_KEY=<the key>
+   make k8s-deploy
+   k rollout restart deployment/api deployment/moderation
+   ```
+
+   In Docker Compose the same settings are `PUBLIC_URL`, `API_TRUSTED_PROXIES` and `EDGE_KEY` in `.env`.
+
+5. **The gateway.** On the VPS write `EDGE_HOSTS=video.example.com`, `HOME_UPSTREAM=10.8.0.2:30080` and `EDGE_KEY` into `/etc/lumen-edge/edge.conf`, then `sudo lumen-edge apply`. It also asks for the certificate. For a rehearsal set `EDGE_ACME_URL` to the staging address from the comments first: Let's Encrypt gives only five equal certificates a week.
+
+6. **Check.**
+
+   | What | How | Expected |
+   | --- | --- | --- |
+   | Certificate | `sudo lumen-edge usage` | `Certificate: 89 days` |
+   | Closed mode | open the site from a phone without Wi-Fi | HTTPS and a question about the code |
+   | Uploads and links | sign in, upload a short video, watch it | it plays, the address of files is `https://` |
+   | Viewers do not share a limit | `k logs deployment/web --tail=5` after opening the site | the last address of a line is the one of the phone, not `10.8.0.1` |
+   | Home is closed | on the VPS: `for p in 22 6443 10250 30080; do timeout 2 bash -c "</dev/tcp/10.8.0.2/$p" 2>/dev/null && echo $p; done` | only `30080` |
+   | Recovery | restart both servers, one after another | the site is back within three minutes |
+
+### The way back
+
+- **Only for a while:** `sudo systemctl stop wg-quick@lumen-edge` at home. Viewers see a page that the server is not available.
+- **For good:** at home `sudo systemctl disable --now wg-quick@lumen-edge`, `k delete configmap site`, `k delete secret edge` and `k rollout restart deployment/api deployment/moderation`; the site is again on `http://localhost:30080`. On the VPS `sudo lumen-edge uninstall`.
+- Browsers remember for a year that the domain has HTTPS. Another server with this domain needs a certificate too.
+
+## HTTPS
+
+- The certificate is from Let's Encrypt. It checks the name through port 80, so the VPS has no key of the DNS. This address works in the closed mode too.
+- A timer looks at it every hour, and a new certificate comes when less than 30 days are left. nginx takes it without closing connections. Below 10 days there is a warning every day, also to `EDGE_NOTIFY_URL`. After the limit of a month port 80 is closed, so a new certificate waits for the next month.
+- Until the first certificate comes, the gateway uses a temporary one, and browsers show a warning.
+- HTTP leads to HTTPS. TLS 1.2 and 1.3, HTTP/2 and HTTP/3; the limits below count requests, so they are the same for all of them.
+- `sudo lumen-edge certificate` asks at once, `journalctl -u lumen-edge-certificate` shows why it did not work.
+
+## The tunnel
+
+- **What the VPS can reach.** Only `10.8.0.2:<port of the site>` and ping. Rules of nftables in the printed file drop everything else before k3s changes addresses of packets: SSH, k3s, other services, the home network. They stand at home, so a broken VPS cannot remove them. They start before the tunnel, and without them it does not start.
+- **`nft flush ruleset` at home removes them,** and so does a restart of `nftables.service`. Run `sudo systemctl restart wg-quick@lumen-edge` after it.
+- **Recovery.** Home sends a packet every 25 seconds, so a new address of home is known within that time. After a restart of the VPS home begins a new session within two and a half minutes: WireGuard keeps the old one for two.
+- **The size of a packet (MTU) is 1420.** WireGuard adds 60 bytes over IPv4, so the way needs 1480. An ordinary connection has 1500, and PPPoE, which many providers use, 1492. It must be written down: Lightsail has 9001 on its own network card, and `wg-quick` would take that. To check the way from home: `ping -M do -s 1452 <static IP>` is a packet of 1480 bytes. If it does not pass, find the largest that does, set `EDGE_TUNNEL_MTU` to that size plus 28 minus 60, repeat `lumen-edge tunnel` and replace the file at home.
+- **Home does not answer:** a page about it comes within 5 seconds and tries again every 30, programs get 503 with JSON. Requests of the API that were sent in the first half a minute after a break can wait for a minute. Segments from the cache still work.
 
 ## Every day
 
@@ -89,7 +164,7 @@ An address is one of IPv4 or a /64 of IPv6. There is room for 30 viewers behind 
 | Sign-in and sign-up | 2 | 60 | |
 | Segments | 10 | 300 | 100, each at most 16 Mbit/s |
 | Uploads | 10 in a minute | 10 | 3 |
-| TCP connections | | | 500, by the firewall |
+| Connections, TCP and HTTP/3 | | | 500, by the firewall |
 
 - 300 refusals in ten minutes block the address for an hour. An address of a scanner, such as `/wp-login.php`, counts as 30. The gateway keeps the list in its own memory: fail2ban would take tens of megabytes more and does not know that a /64 is one person. `sudo lumen-edge unblock` empties the list.
 - A request by the IP address or with a foreign name is closed without an answer.
@@ -98,12 +173,12 @@ An address is one of IPv4 or a /64 of IPv6. There is room for 30 viewers behind 
 
 ## The server
 
-- Firewall (nftables): the same ports as above, for IPv4 and IPv6. The container uses the network of the server and publishes no ports, so the rules of Docker do not go around it.
+- Firewall (nftables): the same ports as above, for IPv4 and IPv6. HTTP/3 has the same limit of connections as TCP. The container uses the network of the server and publishes no ports, so the rules of Docker do not go around it.
 - SSH only with a key and never as root. The installation stops if no user has a key.
 - Security updates install themselves, a restart that they need comes at 03:00 UTC. The image of nginx is updated with `sudo lumen-edge update`.
 - Videos take at most 33 GB of the disk. The log takes at most 1 GB, and lines with addresses of viewers are deleted within 7 days.
 
-At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 7 255H and 43 MB of memory, without HTTPS. The processor of the plan is slower and works at full speed only for a short time, so measure again on the server after DYP-64: `docker stats lumen-edge`.
+At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 7 255H and 43 MB of memory, without HTTPS. The processor of the plan is slower and works at full speed only for a short time, so measure again on the server: `docker stats lumen-edge`.
 
 ## How it is checked
 
@@ -111,4 +186,6 @@ At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 
 
 - `guard.test.ts`: closed mode, limits for an address, 30 viewers next to a program that takes everything;
 - `limits.test.ts`: the real counter, firewall and speed limit in a container, a new day and a new month;
+- `https.test.ts`: a certificate from Pebble, a small copy of Let's Encrypt, its change during a download, and the same rules for HTTP/1.1, HTTP/2 and HTTP/3;
+- `tunnel.test.ts`: the tunnel between two containers with the printed settings, a broken VPS, a new address and restarts. It takes three minutes, because it waits for WireGuard;
 - `install.test.ts`: the installation, a second one and the way back in a clean Debian. Docker and systemd are replaced there, so the first start on the server is a check of its own.

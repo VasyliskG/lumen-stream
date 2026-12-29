@@ -6,7 +6,7 @@
 disable: [traefik, servicelb]
 # Encrypts the secrets in the database of the cluster.
 secrets-encryption: true
-# The site opens only on this computer, as in Docker Compose. A gateway on another
-# address needs that address here too.
+# The site opens only on this computer, as in Docker Compose, and on the address of the
+# tunnel to the gateway (docs/edge.md). Without the tunnel nobody has the second address.
 kube-proxy-arg:
-  - nodeport-addresses=127.0.0.0/8
+  - nodeport-addresses=127.0.0.0/8,10.8.0.2/32
