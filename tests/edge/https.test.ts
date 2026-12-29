@@ -33,15 +33,23 @@ const configure = (authority: string) =>
 const serial = () => inServer('openssl x509 -in /etc/lumen-edge/tls/site.pem -noout -serial');
 
 type Answer = { status: number; version: string; seconds: number; text: string };
-/** The answer with its headers. Without an answer the status is 0. */
+/**
+ * The answer with its headers. Without an answer the status is 0. The HTTP/3 of this curl is the
+ * one of OpenSSL: about one request in 250 waits forever after the handshake, while quic-go gets
+ * all answers from the same gateway. So a request that ends by time is sent again.
+ */
 function curl(...args: string[]): Answer {
-  const { stdout } = spawnSync('docker', [
-    ...['exec', '-i', `${name}-viewer`, 'curl', '-s', '-i', '-m', '15', '--cacert', '/tmp/roots.pem'],
-    ...['-w', '\n%{http_code} %{http_version} %{time_total}', ...args],
-  ], { input: 'x'.repeat(50_000) });
-  const text = stdout.toString();
-  const [status, version = '', seconds] = text.slice(text.lastIndexOf('\n') + 1).split(' ');
-  return { status: Number(status), version, seconds: Number(seconds), text };
+  const isHttp3 = args.includes('--http3-only');
+  for (let attempt = 1; ; attempt++) {
+    const { stdout, status: exit } = spawnSync('docker', [
+      ...['exec', '-i', `${name}-viewer`, 'curl', '-s', '-i', '-m', isHttp3 ? '5' : '15', '--cacert', '/tmp/roots.pem'],
+      ...['-w', '\n%{http_code} %{http_version} %{time_total}', ...args],
+    ], { input: 'x'.repeat(50_000) });
+    if (isHttp3 && exit === 28 && attempt < 3) continue;
+    const text = stdout.toString();
+    const [status, version = '', seconds] = text.slice(text.lastIndexOf('\n') + 1).split(' ');
+    return { status: Number(status), version, seconds: Number(seconds), text };
+  }
 }
 /** The viewer trusts only the given authority, so every answer also checks the certificate. */
 const trust = (authority: string) =>
