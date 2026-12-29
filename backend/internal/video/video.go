@@ -77,6 +77,7 @@ type Video struct {
 	Reason       *string // why processing failed or the video was rejected
 	ThumbnailURL *string
 	DurationMs   *int32
+	IsShort      bool
 	ViewCount    int64
 	LikeCount    int64
 	CreatedAt    time.Time

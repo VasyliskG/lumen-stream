@@ -107,6 +107,10 @@ function Account() {
               {t.studio.addVideo}
             </Link>
           )}
+          <Link to="/playlists" className="menu-item">
+            <Icon name="playlists" />
+            {t.common.playlists}
+          </Link>
           {workSections(user).map((name) => (
             <Link key={name} to={`/${name}`} className="menu-item">
               <Icon name={name} />

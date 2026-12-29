@@ -2,10 +2,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, unwrap, type Channel } from '../api/client.ts';
 import { channelQuery, subscriptionsQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { changeShorts } from '../shorts/shortCache.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { useSignInRedirect } from './signIn.ts';
 
-export function SubscribeButton({ channelId }: { channelId: string }) {
+type Props = {
+  channelId: string;
+  /** Known from the feed of short videos, so the channel is not asked for. */
+  isSubscribed?: boolean;
+};
+
+export function SubscribeButton({ channelId, isSubscribed }: Props) {
   const t = useMessages();
   const queryClient = useQueryClient();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
@@ -13,8 +20,16 @@ export function SubscribeButton({ channelId }: { channelId: string }) {
   const key = channelQuery(channelId).queryKey;
   const { data: channel } = useQuery({
     ...channelQuery(channelId),
-    enabled: Boolean(user) && !isOwn,
+    enabled: Boolean(user) && !isOwn && isSubscribed === undefined,
   });
+
+  const current = isSubscribed ?? channel?.isSubscribed;
+
+  function showInShorts(next: boolean) {
+    changeShorts(queryClient, (item) =>
+      item.video.channel.id === channelId ? { ...item, isSubscribed: next } : item,
+    );
+  }
 
   const toggle = useMutation({
     mutationFn: (nextSubscribed: boolean) => {
@@ -35,9 +50,11 @@ export function SubscribeButton({ channelId }: { channelId: string }) {
           subscriberCount: Math.max(0, previous.subscriberCount + (nextSubscribed ? 1 : -1)),
         });
       }
+      showInShorts(nextSubscribed);
       return { previous };
     },
-    onError: (error, _nextSubscribed, context) => {
+    onError: (error, nextSubscribed, context) => {
+      showInShorts(!nextSubscribed);
       if (context?.previous) queryClient.setQueryData(key, context.previous);
       recover401(error);
     },
@@ -48,7 +65,7 @@ export function SubscribeButton({ channelId }: { channelId: string }) {
 
   if (isOwn) return null;
 
-  const subscribed = Boolean(user && channel?.isSubscribed);
+  const subscribed = Boolean(user && current);
   const failed =
     toggle.error && !(toggle.error instanceof ApiError && toggle.error.status === 401)
       ? toggle.error
@@ -60,10 +77,10 @@ export function SubscribeButton({ channelId }: { channelId: string }) {
         type="button"
         className="toggle"
         aria-pressed={subscribed}
-        disabled={Boolean(user) && !channel}
+        disabled={Boolean(user) && current === undefined}
         onClick={() => {
           if (!user) return goToSignIn();
-          if (channel && !toggle.isPending) toggle.mutate(!channel.isSubscribed);
+          if (current !== undefined && !toggle.isPending) toggle.mutate(!current);
         }}
       >
         {subscribed ? t.social.subscribed : t.social.subscribe}

@@ -1566,6 +1566,8 @@ export interface components {
       reason: components['schemas']['Reason'] | null;
       thumbnailUrl: string | null;
       durationMs: number | null;
+      /** @description Viewers see it in the feed of short videos; false until the video is processed */
+      isShort: boolean;
       viewCount: number;
       likeCount: number;
       /** Format: date-time */

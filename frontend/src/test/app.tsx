@@ -25,7 +25,12 @@ export const user = {
 };
 
 /** The header, the sign-in page and the lists of videos ask for these on their own. */
-const ownRequests = ['GET /notifications/unread-count', 'GET /auth/settings', 'GET /history'];
+const ownRequests = [
+  'GET /notifications/unread-count',
+  'GET /auth/settings',
+  'GET /history',
+  'GET /shorts',
+];
 
 /** Replaces the server. Keys look like "POST /auth/login". */
 export function mockServer(handlers: Record<string, Handler>) {
@@ -35,6 +40,7 @@ export function mockServer(handlers: Record<string, Handler>) {
     'GET /notifications/unread-count': { status: 200, body: { count: 0 } },
     'GET /auth/settings': { status: 200, body: { canResetPassword: true } },
     'GET /history': { status: 200, body: { items: [], nextCursor: null } },
+    'GET /shorts': { status: 200, body: { items: [], nextCursor: null } },
     ...handlers,
   };
   vi.stubGlobal('fetch', async (request: Request) => {

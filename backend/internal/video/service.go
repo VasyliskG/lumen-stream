@@ -269,7 +269,7 @@ func (s *Service) change(
 func (s *Service) toVideo(ctx context.Context, r videodb.GetOwnVideoRow) (Video, error) {
 	v := Video{
 		ID: r.ID, Title: r.Title, Description: r.Description, CategoryID: r.CategoryID, Tags: r.Tags,
-		Status: Status(r.Status), DurationMs: r.DurationMs, ViewCount: r.ViewCount,
+		Status: Status(r.Status), DurationMs: r.DurationMs, IsShort: r.IsShort, ViewCount: r.ViewCount,
 		LikeCount: r.LikeCount, CreatedAt: r.CreatedAt, PublishedAt: r.PublishedAt,
 	}
 	if r.Reason != "" {

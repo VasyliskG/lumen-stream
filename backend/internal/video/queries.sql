@@ -7,7 +7,7 @@ RETURNING id;
 
 -- name: GetOwnVideo :one
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
-       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       v.duration_ms, v.is_short, v.view_count, v.like_count, v.created_at, v.published_at,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        COALESCE(CASE v.status
@@ -22,7 +22,7 @@ WHERE v.id = $1 AND c.owner_id = $2;
 
 -- name: ListOwnVideos :many
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
-       v.duration_ms, v.view_count, v.like_count, v.created_at, v.published_at,
+       v.duration_ms, v.is_short, v.view_count, v.like_count, v.created_at, v.published_at,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        COALESCE(CASE v.status

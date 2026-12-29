@@ -17,9 +17,22 @@ export const automatic = -1;
 
 export type Playback = {
   setQuality: (index: number) => void;
+  /** Whether to load only the first segment, for a video that may be watched next. */
+  setPreview: (isPreview: boolean) => void;
+  /** The measured speed of the network in bits a second, if it is known. */
+  bandwidth: () => number | undefined;
   /** Frees the element and returns the position in seconds. */
   stop: () => number;
 };
+
+type Options = {
+  isPreview?: boolean;
+  /** The speed that another video has measured, so this one does not measure it again. */
+  bandwidth?: number;
+};
+
+/** Seconds. The player loads whole segments until it has this much. */
+const previewBuffer = 1;
 
 /** Enough to survive a short outage, but not to repeat a broken video forever. */
 const maxRecoveries = 2;
@@ -33,17 +46,30 @@ export function play(
   source: string,
   startSeconds: number,
   onChange: (state: PlaybackState) => void,
+  options: Options = {},
 ): Playback {
   let player: Hls | undefined;
   let state = initialState;
   let stopped = false;
   let recoveries = 0;
+  let hasLoaded = false;
   let quality = automatic;
+  let isPreview = options.isPreview ?? false;
+  let fullBuffer: number | undefined;
 
   function update(change: Partial<PlaybackState>) {
     if (stopped) return;
     state = { ...state, ...change };
     onChange(state);
+  }
+  function limitBuffer() {
+    if (!player) return;
+    if (isPreview) {
+      fullBuffer ??= player.config.maxMaxBufferLength;
+      player.config.maxMaxBufferLength = previewBuffer;
+    } else if (fullBuffer !== undefined) {
+      player.config.maxMaxBufferLength = fullBuffer;
+    }
   }
   const fail = () => update({ ...initialState, failed: true });
 
@@ -64,6 +90,10 @@ export function play(
       // and a slow network loads it for many seconds. With -1 the player loads the lowest
       // one only to measure the speed and then starts with the quality that fits it.
       startLevel: -1,
+      ...(options.bandwidth && {
+        abrEwmaDefaultEstimate: options.bandwidth,
+        testBandwidth: false,
+      }),
       // By default the player waits up to a minute before it reports a problem.
       fragLoadPolicy: {
         default: {
@@ -75,6 +105,7 @@ export function play(
       },
     });
     player = hls;
+    limitBuffer();
 
     /** Loads the playlist with new links and goes on from the same moment. */
     function reload() {
@@ -95,6 +126,7 @@ export function play(
     hls.on(Hls.Events.LEVEL_SWITCHED, (_event, { level }) => update({ current: level }));
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
       recoveries = 0;
+      hasLoaded = true;
     });
     hls.on(Hls.Events.ERROR, (_event, { fatal, type, details, response }) => {
       const expired = details === Hls.ErrorDetails.FRAG_LOAD_ERROR && response?.code === 403;
@@ -118,6 +150,14 @@ export function play(
     setQuality(index) {
       quality = index;
       if (player) player.nextLevel = index;
+    },
+    setPreview(next) {
+      isPreview = next;
+      limitBuffer();
+    },
+    bandwidth() {
+      // Before the first segment it is only a guess.
+      return player && hasLoaded ? player.bandwidthEstimate : options.bandwidth;
     },
     stop() {
       const position = element.currentTime || startSeconds;

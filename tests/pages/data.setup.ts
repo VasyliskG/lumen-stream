@@ -20,6 +20,11 @@ setup('the site has something on every page', async ({ browser }) => {
   const row = await expectStatus(page, title, 'Опубліковано');
   const link = await row.getByRole('link', { name: 'Дивитися' }).getAttribute('href');
   const videoId = link?.split('/').at(-1) ?? '';
+  const short = newWord();
+  await upload(page, makeVideo(6, '360x640'), short, newWord());
+  const shortRow = await expectStatus(page, short, 'Опубліковано');
+  const shortPage = await shortRow.getByRole('link', { name: 'Дивитися' }).getAttribute('href');
+  if (!shortPage?.startsWith('/shorts/')) throw new Error(`Not a short video: ${shortPage}`);
   const { channel } = await call<{ channel: { id: string } }>(page, 'get', `/videos/${videoId}`);
 
   const playlist = await call<{ id: string }>(page, 'post', '/playlists', {
@@ -68,13 +73,19 @@ setup('the site has something on every page', async ({ browser }) => {
       '/forgot-password',
       '/reset-password#key',
       '/confirm-email#key',
-      '/videos', `/videos/${videoId}`, '/no-such-page'],
+      '/videos',
+      `/videos/${videoId}`,
+      shortPage,
+      '/no-such-page',
+    ],
     user: [
       '/',
       '/welcome',
       '/videos?q=відео',
       `/videos/${videoId}`,
       `/channels/${channel.id}`,
+      `/channels/${channel.id}/shorts`,
+      shortPage,
       '/subscriptions',
       '/history',
       '/playlists',

@@ -24,6 +24,7 @@ import { ErrorPage, NotFoundPage } from './pages/ErrorPage.tsx';
 import { lazyPage } from './pages/lazyPage.ts';
 import { PlaylistPage } from './playlists/PlaylistPage.tsx';
 import { PlaylistsPage } from './playlists/PlaylistsPage.tsx';
+import { ShortsPage } from './shorts/ShortsPage.tsx';
 import { SubscriptionsPage } from './social/SubscriptionsPage.tsx';
 import { openDraft } from './studio/openDraft.ts';
 import { Layout } from './ui/Layout.tsx';
@@ -60,7 +61,10 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'reset-password', element: <ResetPasswordPage /> },
             { path: 'confirm-email', element: <ConfirmEmailPage /> },
             { path: 'settings', loader: requireUser(queryClient), element: <SettingsPage /> },
-            { path: 'channels/:channelId', element: <ChannelVideosPage /> },
+            // One route, so the feed stays when it changes the address.
+            { path: 'shorts/:videoId?', element: <ShortsPage /> },
+            { path: 'channels/:channelId', element: <ChannelVideosPage format="regular" /> },
+            { path: 'channels/:channelId/shorts', element: <ChannelVideosPage format="short" /> },
             {
               path: 'subscriptions',
               loader: requireUser(queryClient),

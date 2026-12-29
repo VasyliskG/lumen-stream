@@ -4,6 +4,7 @@ export const studio = {
   myVideos: 'Мої відео',
   channel: 'Канал',
   addVideo: 'Додати відео',
+  short: 'Коротке',
   status: 'Стан',
   allStatuses: 'Усі',
   loadingList: 'Завантажуємо список…',

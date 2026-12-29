@@ -8,6 +8,7 @@ import { history } from './history.ts';
 import { moderation } from './moderation.tsx';
 import { notifications } from './notifications.ts';
 import { playlists } from './playlists.ts';
+import { shorts } from './shorts.tsx';
 import { social } from './social.ts';
 import { studio } from './studio.ts';
 import { watch } from './watch.ts';
@@ -20,6 +21,7 @@ export const messages = {
   catalog,
   watch,
   social,
+  shorts,
   playlists,
   history,
   studio,

@@ -22,6 +22,7 @@ const video: StudioVideo = {
   reason: null,
   thumbnailUrl: null,
   durationMs: null,
+  isShort: false,
   viewCount: 0,
   likeCount: 0,
   createdAt: '2026-12-24T09:00:00Z',

@@ -46,5 +46,7 @@ export const catalog = {
   subscribers: (n: number) =>
     count(n, { one: 'підписник', few: 'підписники', many: 'підписників' }),
   editChannel: 'Редагувати канал',
+  channelVideos: 'Відео каналу',
+  onlyShorts: 'Тут лише короткі відео, вони на сусідній вкладці.',
   emptyChannel: 'На каналі ще немає опублікованих відео.',
 };
