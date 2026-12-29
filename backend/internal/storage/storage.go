@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -26,6 +27,11 @@ type Config struct {
 	// for the bucket path on to the storage and keeps the Host header, because
 	// the host is a part of the signature.
 	PublicURL string
+	// ThumbnailURL is the address for thumbnails, PublicURL when it is empty.
+	ThumbnailURL string
+	// EdgeKey signs links for the gateway that caches files. Without it the links
+	// have no signature for a gateway.
+	EdgeKey   string
 	AccessKey string
 	SecretKey string
 	Bucket    string
@@ -34,10 +40,15 @@ type Config struct {
 
 // Storage reads objects and signs URLs for browsers.
 type Storage struct {
-	client *minio.Client
-	public *minio.Client
-	bucket string
-	region string
+	client       *minio.Client
+	public       *minio.Client
+	publicURL    url.URL
+	thumbnailURL url.URL
+	bucket       string
+	region       string
+	accessKey    string
+	secretKey    string
+	edgeKey      string
 }
 
 // New checks the settings. It does not connect to the storage.
@@ -50,16 +61,43 @@ func New(cfg Config) (*Storage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("S3 public URL: %w", err)
 	}
-	return &Storage{client: client, public: public, bucket: cfg.Bucket, region: cfg.Region}, nil
+	publicURL, err := parseAddress(cfg.PublicURL)
+	if err != nil {
+		return nil, fmt.Errorf("S3 public URL: %w", err)
+	}
+	thumbnailURL := publicURL
+	if cfg.ThumbnailURL != "" {
+		if thumbnailURL, err = parseAddress(cfg.ThumbnailURL); err != nil {
+			return nil, fmt.Errorf("thumbnail URL: %w", err)
+		}
+	}
+	return &Storage{
+		client: client, public: public, publicURL: publicURL, thumbnailURL: thumbnailURL,
+		bucket: cfg.Bucket, region: cfg.Region,
+		accessKey: cfg.AccessKey, secretKey: cfg.SecretKey, edgeKey: cfg.EdgeKey,
+	}, nil
+}
+
+func parseAddress(address string) (url.URL, error) {
+	u, err := url.Parse(address)
+	if err != nil {
+		return url.URL{}, err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+		return url.URL{}, fmt.Errorf("%q must look like https://host or http://host:port", address)
+	}
+	host := u.Host
+	// Browsers leave the usual port out of the Host header, which is signed.
+	if port := u.Port(); (u.Scheme == "http" && port == "80") || (u.Scheme == "https" && port == "443") {
+		host = strings.TrimSuffix(host, ":"+port)
+	}
+	return url.URL{Scheme: u.Scheme, Host: host}, nil
 }
 
 func newClient(address string, cfg Config) (*minio.Client, error) {
-	u, err := url.Parse(address)
+	u, err := parseAddress(address)
 	if err != nil {
 		return nil, err
-	}
-	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
-		return nil, fmt.Errorf("%q must look like https://host or http://host:port", address)
 	}
 	return minio.New(u.Host, &minio.Options{
 		Creds:        credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
@@ -97,13 +135,10 @@ func (s *Storage) UploadURL(ctx context.Context, key, contentType string, size i
 	return u.String(), nil
 }
 
-// DownloadURL signs a GET request.
-func (s *Storage) DownloadURL(ctx context.Context, key string, ttl time.Duration) (string, error) {
-	u, err := s.public.PresignedGetObject(ctx, s.bucket, key, ttl, nil)
-	if err != nil {
-		return "", fmt.Errorf("sign download of %s: %w", key, err)
-	}
-	return u.String(), nil
+// DownloadURL signs a GET request that works for at least ttl. For a while everyone
+// gets the same link, so that caches can use the file again.
+func (s *Storage) DownloadURL(_ context.Context, key string, ttl time.Duration) (string, error) {
+	return s.link(key, ttl, time.Now()), nil
 }
 
 // Download saves an object to a local file.

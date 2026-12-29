@@ -1,0 +1,9 @@
+way,videos,viewers,stalled_viewers,stalled_seconds,failed,viewers_mb,home_mb
+without the gateway,20,26,0,0.0,0,597,606
+without the gateway,20,29,0,0.0,0,658,668
+without the gateway,20,32,15,24.4,0,721,736
+without the gateway,20,35,30,103.5,0,752,768
+gateway one video,1,300,0,0.0,0,6941,15
+gateway one video,1,1000,0,0.0,0,23137,15
+gateway 20 videos,20,300,0,0.0,0,6937,313
+gateway 20 videos,20,1000,0,0.0,0,23111,313

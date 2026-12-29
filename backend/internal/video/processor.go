@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -125,7 +126,10 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 	log := p.logger.With("video", id)
 	started := time.Now()
 	jobCtx, stop := p.keep(ctx, id, attempt)
-	result, err := p.process(jobCtx, id)
+	// Links to files are cached, so a repeated conversion never writes into the files of
+	// another one: a worker that has lost the video may still finish an upload.
+	version := uuid.NewString()[:8]
+	result, err := p.process(jobCtx, id, version)
 	stop()
 	if errors.Is(context.Cause(jobCtx), errStale) {
 		// Tells a deleted video from one that another worker has taken.
@@ -138,10 +142,10 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 	switch reason := failureReason(err); {
 	case err == nil:
 		log.Info("video processed", "took", time.Since(started).Round(time.Millisecond), "renditions", len(result.renditions))
-		return p.files.Delete(ctx, SourceKey(id))
+		return errors.Join(p.files.Delete(ctx, SourceKey(id)), p.deleteOtherVersions(ctx, id, version))
 	case errors.Is(err, errStale):
 		log.Warn("another attempt has taken over", "attempt", attempt)
-		return nil
+		return p.deleteVersion(ctx, id, version)
 	case errors.Is(err, errDeleted):
 		return p.files.DeletePrefix(ctx, FilePrefix(id))
 	case ctx.Err() != nil:
@@ -156,6 +160,38 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 	default:
 		return fmt.Errorf("process video %s, attempt %d: %w", id, attempt, err)
 	}
+}
+
+func hlsPrefix(id uuid.UUID, version string) string {
+	return FilePrefix(id) + "hls/" + version + "/"
+}
+
+func thumbnailKey(id uuid.UUID, version string) string {
+	return FilePrefix(id) + "thumbnails/" + version + ".jpg"
+}
+
+func (p *Processor) deleteVersion(ctx context.Context, id uuid.UUID, version string) error {
+	return errors.Join(p.files.DeletePrefix(ctx, hlsPrefix(id, version)), p.files.Delete(ctx, thumbnailKey(id, version)))
+}
+
+// deleteOtherVersions removes what earlier attempts have left. Only the attempt that
+// has saved its result may call it.
+func (p *Processor) deleteOtherVersions(ctx context.Context, id uuid.UUID, version string) error {
+	for _, kind := range []string{"hls/", "thumbnail"} {
+		keys, err := p.files.Keys(ctx, FilePrefix(id)+kind)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if strings.HasPrefix(key, hlsPrefix(id, version)) || key == thumbnailKey(id, version) {
+				continue
+			}
+			if err := p.files.Delete(ctx, key); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // HandleDeleted removes the files of a deleted video.
@@ -385,7 +421,7 @@ type processed struct {
 var errTooLong = fmt.Errorf("the video is longer than %s", MaxDuration)
 
 // process downloads the source, converts it and uploads the results.
-func (p *Processor) process(ctx context.Context, id uuid.UUID) (processed, error) {
+func (p *Processor) process(ctx context.Context, id uuid.UUID, version string) (processed, error) {
 	dir, err := os.MkdirTemp("", tempPrefix)
 	if err != nil {
 		return processed{}, err
@@ -405,7 +441,7 @@ func (p *Processor) process(ctx context.Context, id uuid.UUID) (processed, error
 	if err != nil {
 		return processed{}, err
 	}
-	return p.upload(ctx, id, info, out)
+	return p.upload(ctx, id, version, info, out)
 }
 
 func (p *Processor) download(ctx context.Context, id uuid.UUID, dir string) (info media.Info, source string, err error) {
@@ -419,10 +455,10 @@ func (p *Processor) download(ctx context.Context, id uuid.UUID, dir string) (inf
 	return info, source, err
 }
 
-func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, out media.Output) (processed, error) {
+func (p *Processor) upload(ctx context.Context, id uuid.UUID, version string, info media.Info, out media.Output) (processed, error) {
 	prefix := FilePrefix(id)
-	// A previous attempt may have left more segments than this one.
-	for _, old := range []string{"hls/", "frames/", "audio/"} {
+	// A previous attempt may have left more samples than this one.
+	for _, old := range []string{"frames/", "audio/"} {
 		if err := p.files.DeletePrefix(ctx, prefix+old); err != nil {
 			return processed{}, err
 		}
@@ -430,7 +466,7 @@ func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, o
 
 	result := processed{
 		durationMs:   int32(max(1, info.Duration.Milliseconds())), //nolint:gosec // at most 15 minutes
-		thumbnailKey: prefix + "thumbnail.jpg",
+		thumbnailKey: thumbnailKey(id, version),
 		width:        int32(info.Width),  //nolint:gosec // Probe limits the sides
 		height:       int32(info.Height), //nolint:gosec // the same
 		isShort:      info.IsShort(),
@@ -452,7 +488,7 @@ func (p *Processor) upload(ctx context.Context, id uuid.UUID, info media.Info, o
 	}
 
 	for _, r := range out.Renditions {
-		key := prefix + "hls/" + strconv.Itoa(r.Quality) + "/"
+		key := hlsPrefix(id, version) + strconv.Itoa(r.Quality) + "/"
 		segments, err := filepath.Glob(filepath.Join(filepath.Dir(r.Playlist), "*.ts"))
 		if err != nil {
 			return processed{}, err

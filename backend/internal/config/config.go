@@ -45,6 +45,9 @@ type Config struct {
 	Mail letter.SMTP
 }
 
+// minEdgeKey keeps out keys that can be guessed from a signed link.
+const minEdgeKey = 32
+
 // HasMail reports whether the platform can send letters.
 func (c Config) HasMail() bool {
 	return c.Mail.Addr != ""
@@ -73,12 +76,14 @@ func Load() (Config, error) {
 		PrepareOnStart:  true,
 		RedisURL:        os.Getenv("REDIS_URL"),
 		Storage: storage.Config{
-			Endpoint:  os.Getenv("S3_ENDPOINT"),
-			PublicURL: os.Getenv("S3_PUBLIC_URL"),
-			AccessKey: os.Getenv("S3_ACCESS_KEY"),
-			SecretKey: os.Getenv("S3_SECRET_KEY"),
-			Bucket:    getEnv("S3_BUCKET", "media"),
-			Region:    getEnv("S3_REGION", "us-east-1"),
+			Endpoint:     os.Getenv("S3_ENDPOINT"),
+			PublicURL:    os.Getenv("S3_PUBLIC_URL"),
+			ThumbnailURL: os.Getenv("S3_THUMBNAIL_URL"),
+			EdgeKey:      os.Getenv("EDGE_KEY"),
+			AccessKey:    os.Getenv("S3_ACCESS_KEY"),
+			SecretKey:    os.Getenv("S3_SECRET_KEY"),
+			Bucket:       getEnv("S3_BUCKET", "media"),
+			Region:       getEnv("S3_REGION", "us-east-1"),
 		},
 		ModerationURL:    os.Getenv("MODERATION_URL"),
 		ModerationAPIKey: os.Getenv("MODERATION_API_KEY"),
@@ -120,6 +125,10 @@ func Load() (Config, error) {
 		if r.value == "" {
 			return Config{}, fmt.Errorf("%s is not set", r.name)
 		}
+	}
+
+	if n := len(cfg.Storage.EdgeKey); n > 0 && n < minEdgeKey {
+		return Config{}, fmt.Errorf("EDGE_KEY must have at least %d characters, for example from openssl rand -hex 32", minEdgeKey)
 	}
 
 	if cfg.ModerationURL != "" && cfg.ModerationAPIKey == "" {

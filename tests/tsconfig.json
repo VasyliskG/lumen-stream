@@ -11,5 +11,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["*.ts", "e2e", "load/*.ts"]
+  "include": ["*.ts", "e2e", "edge", "load/*.ts"]
 }

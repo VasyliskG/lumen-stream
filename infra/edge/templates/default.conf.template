@@ -1,0 +1,89 @@
+# Files are small, and there are many of them. The oldest unused ones go away when the
+# place ends. A link works for at most 2.5 hours, so a deleted video is not asked for
+# after that and disappears within a day.
+proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=media:32m max_size=${EDGE_CACHE_SIZE}
+                 inactive=21h use_temp_path=off;
+
+resolver ${NGINX_LOCAL_RESOLVERS} valid=5s;
+
+# The web server at home. With DYP-64 this is its address in WireGuard.
+upstream home {
+    zone home 128k;
+    server ${HOME_UPSTREAM} resolve;
+    keepalive 64;
+    keepalive_timeout 30s;
+}
+
+js_set $edge_access edge.access;
+js_set $edge_cache_control edge.cacheControl;
+
+server {
+    # DYP-64 adds the domain, HTTPS and HTTP/3 here.
+    listen ${EDGE_LISTEN};
+    client_max_body_size 500m;
+    # Without an answer from home the viewer learns it soon.
+    proxy_connect_timeout 5s;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    # The signature of the storage covers the host.
+    proxy_set_header Host $http_host;
+    # The API takes the address of the viewer from the end of this list.
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    location /media/ {
+        # Before the cache: a file in it needs a right link as well.
+        if ($edge_access = "") {
+            return 403;
+        }
+        # Messages about errors quote the whole request with the signatures. The log of
+        # requests has the status from home without them.
+        error_log /dev/null;
+
+        limit_except GET PUT {
+            deny all;
+        }
+        proxy_pass http://home;
+        proxy_request_buffering off;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        # A link needs no session, and players send the key of the session everywhere.
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+
+        proxy_cache media;
+        # A new link leads to the same file.
+        proxy_cache_key $uri;
+        proxy_cache_methods GET HEAD;
+        # A key of the storage never gets new content. Errors are not kept at all.
+        proxy_cache_valid 200 30d;
+        proxy_ignore_headers Cache-Control Expires Vary Set-Cookie X-Accel-Expires;
+        # One request goes home, the others wait for its file.
+        proxy_cache_lock on;
+        proxy_cache_lock_age 60s;
+        proxy_cache_lock_timeout 60s;
+
+        # They belong to the first link or to the first asking site.
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header Vary;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Expose-Headers;
+        add_header Cache-Control $edge_cache_control always;
+        add_header X-Cache $upstream_cache_status always;
+    }
+
+    # Pages, the API and pictures for moderators. Nothing of this is kept.
+    location / {
+        proxy_pass http://home;
+        proxy_request_buffering off;
+        # Events of the API must come at once.
+        proxy_buffering off;
+    }
+}
