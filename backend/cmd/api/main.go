@@ -44,6 +44,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
+	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -151,6 +152,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Catalog:        catalog.NewService(pool, files),
 			Channels:       channel.NewService(pool),
 			Videos:         video.NewService(pool, files),
+			Subtitles:      subtitle.NewService(pool),
 			Social:         social.NewService(pool),
 			Comments:       comment.NewService(pool),
 			History:        history.NewService(pool, files),

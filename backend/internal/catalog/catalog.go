@@ -4,6 +4,7 @@ package catalog
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -45,6 +46,14 @@ type Card struct {
 	IsShort     bool
 	ViewCount   int64
 	PublishedAt time.Time
+	// Moment is set only by Search, when the words of the query are said in the video.
+	Moment *Moment
+}
+
+// Moment is a place in a video and what is said there.
+type Moment struct {
+	Phrase  string
+	StartMs int32
 }
 
 // Sort is the order of a list of videos.
@@ -102,7 +111,7 @@ func (s *Service) Categories(ctx context.Context) ([]Category, error) {
 
 // Search returns a page of published videos and the position of the next one.
 func (s *Service) Search(ctx context.Context, f Filter) ([]Card, *page.Position, error) {
-	var query, tag *string
+	var query *string
 	if f.Text != "" {
 		q := textQuery(f.Text)
 		if q == "" {
@@ -110,6 +119,32 @@ func (s *Service) Search(ctx context.Context, f Filter) ([]Card, *page.Position,
 		}
 		query = &q
 	}
+	cards, next, err := s.search(ctx, f, query)
+	if err != nil || query == nil {
+		return cards, next, err
+	}
+	return cards, next, s.addMoments(ctx, cards, *query)
+}
+
+// addMoments tells where in the videos the words of the query are said.
+func (s *Service) addMoments(ctx context.Context, cards []Card, query string) error {
+	ids := make([]uuid.UUID, 0, len(cards))
+	for _, card := range cards {
+		ids = append(ids, card.ID)
+	}
+	rows, err := s.q.ListMoments(ctx, catalogdb.ListMomentsParams{VideoIds: ids, Query: query})
+	if err != nil {
+		return fmt.Errorf("list moments: %w", err)
+	}
+	for _, r := range rows {
+		i := slices.Index(ids, r.VideoID)
+		cards[i].Moment = &Moment{Phrase: r.Phrase, StartMs: r.StartMs}
+	}
+	return nil
+}
+
+func (s *Service) search(ctx context.Context, f Filter, query *string) ([]Card, *page.Position, error) {
+	var tag *string
 	if t := strings.ToLower(strings.TrimSpace(f.Tag)); t != "" {
 		tag = &t
 	}

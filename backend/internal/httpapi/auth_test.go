@@ -32,6 +32,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
+	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
 	"github.com/VasyliskG/lumen-stream/backend/internal/testenv"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -80,6 +81,7 @@ func startTestApp(t *testing.T, hasMail bool) *testApp {
 		Catalog:        catalog.NewService(pool, app.files),
 		Channels:       channel.NewService(pool),
 		Videos:         video.NewService(pool, app.files),
+		Subtitles:      subtitle.NewService(pool),
 		Social:         social.NewService(pool),
 		Comments:       comment.NewService(pool),
 		History:        history.NewService(pool, app.files),

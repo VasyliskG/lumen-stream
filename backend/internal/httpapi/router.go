@@ -20,6 +20,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
+	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -37,6 +38,7 @@ type Deps struct {
 	Catalog   *catalog.Service
 	Channels  *channel.Service
 	Videos    *video.Service
+	Subtitles *subtitle.Service
 	Social    *social.Service
 	Comments  *comment.Service
 	History   *history.Service
@@ -119,6 +121,7 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/hls/{playlist}", s.maybeSignedIn(s.getPlaylist))
+	mux.HandleFunc("GET /api/v1/videos/{videoId}/subtitles.vtt", s.maybeSignedIn(s.getSubtitlesFile))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/similar", s.maybeSignedIn(s.listSimilarVideos))
 	mux.HandleFunc("PUT /api/v1/videos/{videoId}/like", s.signedIn(s.likeVideo))
 	mux.HandleFunc("DELETE /api/v1/videos/{videoId}/like", s.signedIn(s.unlikeVideo))
@@ -158,6 +161,10 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("DELETE /api/v1/studio/videos/{videoId}", s.withRole(s.deleteVideo, identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload", s.withRole(s.confirmed(s.startUpload), identity.RoleAuthor))
 	mux.HandleFunc("POST /api/v1/studio/videos/{videoId}/upload/complete", s.withRole(s.confirmed(s.completeUpload), identity.RoleAuthor))
+
+	mux.HandleFunc("GET /api/v1/studio/videos/{videoId}/subtitles", s.withRole(s.getMySubtitles, identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/studio/videos/{videoId}/subtitles", s.withRole(s.updateSubtitles, identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/studio/videos/{videoId}/subtitles/visibility", s.withRole(s.switchSubtitles, identity.RoleAuthor))
 
 	// Not withRole: for everyone but the author the statistics do not exist.
 	mux.HandleFunc("GET /api/v1/studio/stats", s.signedIn(s.getChannelStats))

@@ -116,6 +116,55 @@ func TestConvert(t *testing.T) {
 }
 
 // A file can say that it is short and hold hours of video.
+// The segments of old videos give the same excerpts as the source.
+func TestSoundOfSegments(t *testing.T) {
+	requireFFmpeg(t)
+	source := generate(t, "a.mp4", append(append(picture("640x360", 6), sound(6)...), "-shortest")...)
+	silent := generate(t, "b.mp4", picture("640x360", 6)...)
+	for name, source := range map[string]string{"sound": source, "silent": silent} {
+		info, err := Probe(t.Context(), source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := Convert(t.Context(), source, info, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		segments, err := filepath.Glob(filepath.Join(filepath.Dir(out.Renditions[0].Playlist), "*.ts"))
+		if err != nil || len(segments) < 2 {
+			t.Fatalf("segments = %v, %v", segments, err)
+		}
+		var whole []byte
+		for _, segment := range segments {
+			part, err := os.ReadFile(segment)
+			if err != nil {
+				t.Fatal(err)
+			}
+			whole = append(whole, part...)
+		}
+		joined := filepath.Join(t.TempDir(), "whole.ts")
+		if err := os.WriteFile(joined, whole, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Sound(t.Context(), joined, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(out.Audio) {
+			t.Fatalf("%s: excerpts = %d, want %d", name, len(got), len(out.Audio))
+		}
+		for i, e := range got {
+			file, err := os.Stat(e.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seconds := float64(file.Size()) / audioRate / sampleSize; e.Start != out.Audio[i].Start || math.Abs(seconds-6) > 0.2 {
+				t.Errorf("%s: excerpt %d from %v has %.2f s", name, i, e.Start, seconds)
+			}
+		}
+	}
+}
+
 func TestConvertStopsAtDeclaredLength(t *testing.T) {
 	requireFFmpeg(t)
 	source := generate(t, "long.mkv", picture("128x72", 60)...)

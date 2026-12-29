@@ -91,6 +91,9 @@ func (c *Checker) HandleVideoAudio(ctx context.Context, payload json.RawMessage)
 	if err != nil {
 		return fmt.Errorf("list the checks of sound: %w", err)
 	}
+	if err := c.saveSubtitles(ctx, event, heard, log); err != nil && !errors.Is(err, errStale) {
+		return err
+	}
 	return c.conclude(ctx, event, withAudio(result, heard), log)
 }
 
@@ -123,11 +126,16 @@ func (c *Checker) checkAudio(ctx context.Context, event outbox.VideoEvent, log *
 		} else if err != nil {
 			return fmt.Errorf("check the sound of the video %s from %d ms: %w", event.VideoID, e.startMs, err)
 		}
+		words, err := encodeTranscript(result.transcript)
+		if err != nil {
+			return err
+		}
 		// The author may have replaced or deleted the video, then the rest is not needed.
 		if err := c.current(ctx, event, func(_ pgx.Tx, q *moderationdb.Queries, _ moderationdb.LockVideoRow) error {
 			return q.SaveAudioCheck(ctx, moderationdb.SaveAudioCheckParams{
 				VideoID: event.VideoID, ContentVersion: event.ContentVersion, StartMs: e.startMs,
 				ExternalID: result.checkID, Verdict: string(result.verdict), Categories: result.categories,
+				Words: words,
 			})
 		}); err != nil {
 			return fmt.Errorf("save the check of sound: %w", err)

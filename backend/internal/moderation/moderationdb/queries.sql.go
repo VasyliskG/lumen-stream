@@ -363,19 +363,26 @@ func (q *Queries) DropOutdatedCommentChecks(ctx context.Context, arg DropOutdate
 
 const dropOutdatedNameChecks = `-- name: DropOutdatedNameChecks :exec
 DELETE FROM content_checks
-WHERE (channel_id = $1::uuid OR playlist_id = $2::uuid)
-  AND content_version < $3 AND status = 'pending'
+WHERE (channel_id = $1::uuid OR playlist_id = $2::uuid
+       OR subtitles_id = $3::uuid)
+  AND content_version < $4 AND status = 'pending'
 `
 
 type DropOutdatedNameChecksParams struct {
 	ChannelID      *uuid.UUID
 	PlaylistID     *uuid.UUID
+	SubtitlesID    *uuid.UUID
 	ContentVersion int32
 }
 
-// One of the identifiers is null here and in the next two queries.
+// One of the identifiers is set here and in the next two queries.
 func (q *Queries) DropOutdatedNameChecks(ctx context.Context, arg DropOutdatedNameChecksParams) error {
-	_, err := q.db.Exec(ctx, dropOutdatedNameChecks, arg.ChannelID, arg.PlaylistID, arg.ContentVersion)
+	_, err := q.db.Exec(ctx, dropOutdatedNameChecks,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.SubtitlesID,
+		arg.ContentVersion,
+	)
 	return err
 }
 
@@ -452,8 +459,9 @@ UPDATE content_checks
 SET status = $1, external_id = $2, reason = $3,
     categories = $4::text[], is_escalated = $5,
     decided_at = CASE WHEN $1 = 'review' THEN NULL ELSE now() END
-WHERE (channel_id = $6::uuid OR playlist_id = $7::uuid)
-  AND content_version = $8 AND overruled_status IS NULL
+WHERE (channel_id = $6::uuid OR playlist_id = $7::uuid
+       OR subtitles_id = $8::uuid)
+  AND content_version = $9 AND overruled_status IS NULL
 `
 
 type FinishNameCheckParams struct {
@@ -464,6 +472,7 @@ type FinishNameCheckParams struct {
 	IsEscalated    bool
 	ChannelID      *uuid.UUID
 	PlaylistID     *uuid.UUID
+	SubtitlesID    *uuid.UUID
 	ContentVersion int32
 }
 
@@ -476,6 +485,7 @@ func (q *Queries) FinishNameCheck(ctx context.Context, arg FinishNameCheckParams
 		arg.IsEscalated,
 		arg.ChannelID,
 		arg.PlaylistID,
+		arg.SubtitlesID,
 		arg.ContentVersion,
 	)
 	return err
@@ -522,12 +532,12 @@ func (q *Queries) GetCase(ctx context.Context, id uuid.UUID) (GetCaseRow, error)
 }
 
 const getCheck = `-- name: GetCheck :one
-SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.content_version, k.external_id, k.status,
+SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.subtitles_id, k.content_version, k.external_id, k.status,
        k.is_platform_review, COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
 FROM content_checks k
 LEFT JOIN comments c ON c.id = k.comment_id
 LEFT JOIN playlists p ON p.id = k.playlist_id
-LEFT JOIN videos v ON v.id = k.video_id
+LEFT JOIN videos v ON v.id = COALESCE(k.video_id, k.subtitles_id)
 LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
 WHERE k.id = $1
 `
@@ -537,6 +547,7 @@ type GetCheckRow struct {
 	CommentID        *uuid.UUID
 	ChannelID        *uuid.UUID
 	PlaylistID       *uuid.UUID
+	SubtitlesID      *uuid.UUID
 	ContentVersion   int32
 	ExternalID       *uuid.UUID
 	Status           string
@@ -552,6 +563,7 @@ func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, erro
 		&i.CommentID,
 		&i.ChannelID,
 		&i.PlaylistID,
+		&i.SubtitlesID,
 		&i.ContentVersion,
 		&i.ExternalID,
 		&i.Status,
@@ -690,8 +702,19 @@ func (q *Queries) HasOtherModerator(ctx context.Context, involved []uuid.UUID) (
 	return exists, err
 }
 
+const hasSubtitles = `-- name: HasSubtitles :one
+SELECT EXISTS (SELECT 1 FROM subtitles WHERE video_id = $1)
+`
+
+func (q *Queries) HasSubtitles(ctx context.Context, videoID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSubtitles, videoID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listAudioChecks = `-- name: ListAudioChecks :many
-SELECT a.start_ms, a.external_id, a.verdict, a.categories
+SELECT a.start_ms, a.external_id, a.verdict, a.categories, a.words
 FROM audio_checks a JOIN content_checks k ON k.id = a.check_id
 WHERE k.video_id = $1::uuid AND k.content_version = $2
 ORDER BY a.start_ms
@@ -707,6 +730,7 @@ type ListAudioChecksRow struct {
 	ExternalID *uuid.UUID
 	Verdict    string
 	Categories []string
+	Words      []byte
 }
 
 func (q *Queries) ListAudioChecks(ctx context.Context, arg ListAudioChecksParams) ([]ListAudioChecksRow, error) {
@@ -723,6 +747,7 @@ func (q *Queries) ListAudioChecks(ctx context.Context, arg ListAudioChecksParams
 			&i.ExternalID,
 			&i.Verdict,
 			&i.Categories,
+			&i.Words,
 		); err != nil {
 			return nil, err
 		}
@@ -734,45 +759,75 @@ func (q *Queries) ListAudioChecks(ctx context.Context, arg ListAudioChecksParams
 	return items, nil
 }
 
+const listDraftLines = `-- name: ListDraftLines :many
+SELECT draft_text::text AS draft_text FROM subtitle_lines
+WHERE video_id = $1 AND draft_text <> ''
+ORDER BY start_ms
+`
+
+func (q *Queries) ListDraftLines(ctx context.Context, videoID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listDraftLines, videoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var draft_text string
+		if err := rows.Scan(&draft_text); err != nil {
+			return nil, err
+		}
+		items = append(items, draft_text)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listQueue = `-- name: ListQueue :many
 WITH entries AS (
     SELECT k.id, 'check'::text AS source, k.created_at, k.content_version, ''::text AS appeal,
-           k.video_id, k.comment_id, k.channel_id, k.playlist_id
+           k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.subtitles_id
     FROM content_checks k WHERE k.status = 'review'
     UNION ALL
     SELECT r.id, r.kind, r.created_at, r.content_version, r.body,
-           r.video_id, r.comment_id, r.channel_id, r.playlist_id
+           r.video_id, r.comment_id, r.channel_id, r.playlist_id, NULL::uuid
     FROM review_cases r WHERE r.status = 'open'
 ), waiting AS (
     SELECT e.id, e.source, e.created_at, e.content_version, e.appeal,
-           e.video_id, e.comment_id, e.channel_id, e.playlist_id,
-           COALESCE(c.status, h.status, p.status, v.status)::text AS content_status,
-           COALESCE(c.content_version, h.content_version, p.content_version, v.content_version)::integer AS current_version
+           e.video_id, e.comment_id, e.channel_id, e.playlist_id, e.subtitles_id,
+           COALESCE(c.status, h.status, p.status, s.status, v.status)::text AS content_status,
+           COALESCE(c.content_version, h.content_version, p.content_version, s.content_version,
+                    v.content_version)::integer AS current_version
     FROM entries e
     LEFT JOIN comments c ON c.id = e.comment_id
     LEFT JOIN videos v ON v.id = e.video_id
     LEFT JOIN channels h ON h.id = e.channel_id
     LEFT JOIN playlists p ON p.id = e.playlist_id
+    LEFT JOIN subtitles s ON s.video_id = e.subtitles_id
 )
 SELECT w.id, w.source::text AS source, w.created_at::timestamptz AS created_at, w.current_version, w.appeal::text AS appeal,
-       c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, v.id AS video_id,
+       c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, w.subtitles_id, v.id AS video_id,
        k.id AS check_id, k.external_id, k.reason, k.decided_by,
        COALESCE(k.is_escalated OR k.overruled_status IS NOT NULL, false)::boolean AS was_decided_by_person,
        u.id AS author_id, u.display_name AS author_name,
        COALESCE(v.title, ch.draft_title, p.title, '')::text AS title,
-       COALESCE(v.description, ch.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
+       COALESCE(v.description, ch.draft_description, '')::text AS description,
+       COALESCE(c.body, (SELECT string_agg(l.draft_text, E'\n' ORDER BY l.start_ms) FROM subtitle_lines l
+                         WHERE l.video_id = w.subtitles_id AND l.draft_text <> ''), '')::text AS body,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        o.id AS report_case_id
 FROM waiting w
 LEFT JOIN comments c ON c.id = w.comment_id
-LEFT JOIN videos v ON v.id = COALESCE(w.video_id, c.video_id)
+LEFT JOIN videos v ON v.id = COALESCE(w.video_id, c.video_id, w.subtitles_id)
 LEFT JOIN channels ch ON ch.id = w.channel_id
 LEFT JOIN channels h ON h.id = COALESCE(w.channel_id, v.channel_id)
 LEFT JOIN playlists p ON p.id = w.playlist_id
 LEFT JOIN content_checks k ON k.content_version = w.current_version
     AND (k.video_id = w.video_id OR k.comment_id = w.comment_id
-         OR k.channel_id = w.channel_id OR k.playlist_id = w.playlist_id)
+         OR k.channel_id = w.channel_id OR k.playlist_id = w.playlist_id OR k.subtitles_id = w.subtitles_id)
 LEFT JOIN review_cases o ON o.kind = 'report' AND o.status = 'open'
     AND (o.video_id = w.video_id OR o.comment_id = w.comment_id)
 JOIN users u ON u.id = COALESCE(c.author_id, p.owner_id, h.owner_id)
@@ -804,6 +859,7 @@ type ListQueueRow struct {
 	CommentID          *uuid.UUID
 	ChannelID          *uuid.UUID
 	PlaylistID         *uuid.UUID
+	SubtitlesID        *uuid.UUID
 	VideoID            *uuid.UUID
 	CheckID            *uuid.UUID
 	ExternalID         *uuid.UUID
@@ -846,6 +902,7 @@ func (q *Queries) ListQueue(ctx context.Context, arg ListQueueParams) ([]ListQue
 			&i.CommentID,
 			&i.ChannelID,
 			&i.PlaylistID,
+			&i.SubtitlesID,
 			&i.VideoID,
 			&i.CheckID,
 			&i.ExternalID,
@@ -944,6 +1001,42 @@ func (q *Queries) ListSuspiciousAudio(ctx context.Context, checkIds []uuid.UUID)
 	return items, nil
 }
 
+const listUnheardVideos = `-- name: ListUnheardVideos :many
+SELECT DISTINCT ON (v.id) v.id, r.playlist_key
+FROM videos v
+JOIN video_renditions r ON r.video_id = v.id
+WHERE v.status IN ('review', 'published', 'rejected')
+  AND NOT EXISTS (SELECT 1 FROM subtitles s WHERE s.video_id = v.id)
+ORDER BY v.id, r.height
+`
+
+type ListUnheardVideosRow struct {
+	ID          uuid.UUID
+	PlaylistKey string
+}
+
+// Processed videos without subtitles. The ones in moderation get theirs from it. The
+// smallest rendition has the same sound as the others.
+func (q *Queries) ListUnheardVideos(ctx context.Context) ([]ListUnheardVideosRow, error) {
+	rows, err := q.db.Query(ctx, listUnheardVideos)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnheardVideosRow
+	for rows.Next() {
+		var i ListUnheardVideosRow
+		if err := rows.Scan(&i.ID, &i.PlaylistKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWaitingChannels = `-- name: ListWaitingChannels :many
 SELECT id, content_version FROM channels WHERE status = 'moderation' ORDER BY created_at, id
 `
@@ -1021,6 +1114,35 @@ func (q *Queries) ListWaitingPlaylists(ctx context.Context) ([]ListWaitingPlayli
 	for rows.Next() {
 		var i ListWaitingPlaylistsRow
 		if err := rows.Scan(&i.ID, &i.ContentVersion); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingSubtitles = `-- name: ListWaitingSubtitles :many
+SELECT video_id, content_version FROM subtitles WHERE status = 'moderation' ORDER BY created_at, video_id
+`
+
+type ListWaitingSubtitlesRow struct {
+	VideoID        uuid.UUID
+	ContentVersion int32
+}
+
+func (q *Queries) ListWaitingSubtitles(ctx context.Context) ([]ListWaitingSubtitlesRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingSubtitles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaitingSubtitlesRow
+	for rows.Next() {
+		var i ListWaitingSubtitlesRow
+		if err := rows.Scan(&i.VideoID, &i.ContentVersion); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1128,6 +1250,22 @@ func (q *Queries) LockSettings(ctx context.Context) error {
 	return err
 }
 
+const lockSubtitles = `-- name: LockSubtitles :one
+SELECT status, content_version FROM subtitles WHERE video_id = $1 FOR UPDATE
+`
+
+type LockSubtitlesRow struct {
+	Status         string
+	ContentVersion int32
+}
+
+func (q *Queries) LockSubtitles(ctx context.Context, videoID uuid.UUID) (LockSubtitlesRow, error) {
+	row := q.db.QueryRow(ctx, lockSubtitles, videoID)
+	var i LockSubtitlesRow
+	err := row.Scan(&i.Status, &i.ContentVersion)
+	return i, err
+}
+
 const lockVideo = `-- name: LockVideo :one
 SELECT status, content_version, title, description, published_at FROM videos WHERE id = $1 FOR UPDATE
 `
@@ -1192,10 +1330,10 @@ func (q *Queries) Overrule(ctx context.Context, arg OverruleParams) (int64, erro
 }
 
 const saveAudioCheck = `-- name: SaveAudioCheck :exec
-INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories)
-SELECT k.id, $1, $2, $3, $4::text[]
+INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories, words)
+SELECT k.id, $1, $2, $3, $4::text[], $5
 FROM content_checks k
-WHERE k.video_id = $5::uuid AND k.content_version = $6
+WHERE k.video_id = $6::uuid AND k.content_version = $7
 ON CONFLICT DO NOTHING
 `
 
@@ -1204,6 +1342,7 @@ type SaveAudioCheckParams struct {
 	ExternalID     *uuid.UUID
 	Verdict        string
 	Categories     []string
+	Words          []byte
 	VideoID        uuid.UUID
 	ContentVersion int32
 }
@@ -1214,6 +1353,7 @@ func (q *Queries) SaveAudioCheck(ctx context.Context, arg SaveAudioCheckParams) 
 		arg.ExternalID,
 		arg.Verdict,
 		arg.Categories,
+		arg.Words,
 		arg.VideoID,
 		arg.ContentVersion,
 	)
@@ -1260,6 +1400,20 @@ type SetPlaylistStatusParams struct {
 
 func (q *Queries) SetPlaylistStatus(ctx context.Context, arg SetPlaylistStatusParams) error {
 	_, err := q.db.Exec(ctx, setPlaylistStatus, arg.ID, arg.Status)
+	return err
+}
+
+const setSubtitlesStatus = `-- name: SetSubtitlesStatus :exec
+UPDATE subtitles SET status = $2 WHERE video_id = $1
+`
+
+type SetSubtitlesStatusParams struct {
+	VideoID uuid.UUID
+	Status  string
+}
+
+func (q *Queries) SetSubtitlesStatus(ctx context.Context, arg SetSubtitlesStatusParams) error {
+	_, err := q.db.Exec(ctx, setSubtitlesStatus, arg.VideoID, arg.Status)
 	return err
 }
 
@@ -1313,19 +1467,25 @@ func (q *Queries) StartCommentCheck(ctx context.Context, arg StartCommentCheckPa
 }
 
 const startNameCheck = `-- name: StartNameCheck :exec
-INSERT INTO content_checks (channel_id, playlist_id, content_version)
-VALUES ($1::uuid, $2::uuid, $3)
+INSERT INTO content_checks (channel_id, playlist_id, subtitles_id, content_version)
+VALUES ($1::uuid, $2::uuid, $3::uuid, $4)
 ON CONFLICT DO NOTHING
 `
 
 type StartNameCheckParams struct {
 	ChannelID      *uuid.UUID
 	PlaylistID     *uuid.UUID
+	SubtitlesID    *uuid.UUID
 	ContentVersion int32
 }
 
 func (q *Queries) StartNameCheck(ctx context.Context, arg StartNameCheckParams) error {
-	_, err := q.db.Exec(ctx, startNameCheck, arg.ChannelID, arg.PlaylistID, arg.ContentVersion)
+	_, err := q.db.Exec(ctx, startNameCheck,
+		arg.ChannelID,
+		arg.PlaylistID,
+		arg.SubtitlesID,
+		arg.ContentVersion,
+	)
 	return err
 }
 

@@ -112,7 +112,7 @@ func (l *Log) targetNames(ctx context.Context, rows []auditdb.ListEntriesRow) (m
 		switch r.TargetType {
 		case "user":
 			params.UserIds = append(params.UserIds, id)
-		case "video":
+		case "video", "subtitles": // subtitles are known by their video
 			params.VideoIds = append(params.VideoIds, id)
 		case "comment":
 			params.CommentIds = append(params.CommentIds, id)

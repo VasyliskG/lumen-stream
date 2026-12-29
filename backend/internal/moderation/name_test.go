@@ -194,6 +194,10 @@ func TestSourcesFindAllWaitingContent(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.processed()
+	if _, err := e.pool.Exec(e.ctx, `
+		INSERT INTO subtitles (video_id, video_version, status) SELECT id, 1, 'moderation' FROM videos LIMIT 1`); err != nil {
+		t.Fatal(err)
+	}
 	uploaded := e.processed()
 	if _, err := e.pool.Exec(e.ctx, "UPDATE videos SET status = 'uploaded' WHERE id = $1", uploaded); err != nil {
 		t.Fatal(err)
@@ -211,7 +215,8 @@ func TestSourcesFindAllWaitingContent(t *testing.T) {
 	}
 	got := topics(t, e.pool)
 	for _, topic := range []outbox.Topic{
-		outbox.VideoProcessed, outbox.CommentSubmitted, outbox.ChannelSubmitted, outbox.PlaylistSubmitted, outbox.VideoUploaded,
+		outbox.VideoProcessed, outbox.CommentSubmitted, outbox.ChannelSubmitted, outbox.PlaylistSubmitted, outbox.SubtitlesSubmitted,
+		outbox.VideoUploaded,
 	} {
 		if got[string(topic)] != 1 {
 			t.Errorf("events = %v, want one %s", got, topic)

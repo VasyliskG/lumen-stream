@@ -59,14 +59,14 @@ SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id);
 
 -- name: ListAudioChecks :many
-SELECT a.start_ms, a.external_id, a.verdict, a.categories
+SELECT a.start_ms, a.external_id, a.verdict, a.categories, a.words
 FROM audio_checks a JOIN content_checks k ON k.id = a.check_id
 WHERE k.video_id = sqlc.arg(video_id)::uuid AND k.content_version = sqlc.arg(content_version)
 ORDER BY a.start_ms;
 
 -- name: SaveAudioCheck :exec
-INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories)
-SELECT k.id, sqlc.arg(start_ms), sqlc.narg(external_id), sqlc.arg(verdict), sqlc.arg(categories)::text[]
+INSERT INTO audio_checks (check_id, start_ms, external_id, verdict, categories, words)
+SELECT k.id, sqlc.arg(start_ms), sqlc.narg(external_id), sqlc.arg(verdict), sqlc.arg(categories)::text[], sqlc.narg(words)
 FROM content_checks k
 WHERE k.video_id = sqlc.arg(video_id)::uuid AND k.content_version = sqlc.arg(content_version)
 ON CONFLICT DO NOTHING;
@@ -109,15 +109,40 @@ FROM channels WHERE id = $1 FOR UPDATE;
 -- name: LockPlaylist :one
 SELECT status, content_version, title FROM playlists WHERE id = $1 FOR UPDATE;
 
+-- name: LockSubtitles :one
+SELECT status, content_version FROM subtitles WHERE video_id = $1 FOR UPDATE;
+
+-- name: ListDraftLines :many
+SELECT draft_text::text AS draft_text FROM subtitle_lines
+WHERE video_id = $1 AND draft_text <> ''
+ORDER BY start_ms;
+
+-- name: SetSubtitlesStatus :exec
+UPDATE subtitles SET status = $2 WHERE video_id = $1;
+
+-- name: ListUnheardVideos :many
+-- Processed videos without subtitles. The ones in moderation get theirs from it. The
+-- smallest rendition has the same sound as the others.
+SELECT DISTINCT ON (v.id) v.id, r.playlist_key
+FROM videos v
+JOIN video_renditions r ON r.video_id = v.id
+WHERE v.status IN ('review', 'published', 'rejected')
+  AND NOT EXISTS (SELECT 1 FROM subtitles s WHERE s.video_id = v.id)
+ORDER BY v.id, r.height;
+
+-- name: HasSubtitles :one
+SELECT EXISTS (SELECT 1 FROM subtitles WHERE video_id = $1);
+
 -- name: DropOutdatedNameChecks :exec
--- One of the identifiers is null here and in the next two queries.
+-- One of the identifiers is set here and in the next two queries.
 DELETE FROM content_checks
-WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid)
+WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid
+       OR subtitles_id = sqlc.narg(subtitles_id)::uuid)
   AND content_version < sqlc.arg(content_version) AND status = 'pending';
 
 -- name: StartNameCheck :exec
-INSERT INTO content_checks (channel_id, playlist_id, content_version)
-VALUES (sqlc.narg(channel_id)::uuid, sqlc.narg(playlist_id)::uuid, sqlc.arg(content_version))
+INSERT INTO content_checks (channel_id, playlist_id, subtitles_id, content_version)
+VALUES (sqlc.narg(channel_id)::uuid, sqlc.narg(playlist_id)::uuid, sqlc.narg(subtitles_id)::uuid, sqlc.arg(content_version))
 ON CONFLICT DO NOTHING;
 
 -- name: FinishNameCheck :exec
@@ -125,7 +150,8 @@ UPDATE content_checks
 SET status = sqlc.arg(status), external_id = sqlc.narg(external_id), reason = sqlc.narg(reason),
     categories = sqlc.arg(categories)::text[], is_escalated = sqlc.arg(is_escalated),
     decided_at = CASE WHEN sqlc.arg(status) = 'review' THEN NULL ELSE now() END
-WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid)
+WHERE (channel_id = sqlc.narg(channel_id)::uuid OR playlist_id = sqlc.narg(playlist_id)::uuid
+       OR subtitles_id = sqlc.narg(subtitles_id)::uuid)
   AND content_version = sqlc.arg(content_version) AND overruled_status IS NULL;
 
 -- name: ApproveChannel :exec
@@ -152,48 +178,55 @@ SELECT id, content_version FROM channels WHERE status = 'moderation' ORDER BY cr
 -- name: ListWaitingPlaylists :many
 SELECT id, content_version FROM playlists WHERE status = 'moderation' ORDER BY created_at, id;
 
+-- name: ListWaitingSubtitles :many
+SELECT video_id, content_version FROM subtitles WHERE status = 'moderation' ORDER BY created_at, video_id;
+
 -- name: ListQueue :many
 -- Checks and appeals of old versions stay open, so the versions are compared. A
 -- report follows the content and waits while a new version is checked. Content is
 -- in the queue once, because each source needs another status of it.
 WITH entries AS (
     SELECT k.id, 'check'::text AS source, k.created_at, k.content_version, ''::text AS appeal,
-           k.video_id, k.comment_id, k.channel_id, k.playlist_id
+           k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.subtitles_id
     FROM content_checks k WHERE k.status = 'review'
     UNION ALL
     SELECT r.id, r.kind, r.created_at, r.content_version, r.body,
-           r.video_id, r.comment_id, r.channel_id, r.playlist_id
+           r.video_id, r.comment_id, r.channel_id, r.playlist_id, NULL::uuid
     FROM review_cases r WHERE r.status = 'open'
 ), waiting AS (
     SELECT e.id, e.source, e.created_at, e.content_version, e.appeal,
-           e.video_id, e.comment_id, e.channel_id, e.playlist_id,
-           COALESCE(c.status, h.status, p.status, v.status)::text AS content_status,
-           COALESCE(c.content_version, h.content_version, p.content_version, v.content_version)::integer AS current_version
+           e.video_id, e.comment_id, e.channel_id, e.playlist_id, e.subtitles_id,
+           COALESCE(c.status, h.status, p.status, s.status, v.status)::text AS content_status,
+           COALESCE(c.content_version, h.content_version, p.content_version, s.content_version,
+                    v.content_version)::integer AS current_version
     FROM entries e
     LEFT JOIN comments c ON c.id = e.comment_id
     LEFT JOIN videos v ON v.id = e.video_id
     LEFT JOIN channels h ON h.id = e.channel_id
     LEFT JOIN playlists p ON p.id = e.playlist_id
+    LEFT JOIN subtitles s ON s.video_id = e.subtitles_id
 )
 SELECT w.id, w.source::text AS source, w.created_at::timestamptz AS created_at, w.current_version, w.appeal::text AS appeal,
-       c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, v.id AS video_id,
+       c.id AS comment_id, ch.id AS channel_id, p.id AS playlist_id, w.subtitles_id, v.id AS video_id,
        k.id AS check_id, k.external_id, k.reason, k.decided_by,
        COALESCE(k.is_escalated OR k.overruled_status IS NOT NULL, false)::boolean AS was_decided_by_person,
        u.id AS author_id, u.display_name AS author_name,
        COALESCE(v.title, ch.draft_title, p.title, '')::text AS title,
-       COALESCE(v.description, ch.draft_description, '')::text AS description, COALESCE(c.body, '')::text AS body,
+       COALESCE(v.description, ch.draft_description, '')::text AS description,
+       COALESCE(c.body, (SELECT string_agg(l.draft_text, E'\n' ORDER BY l.start_ms) FROM subtitle_lines l
+                         WHERE l.video_id = w.subtitles_id AND l.draft_text <> ''), '')::text AS body,
        ARRAY(SELECT t.name FROM video_tags vt JOIN tags t ON t.id = vt.tag_id
              WHERE vt.video_id = v.id ORDER BY t.name)::text[] AS tags,
        o.id AS report_case_id
 FROM waiting w
 LEFT JOIN comments c ON c.id = w.comment_id
-LEFT JOIN videos v ON v.id = COALESCE(w.video_id, c.video_id)
+LEFT JOIN videos v ON v.id = COALESCE(w.video_id, c.video_id, w.subtitles_id)
 LEFT JOIN channels ch ON ch.id = w.channel_id
 LEFT JOIN channels h ON h.id = COALESCE(w.channel_id, v.channel_id)
 LEFT JOIN playlists p ON p.id = w.playlist_id
 LEFT JOIN content_checks k ON k.content_version = w.current_version
     AND (k.video_id = w.video_id OR k.comment_id = w.comment_id
-         OR k.channel_id = w.channel_id OR k.playlist_id = w.playlist_id)
+         OR k.channel_id = w.channel_id OR k.playlist_id = w.playlist_id OR k.subtitles_id = w.subtitles_id)
 LEFT JOIN review_cases o ON o.kind = 'report' AND o.status = 'open'
     AND (o.video_id = w.video_id OR o.comment_id = w.comment_id)
 JOIN users u ON u.id = COALESCE(c.author_id, p.owner_id, h.owner_id)
@@ -230,12 +263,12 @@ WHERE d.place <= sqlc.arg(max_details)::integer
 ORDER BY d.case_id, d.place;
 
 -- name: GetCheck :one
-SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.content_version, k.external_id, k.status,
+SELECT k.video_id, k.comment_id, k.channel_id, k.playlist_id, k.subtitles_id, k.content_version, k.external_id, k.status,
        k.is_platform_review, COALESCE(c.author_id, p.owner_id, h.owner_id)::uuid AS author_id
 FROM content_checks k
 LEFT JOIN comments c ON c.id = k.comment_id
 LEFT JOIN playlists p ON p.id = k.playlist_id
-LEFT JOIN videos v ON v.id = k.video_id
+LEFT JOIN videos v ON v.id = COALESCE(k.video_id, k.subtitles_id)
 LEFT JOIN channels h ON h.id = COALESCE(k.channel_id, v.channel_id)
 WHERE k.id = $1;
 

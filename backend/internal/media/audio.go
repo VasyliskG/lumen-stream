@@ -2,6 +2,8 @@ package media
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -37,6 +39,26 @@ func audioArgs(path string) []string {
 		"-af", "aresample=async=1:first_pts=0",
 		"-c:a", "pcm_s16le", "-f", "s16le", path,
 	}
+}
+
+// Sound cuts the sound of a file with segments that Convert has made. The result is
+// empty for a video without sound.
+func Sound(ctx context.Context, path, dir string) ([]Excerpt, error) {
+	limits := []string{"-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mpegts"}
+	found, err := run(ctx, "ffprobe", append(limits,
+		"-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path)...)
+	if err != nil {
+		return nil, err
+	}
+	if len(bytes.TrimSpace(found)) == 0 {
+		return nil, nil
+	}
+	raw := filepath.Join(dir, "whole.raw")
+	args := append([]string{"-hide_banner", "-nostdin", "-y"}, limits...)
+	if _, err := run(ctx, "ffmpeg", append(append(args, "-i", path), audioArgs(raw)...)...); err != nil {
+		return nil, err
+	}
+	return split(raw, dir)
 }
 
 // split cuts the raw samples into WAV files that overlap, and removes the source.

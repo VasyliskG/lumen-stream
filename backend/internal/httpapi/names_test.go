@@ -18,7 +18,8 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 )
 
-// checkName runs the worker for the current version of a channel or a playlist.
+// checkName runs the worker for the current version of a channel, a playlist or
+// subtitles.
 // The verdict is allow, review or reject.
 func (a *testApp) checkName(t *testing.T, kind string, id uuid.UUID, verdict string) {
 	t.Helper()
@@ -32,14 +33,18 @@ func (a *testApp) checkName(t *testing.T, kind string, id uuid.UUID, verdict str
 		t.Fatal(err)
 	}
 	checker := moderation.NewChecker(a.pool, a.files, client, a.logger)
+	tables := map[string][2]string{"channel": {"channels", "id"}, "playlist": {"playlists", "id"}, "subtitles": {"subtitles", "video_id"}}
 	var version int32
 	if err := a.pool.QueryRow(t.Context(),
-		fmt.Sprintf("SELECT content_version FROM %ss WHERE id = $1", kind), id).Scan(&version); err != nil {
+		fmt.Sprintf("SELECT content_version FROM %s WHERE %s = $1", tables[kind][0], tables[kind][1]), id).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
 	handle, event := checker.HandleChannel, any(outbox.ChannelEvent{ChannelID: id, ContentVersion: version})
-	if kind == "playlist" {
+	switch kind {
+	case "playlist":
 		handle, event = checker.HandlePlaylist, outbox.PlaylistEvent{PlaylistID: id, ContentVersion: version}
+	case "subtitles":
+		handle, event = checker.HandleSubtitles, outbox.VideoEvent{VideoID: id, ContentVersion: version}
 	}
 	payload, err := json.Marshal(event)
 	if err != nil {

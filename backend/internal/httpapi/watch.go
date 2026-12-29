@@ -32,6 +32,12 @@ type videoBody struct {
 	IsLiked      bool           `json:"isLiked"`
 	ResumeAtMs   *int32         `json:"resumeAtMs"`
 	PublishedAt  *time.Time     `json:"publishedAt"`
+	// Subtitles is left out when there is nothing to turn on.
+	Subtitles *shownSubtitlesBody `json:"subtitles,omitempty"`
+}
+
+type shownSubtitlesBody struct {
+	IsAutomatic bool `json:"isAutomatic"`
 }
 
 // currentViewer describes the user of a maybeSignedIn request.
@@ -53,12 +59,22 @@ func (s *server) getVideo(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, videoBody{
+	shown, err := s.Subtitles.Shown(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	body := videoBody{
 		ID: p.ID, Title: p.Title, Description: p.Description, Status: p.Status,
 		Channel: channelRefBody(p.Channel), Category: categoryBody(p.Category), Tags: p.Tags,
 		ThumbnailURL: p.ThumbnailURL, DurationMs: p.DurationMs, ViewCount: p.ViewCount,
 		LikeCount: p.LikeCount, IsLiked: p.IsLiked, ResumeAtMs: p.ResumeAtMs, PublishedAt: p.PublishedAt,
-	})
+	}
+	if shown != nil {
+		subtitles := shownSubtitlesBody(*shown)
+		body.Subtitles = &subtitles
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *server) getPlaylist(w http.ResponseWriter, r *http.Request) {

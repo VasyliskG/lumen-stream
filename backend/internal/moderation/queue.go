@@ -48,6 +48,8 @@ const (
 	ContentComment  ContentType = "comment"
 	ContentChannel  ContentType = "channel"
 	ContentPlaylist ContentType = "playlist"
+	// ContentSubtitles has the identifier of its video.
+	ContentSubtitles ContentType = "subtitles"
 )
 
 // Author is the user who published the content.
@@ -81,7 +83,7 @@ type QueueItem struct {
 	ContentID   uuid.UUID
 	// ContentVersion is the version that the item shows.
 	ContentVersion int32
-	VideoID        *uuid.UUID // for a comment, the video above it; nil for names
+	VideoID        *uuid.UUID // for a comment, the video above it, for subtitles, their video; nil for names
 	Author         Author
 	Texts          []LabeledText
 	FrameURLs      []string
@@ -263,9 +265,13 @@ func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 	if item.Source == SourceCheck {
 		item.Note = r.Reason
 	}
-	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID)
+	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID, r.SubtitlesID)
 	if item.ContentType == ContentComment {
 		item.Texts = []LabeledText{{labelComment, r.Body}}
+		return item
+	}
+	if item.ContentType == ContentSubtitles {
+		item.Texts = []LabeledText{{labelSubtitles, r.Body}}
 		return item
 	}
 	item.Texts = []LabeledText{{labelTitle, r.Title}}
@@ -278,9 +284,9 @@ func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 	return item
 }
 
-// contentOf tells what a check is about. The row of a comment may have its video
-// too, otherwise only one identifier is set.
-func contentOf(videoID, commentID, channelID, playlistID *uuid.UUID) (ContentType, uuid.UUID) {
+// contentOf tells what a check is about. The row of a comment or of subtitles may have
+// its video too, otherwise only one identifier is set.
+func contentOf(videoID, commentID, channelID, playlistID, subtitlesID *uuid.UUID) (ContentType, uuid.UUID) {
 	switch {
 	case commentID != nil:
 		return ContentComment, *commentID
@@ -288,6 +294,8 @@ func contentOf(videoID, commentID, channelID, playlistID *uuid.UUID) (ContentTyp
 		return ContentChannel, *channelID
 	case playlistID != nil:
 		return ContentPlaylist, *playlistID
+	case subtitlesID != nil:
+		return ContentSubtitles, *subtitlesID
 	default:
 		return ContentVideo, *videoID
 	}
@@ -493,7 +501,7 @@ func lockWaiting(
 }
 
 func checkTarget(check moderationdb.GetCheckRow) target {
-	return target{check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID}
+	return target{check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID, check.SubtitlesID}
 }
 
 // lockContent locks what a check or a case is about.
@@ -522,6 +530,12 @@ func lockContent(ctx context.Context, q *moderationdb.Queries, about target) (lo
 		event := outbox.PlaylistEvent{PlaylistID: id, ContentVersion: found.ContentVersion}
 		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {
 			return setPlaylistVerdict(ctx, tx, q, event, verdict)
+		}
+		return lockedContent{found.Status, found.ContentVersion, set}, err
+	case ContentSubtitles:
+		found, err := q.LockSubtitles(ctx, id)
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {
+			return setSubtitlesVerdict(ctx, tx, q, id, verdict)
 		}
 		return lockedContent{found.Status, found.ContentVersion, set}, err
 	default:
