@@ -364,6 +364,57 @@
   font-size: var(--text-sm);
 }
 
+.comment[tabindex]:focus {
+  outline: none;
+}
+
+.comment-linked > .comment-body {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--action);
+}
+
+.comment-deleted {
+  color: var(--muted);
+}
+
+.comment-deleted-avatar {
+  background: var(--hairline);
+}
+
+.comment-answered {
+  font-weight: 600;
+}
+
+.replies {
+  display: grid;
+  justify-items: start;
+}
+
+.reply-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reply-list:focus {
+  outline: none;
+}
+
+.reply-list .comment {
+  padding-block: 0.625rem;
+}
+
+.comment-list .reply-list .comment + .comment {
+  border-top: 0;
+}
+
+.reply-list .avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  font-size: var(--text-sm);
+}
+
 .appeal {
   margin-top: 0.5rem;
   font-size: var(--text-sm);

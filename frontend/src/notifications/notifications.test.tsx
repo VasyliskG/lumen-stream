@@ -10,6 +10,8 @@ const nothing: Notification['payload'] = {
   videoId: null,
   videoTitle: null,
   channelTitle: null,
+  commentId: null,
+  threadId: null,
   commentAuthor: null,
   commentBody: null,
   playlistTitle: null,
@@ -93,6 +95,22 @@ it('shows what happened and marks it as read', async () => {
   expect(await screen.findByRole('link', { name: 'Сповіщення' })).toBeVisible();
   // The user still sees what was new.
   expect(screen.getAllByText('Нове:')).toHaveLength(4);
+});
+
+it('leads to the reply in its thread', async () => {
+  const about = { videoId: 'v1', videoTitle: 'Похід', commentId: 'r1', threadId: 'c1' };
+  server([
+    news('2', 'comment_reply', { ...about, commentAuthor: 'Тарас', commentBody: 'Так!' }),
+    news('1', 'comment_rejected', about),
+  ]);
+  openPage('/notifications');
+  const text = 'Тарас відповідає на ваш коментар під відео «Похід»';
+  for (const name of [text, 'Ваш коментар під відео «Похід» відхилено']) {
+    expect(await screen.findByRole('link', { name })).toHaveAttribute(
+      'href',
+      '/videos/v1?thread=c1&reply=r1',
+    );
+  }
 });
 
 it('leads to the rejected names', async () => {

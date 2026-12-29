@@ -117,6 +117,7 @@ const icons: Record<Notification['kind'], IconName> = {
   comment_rejected: 'blocked',
   new_video: 'video',
   new_comment: 'comment',
+  comment_reply: 'comment',
   channel_rejected: 'blocked',
   playlist_rejected: 'blocked',
   appeal_approved: 'appeal',
@@ -126,13 +127,17 @@ const icons: Record<Notification['kind'], IconName> = {
 const isBad = (kind: Notification['kind']) => /_(rejected|failed)$/.test(kind);
 
 /** Where the news can be seen or fixed. Nothing if the video is not available. */
-function pageOf({ kind, payload: { videoId, appealAbout } }: Notification): string | undefined {
+function pageOf({ kind, payload }: Notification): string | undefined {
+  const { videoId, appealAbout, commentId, threadId } = payload;
   if (kind === 'channel_rejected' || appealAbout === 'channel') return '/studio/channel';
   if (kind === 'playlist_rejected' || appealAbout === 'playlist') return '/playlists';
   if (!videoId) return undefined;
   const isAboutFile =
     kind === 'video_failed' || kind === 'video_rejected' || appealAbout === 'video';
-  return `${isAboutFile ? '/studio' : ''}/videos/${videoId}`;
+  if (isAboutFile) return `/studio/videos/${videoId}`;
+  // A reply is hidden in its thread, so the page has to open it.
+  const thread = commentId && threadId ? `?thread=${threadId}&reply=${commentId}` : '';
+  return `/videos/${videoId}${thread}`;
 }
 
 function describe(t: Messages, { kind, payload }: Notification): string {
@@ -150,6 +155,8 @@ function describe(t: Messages, { kind, payload }: Notification): string {
       return t.notifications.newVideo(title, channelTitle);
     case 'new_comment':
       return t.notifications.newComment(title, commentAuthor);
+    case 'comment_reply':
+      return t.notifications.commentReply(title, commentAuthor);
     case 'channel_rejected':
       return t.notifications.channelRejected;
     case 'playlist_rejected':

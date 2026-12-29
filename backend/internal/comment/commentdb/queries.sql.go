@@ -13,14 +13,17 @@ import (
 )
 
 const createComment = `-- name: CreateComment :one
-INSERT INTO comments (video_id, author_id, body) VALUES ($1, $2, $3)
+INSERT INTO comments (video_id, author_id, body, parent_id, reply_to_id)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id, content_version
 `
 
 type CreateCommentParams struct {
-	VideoID  uuid.UUID
-	AuthorID uuid.UUID
-	Body     string
+	VideoID   uuid.UUID
+	AuthorID  uuid.UUID
+	Body      string
+	ParentID  *uuid.UUID
+	ReplyToID *uuid.UUID
 }
 
 type CreateCommentRow struct {
@@ -29,38 +32,83 @@ type CreateCommentRow struct {
 }
 
 func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error) {
-	row := q.db.QueryRow(ctx, createComment, arg.VideoID, arg.AuthorID, arg.Body)
+	row := q.db.QueryRow(ctx, createComment,
+		arg.VideoID,
+		arg.AuthorID,
+		arg.Body,
+		arg.ParentID,
+		arg.ReplyToID,
+	)
 	var i CreateCommentRow
 	err := row.Scan(&i.ID, &i.ContentVersion)
 	return i, err
 }
 
-const deleteComment = `-- name: DeleteComment :exec
-DELETE FROM comments WHERE id = $1
+const deleteComment = `-- name: DeleteComment :execrows
+DELETE FROM comments c
+WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id = c.id)
 `
 
-func (q *Queries) DeleteComment(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteComment, id)
+// A comment with replies stays, see EmptyComment.
+func (q *Queries) DeleteComment(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteComment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteEmptyThread = `-- name: DeleteEmptyThread :exec
+DELETE FROM comments c
+WHERE c.id = $1 AND c.status = 'deleted' AND NOT EXISTS (SELECT 1 FROM comments r WHERE r.parent_id = c.id)
+`
+
+func (q *Queries) DeleteEmptyThread(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEmptyThread, id)
+	return err
+}
+
+const emptyComment = `-- name: EmptyComment :exec
+UPDATE comments
+SET body = '', content_version = content_version + 1, status = 'deleted', updated_at = now()
+WHERE id = $1
+`
+
+func (q *Queries) EmptyComment(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, emptyComment, id)
 	return err
 }
 
 const getComment = `-- name: GetComment :one
-SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.created_at, c.updated_at
+SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.parent_id, c.created_at, c.updated_at,
+       tu.display_name AS reply_to_name,
+       (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'published') AS reply_count,
+       EXISTS (SELECT 1 FROM comments r
+               WHERE r.parent_id = c.id AND r.status <> 'published' AND r.author_id = c.author_id) AS has_own_hidden_replies
 FROM comments c
 JOIN users u ON u.id = c.author_id
+LEFT JOIN comments t ON t.id = c.reply_to_id AND t.parent_id IS NOT NULL
+    AND (t.status = 'published' OR t.author_id = c.author_id)
+LEFT JOIN users tu ON tu.id = t.author_id
 WHERE c.id = $1
 `
 
 type GetCommentRow struct {
-	ID         uuid.UUID
-	AuthorID   uuid.UUID
-	AuthorName string
-	Body       string
-	Status     string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID                  uuid.UUID
+	AuthorID            uuid.UUID
+	AuthorName          string
+	Body                string
+	Status              string
+	ParentID            *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	ReplyToName         *string
+	ReplyCount          int64
+	HasOwnHiddenReplies bool
 }
 
+// The answered name is shown only for a reply to a reply, and only while the
+// viewer may see that reply.
 func (q *Queries) GetComment(ctx context.Context, id uuid.UUID) (GetCommentRow, error) {
 	row := q.db.QueryRow(ctx, getComment, id)
 	var i GetCommentRow
@@ -70,48 +118,145 @@ func (q *Queries) GetComment(ctx context.Context, id uuid.UUID) (GetCommentRow, 
 		&i.AuthorName,
 		&i.Body,
 		&i.Status,
+		&i.ParentID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReplyToName,
+		&i.ReplyCount,
+		&i.HasOwnHiddenReplies,
 	)
 	return i, err
 }
 
-const listComments = `-- name: ListComments :many
-SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.created_at, c.updated_at
+const listReplies = `-- name: ListReplies :many
+SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.parent_id, c.created_at, c.updated_at,
+       tu.display_name AS reply_to_name, 0::bigint AS reply_count, false AS has_own_hidden_replies
 FROM comments c
 JOIN users u ON u.id = c.author_id
-WHERE c.video_id = $1
-  AND (c.status = 'published' OR c.author_id = $2)
+LEFT JOIN comments t ON t.id = c.reply_to_id AND t.parent_id IS NOT NULL
+    AND (t.status = 'published' OR t.author_id = $1)
+LEFT JOIN users tu ON tu.id = t.author_id
+WHERE c.parent_id = $2::uuid
+  AND (c.status = 'published' OR c.author_id = $1)
   AND ($3::uuid IS NULL
-       OR (c.created_at, c.id) < ($4::timestamptz, $3::uuid))
-ORDER BY c.created_at DESC, c.id DESC
+       OR (c.created_at, c.id) > ($4::timestamptz, $3::uuid))
+ORDER BY c.created_at, c.id
 LIMIT $5
 `
 
-type ListCommentsParams struct {
-	VideoID    uuid.UUID
+type ListRepliesParams struct {
+	ViewerID  *uuid.UUID
+	ThreadID  uuid.UUID
+	AfterID   *uuid.UUID
+	AfterTime *time.Time
+	MaxRows   int32
+}
+
+type ListRepliesRow struct {
+	ID                  uuid.UUID
+	AuthorID            uuid.UUID
+	AuthorName          string
+	Body                string
+	Status              string
+	ParentID            *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	ReplyToName         *string
+	ReplyCount          int64
+	HasOwnHiddenReplies bool
+}
+
+// Oldest first, so a conversation is read from the top.
+func (q *Queries) ListReplies(ctx context.Context, arg ListRepliesParams) ([]ListRepliesRow, error) {
+	rows, err := q.db.Query(ctx, listReplies,
+		arg.ViewerID,
+		arg.ThreadID,
+		arg.AfterID,
+		arg.AfterTime,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRepliesRow
+	for rows.Next() {
+		var i ListRepliesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.Body,
+			&i.Status,
+			&i.ParentID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ReplyToName,
+			&i.ReplyCount,
+			&i.HasOwnHiddenReplies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreads = `-- name: ListThreads :many
+SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.parent_id, c.created_at, c.updated_at,
+       NULL::text AS reply_to_name,
+       (SELECT count(*) FROM comments r WHERE r.parent_id = c.id AND r.status = 'published') AS reply_count,
+       EXISTS (SELECT 1 FROM comments r
+               WHERE r.parent_id = c.id AND r.status <> 'published'
+                 AND r.author_id = $1) AS has_own_hidden_replies
+FROM comments c
+JOIN users u ON u.id = c.author_id
+WHERE c.video_id = $2 AND c.parent_id IS NULL
+  AND ($3::uuid IS NULL OR c.id = $3::uuid)
+  AND (c.status = 'published'
+       OR (c.author_id = $1 AND c.status <> 'deleted')
+       OR EXISTS (SELECT 1 FROM comments r
+                  WHERE r.parent_id = c.id AND (r.status = 'published' OR r.author_id = $1)))
+  AND ($4::uuid IS NULL
+       OR (c.created_at, c.id) < ($5::timestamptz, $4::uuid))
+ORDER BY c.created_at DESC, c.id DESC
+LIMIT $6
+`
+
+type ListThreadsParams struct {
 	ViewerID   *uuid.UUID
+	VideoID    uuid.UUID
+	ID         *uuid.UUID
 	BeforeID   *uuid.UUID
 	BeforeTime *time.Time
 	MaxRows    int32
 }
 
-type ListCommentsRow struct {
-	ID         uuid.UUID
-	AuthorID   uuid.UUID
-	AuthorName string
-	Body       string
-	Status     string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+type ListThreadsRow struct {
+	ID                  uuid.UUID
+	AuthorID            uuid.UUID
+	AuthorName          string
+	Body                string
+	Status              string
+	ParentID            *uuid.UUID
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	ReplyToName         *string
+	ReplyCount          int64
+	HasOwnHiddenReplies bool
 }
 
-// Everyone sees published comments; the author also sees the own ones that
-// are not published.
-func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]ListCommentsRow, error) {
-	rows, err := q.db.Query(ctx, listComments,
-		arg.VideoID,
+// Everyone sees published comments; the author also sees the own ones that are
+// not published. Any other comment is listed only to hold the replies that the
+// viewer may see, and the service removes its text and author.
+func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]ListThreadsRow, error) {
+	rows, err := q.db.Query(ctx, listThreads,
 		arg.ViewerID,
+		arg.VideoID,
+		arg.ID,
 		arg.BeforeID,
 		arg.BeforeTime,
 		arg.MaxRows,
@@ -120,17 +265,21 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListCommentsRow
+	var items []ListThreadsRow
 	for rows.Next() {
-		var i ListCommentsRow
+		var i ListThreadsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.AuthorID,
 			&i.AuthorName,
 			&i.Body,
 			&i.Status,
+			&i.ParentID,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReplyToName,
+			&i.ReplyCount,
+			&i.HasOwnHiddenReplies,
 		); err != nil {
 			return nil, err
 		}
@@ -143,8 +292,8 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const lockOwnComment = `-- name: LockOwnComment :one
-SELECT id, video_id, body FROM comments
-WHERE id = $1 AND author_id = $2
+SELECT id, video_id, parent_id FROM comments
+WHERE id = $1 AND author_id = $2 AND status <> 'deleted'
 FOR UPDATE
 `
 
@@ -154,16 +303,48 @@ type LockOwnCommentParams struct {
 }
 
 type LockOwnCommentRow struct {
-	ID      uuid.UUID
-	VideoID uuid.UUID
-	Body    string
+	ID       uuid.UUID
+	VideoID  uuid.UUID
+	ParentID *uuid.UUID
 }
 
 func (q *Queries) LockOwnComment(ctx context.Context, arg LockOwnCommentParams) (LockOwnCommentRow, error) {
 	row := q.db.QueryRow(ctx, lockOwnComment, arg.ID, arg.AuthorID)
 	var i LockOwnCommentRow
-	err := row.Scan(&i.ID, &i.VideoID, &i.Body)
+	err := row.Scan(&i.ID, &i.VideoID, &i.ParentID)
 	return i, err
+}
+
+const lockReplyTarget = `-- name: LockReplyTarget :one
+SELECT COALESCE(parent_id, id)::uuid AS thread_id FROM comments
+WHERE id = $1 AND video_id = $2 AND status = 'published'
+FOR SHARE
+`
+
+type LockReplyTargetParams struct {
+	ID      uuid.UUID
+	VideoID uuid.UUID
+}
+
+// The lock keeps the comment published until the reply is stored.
+func (q *Queries) LockReplyTarget(ctx context.Context, arg LockReplyTargetParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockReplyTarget, arg.ID, arg.VideoID)
+	var thread_id uuid.UUID
+	err := row.Scan(&thread_id)
+	return thread_id, err
+}
+
+const lockThreadOf = `-- name: LockThreadOf :exec
+SELECT t.id FROM comments t
+WHERE t.id = (SELECT c.parent_id FROM comments c WHERE c.id = $1)
+FOR UPDATE
+`
+
+// Everyone who adds or deletes replies locks the thread before the reply, so
+// parallel changes cannot wait for each other. A thread itself gives no row.
+func (q *Queries) LockThreadOf(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockThreadOf, id)
+	return err
 }
 
 const updateComment = `-- name: UpdateComment :one

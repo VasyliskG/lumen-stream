@@ -144,6 +144,8 @@ entity comments {
   --
   * video_id : uuid <<FK>>
   * author_id : uuid <<FK>>
+  parent_id : uuid <<FK>>
+  reply_to_id : uuid <<FK>>
   * body : text
   * content_version : integer
   * status : text
@@ -275,6 +277,8 @@ users ||--o{ likes
 videos ||--o{ likes
 videos ||--o{ comments
 users ||--o{ comments
+comments |o--o{ comments
+comments |o--o{ comments
 users ||--o{ playlists
 playlists ||--o{ playlist_items
 videos ||--o{ playlist_items

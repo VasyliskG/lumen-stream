@@ -30,4 +30,8 @@ export const notifications: Messages['notifications'] = {
     author
       ? `${author} commented on your video${quoted(title)}`
       : `New comment on your video${quoted(title)}`,
+  commentReply: (title, author) =>
+    author
+      ? `${author} replied to your comment on the video${quoted(title)}`
+      : `New reply to your comment on the video${quoted(title)}`,
 };

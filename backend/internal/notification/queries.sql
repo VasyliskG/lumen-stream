@@ -26,11 +26,13 @@ WHERE v.id = sqlc.arg(video_id) AND s.created_at <= v.published_at;
 SELECT h.owner_id FROM videos v JOIN channels h ON h.id = v.channel_id WHERE v.id = $1;
 
 -- name: GetCommentUsers :one
-SELECT c.video_id, c.author_id, h.owner_id AS video_owner_id
+-- Nobody gets news about an answer to a comment that is deleted.
+SELECT c.video_id, c.author_id, h.owner_id AS video_owner_id, t.author_id AS answered_user_id
 FROM comments c
 JOIN videos v ON v.id = c.video_id
 JOIN channels h ON h.id = v.channel_id
-WHERE c.id = $1;
+LEFT JOIN comments t ON t.id = c.reply_to_id AND t.status <> 'deleted'
+WHERE c.id = $1 AND c.status <> 'deleted';
 
 -- name: AddNotification :exec
 -- The user may be deleted after the event.
@@ -62,8 +64,8 @@ WHERE r.id = $1 AND r.kind = 'appeal';
 -- may see them now, so a deleted video and a hidden one look the same.
 SELECT n.id, n.kind, n.read_at, n.created_at,
        v.id AS video_id, v.title AS video_title, h.title AS channel_title,
-       u.display_name AS comment_author,
-       COALESCE(CASE WHEN n.kind = 'new_comment' OR c.content_version = (n.payload->>'contentVersion')::integer
+       u.display_name AS comment_author, c.id AS comment_id, c.parent_id AS thread_id,
+       COALESCE(CASE WHEN n.kind IN ('new_comment', 'comment_reply') OR c.content_version = (n.payload->>'contentVersion')::integer
             THEN left(c.body, sqlc.arg(excerpt_length)::integer) END, '')::text AS comment_body,
        COALESCE(CASE n.kind
            WHEN 'appeal_approved' THEN (SELECT r.reason FROM review_cases r WHERE r.id = (n.payload->>'appealId')::uuid)
@@ -95,7 +97,7 @@ LEFT JOIN videos v ON v.id = (n.payload->>'videoId')::uuid
          OR EXISTS (SELECT 1 FROM channels o WHERE o.id = v.channel_id AND o.owner_id = n.user_id))
 LEFT JOIN channels h ON h.id = v.channel_id
 LEFT JOIN comments c ON c.id = (n.payload->>'commentId')::uuid
-    AND (c.status = 'published' OR c.author_id = n.user_id)
+    AND (c.status = 'published' OR (c.author_id = n.user_id AND c.status <> 'deleted'))
 LEFT JOIN users u ON u.id = c.author_id
 LEFT JOIN playlists p ON p.id = (n.payload->>'playlistId')::uuid AND p.owner_id = n.user_id
 WHERE n.user_id = sqlc.arg(user_id)

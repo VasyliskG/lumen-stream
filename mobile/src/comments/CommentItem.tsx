@@ -6,7 +6,14 @@ import { space } from '../ui/theme.ts';
 
 export function CommentItem({ comment }: { comment: Comment }) {
   const t = useMessages();
-  const { author, body, createdAt, status } = comment;
+  const { author, body, createdAt, status, isDeleted } = comment;
+  if (isDeleted) {
+    return (
+      <View accessible style={styles.comment}>
+        <Txt tone="muted">{t.social.commentDeleted}</Txt>
+      </View>
+    );
+  }
   return (
     <View accessible style={styles.comment}>
       <Txt kind="small" tone="muted">

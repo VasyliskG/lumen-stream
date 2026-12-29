@@ -24,6 +24,24 @@ export const social = {
   commentLong: (max: number) => `Коментар має бути не довший за ${max} символів`,
   commentRefused: 'Цей коментар не підходить, перевірте довжину тексту',
 
+  // Replies
+  reply: 'Відповісти',
+  replyTo: (author: string) => `Відповісти на коментар, автор ${author}`,
+  yourReply: (author: string) => `Ваша відповідь. Кому: ${author}`,
+  sendReply: 'Надіслати відповідь',
+  showReplies: (n: number) =>
+    `Показати ${count(n, { one: 'відповідь', few: 'відповіді', many: 'відповідей' })}`,
+  showOwnReplies: 'Показати ваші неопубліковані відповіді',
+  hideReplies: 'Сховати відповіді',
+  moreReplies: 'Показати ще відповіді',
+  newReplies: (n: number) =>
+    `Показати ${count(n, { one: 'нову відповідь', few: 'нові відповіді', many: 'нових відповідей' })}`,
+  loadingReplies: 'Завантажуємо відповіді…',
+  replies: (author: string) => `Відповіді на коментар, автор ${author}`,
+  repliesToDeleted: 'Відповіді на видалений коментар',
+  commentDeleted: 'Коментар видалено',
+  commentGone: 'Цей коментар уже недоступний.',
+
   // Reports of viewers
   report: 'Поскаржитися',
   reportComment: (author: string) => `Поскаржитися на коментар, автор ${author}`,

@@ -56,6 +56,11 @@ const video: Video = {
 const videoPath = `/videos/${video.id}`;
 
 const makeComment = (partial: Partial<Comment> & Pick<Comment, 'id' | 'body'>): Comment => ({
+  threadId: null,
+  isDeleted: false,
+  replyToName: null,
+  replyCount: 0,
+  hasOwnHiddenReplies: false,
   author: { id: 'other-user', displayName: 'Тарас' },
   status: 'published',
   createdAt: '2026-12-24T10:00:00Z',
@@ -332,6 +337,186 @@ it('offers new comments with a button and updates the label of an own one', asyn
   removeStreams();
 });
 
+describe('replies', () => {
+  const own = { author: { id: user.id, displayName: user.displayName } };
+  const root = makeComment({ id: 'root', body: 'Початок', replyCount: 2 });
+  const reply = (id: string, body: string, extra: Partial<Comment> = {}) =>
+    makeComment({ id, body, threadId: 'root', ...extra });
+  const threadPath = `${videoPath}/comments/root`;
+  const stream = `${videoPath}/comments/stream`;
+
+  /** A server with one thread. The tests change its lists. */
+  function server(
+    comments: Comment[],
+    replies: Comment[],
+    extra: Parameters<typeof mockServer>[0] = {},
+  ) {
+    return mockServer({
+      'GET /me': { status: 200, body: user },
+      [`GET ${videoPath}`]: { status: 200, body: video },
+      'GET /channels/c1': { status: 200, body: channel },
+      [`GET ${videoPath}/comments`]: () => ({
+        status: 200,
+        body: { items: [...comments], nextCursor: null },
+      }),
+      [`GET ${threadPath}`]: () => {
+        const found = comments.find(({ id }) => id === 'root');
+        return found ? { status: 200, body: found } : { status: 404, body: { error: 'no' } };
+      },
+      [`GET ${threadPath}/replies`]: () => ({
+        status: 200,
+        body: { items: [...replies], nextCursor: null },
+      }),
+      [`POST ${videoPath}/comments`]: (body) => {
+        const created = reply('mine', (body as { body: string }).body, {
+          status: 'moderation',
+          ...own,
+        });
+        replies.push(created);
+        return { status: 202, body: created };
+      },
+      ...extra,
+    });
+  }
+
+  it('opens a thread and answers a reply from the keyboard', async () => {
+    const calls = server(
+      [root],
+      [reply('r1', 'Перша'), reply('r2', 'Друга', { replyToName: 'Марко' })],
+    );
+    const { actions } = openPage(videoPath);
+    const toggle = await screen.findByRole('button', { name: 'Показати 2 відповіді' });
+    expect(calls.some(({ key }) => key.endsWith('/replies'))).toBe(false);
+    await actions.click(toggle);
+    const list = await screen.findByRole('list', { name: 'Відповіді на коментар, автор Тарас' });
+    expect(await within(list).findByText('Перша')).toBeVisible();
+    expect(within(list).getByText('Марко')).toBeVisible();
+
+    const answer = within(list).getAllByRole('button', { name: /^Відповісти/ })[0]!;
+    answer.focus();
+    await actions.keyboard('{Enter}');
+    const field = screen.getByLabelText('Ваша відповідь. Кому: Тарас');
+    expect(field).toHaveFocus();
+    await actions.keyboard('Згоден{Tab}{Enter}');
+    expect(await within(list).findByText('Згоден')).toBeVisible();
+    expect(within(list).getByText('На перевірці')).toBeVisible();
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+    expect(answer).toHaveFocus();
+    expect(calls.find(({ key }) => key.startsWith('POST'))?.body).toEqual({
+      body: 'Згоден',
+      replyToId: 'r1',
+    });
+
+    await actions.click(screen.getByRole('button', { name: 'Сховати відповіді' }));
+    expect(screen.queryByText('Перша')).toBeNull();
+  });
+
+  it('keeps a draft when new comments push its comment off the page', async () => {
+    mockStreams();
+    const comments = [root];
+    server(comments, []);
+    const { actions } = openPage(videoPath);
+    await actions.click(await screen.findByRole('button', { name: /^Відповісти на/ }));
+    await actions.type(screen.getByLabelText(/^Ваша відповідь/), 'Чернетка');
+    await onStream(stream, (source) => source.open());
+
+    comments[0] = makeComment({ id: 'new', body: 'Нове', createdAt: '2026-12-24T11:00:00Z' });
+    await onStream(stream, (source) => source.say('comment'));
+    await actions.click(await screen.findByRole('button', { name: 'Показати 1 новий коментар' }));
+    await waitFor(() => expect(screen.queryByText('Початок')).toBeNull());
+
+    comments.push(root);
+    comments.unshift(makeComment({ id: 'n2', body: 'Ще', createdAt: '2026-12-24T12:00:00Z' }));
+    await onStream(stream, (source) => source.say('comment'));
+    await actions.click(await screen.findByRole('button', { name: /^Показати \d+ нов/ }));
+    expect(await screen.findByText('Початок')).toBeVisible();
+    expect(screen.getByLabelText(/^Ваша відповідь/)).toHaveValue('Чернетка');
+    removeStreams();
+  });
+
+  it('offers new replies with a button and updates the number of closed threads', async () => {
+    mockStreams();
+    const comments = [root];
+    const replies = [reply('r1', 'Перша'), reply('r2', 'Моя', { status: 'moderation', ...own })];
+    server(comments, replies);
+    const { actions } = openPage(videoPath);
+    await actions.click(await screen.findByRole('button', { name: 'Показати 2 відповіді' }));
+    await screen.findByText('Перша');
+    await onStream(stream, (source) => source.open());
+
+    replies[1] = reply('r2', 'Моя', own);
+    replies.push(reply('r3', 'Нова'));
+    comments[0] = { ...root, replyCount: 3 };
+    await onStream(stream, (source) => source.say('comment'));
+    const button = await screen.findByRole('button', { name: 'Показати 1 нову відповідь' });
+    expect(screen.queryByText('Нова')).toBeNull();
+    expect(screen.queryByText('На перевірці')).toBeNull();
+    await actions.click(button);
+    expect(await screen.findByText('Нова')).toBeVisible();
+    await actions.click(screen.getByRole('button', { name: 'Сховати відповіді' }));
+    expect(await screen.findByRole('button', { name: 'Показати 3 відповіді' })).toBeVisible();
+    removeStreams();
+  });
+
+  it('opens the thread from a notification and finds the reply on the next page', async () => {
+    server([makeComment({ id: 'top', body: 'Інше' })], [], {
+      [`GET ${threadPath}`]: { status: 200, body: root },
+      [`GET ${threadPath}/replies`]: (_body, query) => ({
+        status: 200,
+        body: query.cursor
+          ? { items: [reply('r2', 'Шукана')], nextCursor: null }
+          : { items: [reply('r1', 'Перша')], nextCursor: 'next' },
+      }),
+    });
+    openPage(`${videoPath}?thread=root&reply=r2`);
+    const found = await screen.findByText('Шукана');
+    await waitFor(() => expect(found.closest('li')).toHaveFocus());
+    expect(await screen.findByText('Інше')).toBeVisible();
+    expect(screen.getAllByText('Початок')).toHaveLength(1);
+  });
+
+  it('says that the comment from the address is gone', async () => {
+    server([], []);
+    openPage(`${videoPath}?thread=root&reply=r2`);
+    expect(await screen.findByText('Цей коментар уже недоступний.')).toBeVisible();
+  });
+
+  it('leaves an empty place of a deleted comment that has replies', async () => {
+    const comments = [{ ...root, ...own, replyCount: 1 }];
+    server(comments, [reply('r1', 'Перша')], {
+      'DELETE /comments/root': () => {
+        comments[0] = {
+          ...root,
+          author: { id: '00000000-0000-0000-0000-000000000000', displayName: '' },
+          body: '',
+          isDeleted: true,
+          replyCount: 1,
+        };
+        return { status: 204 };
+      },
+    });
+    const { actions } = openPage(videoPath);
+    await actions.click(await screen.findByRole('button', { name: 'Видалити' }));
+    expect(await screen.findByText('Коментар видалено')).toBeVisible();
+    expect(screen.queryByText('Початок')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Відповісти/ })).toBeNull();
+    await actions.click(screen.getByRole('button', { name: 'Показати 1 відповідь' }));
+    expect(await screen.findByText('Перша')).toBeVisible();
+  });
+
+  it('keeps the text when the answered comment is gone', async () => {
+    server([root], [], {
+      [`POST ${videoPath}/comments`]: { status: 404, body: { error: 'comment not found' } },
+    });
+    const { actions } = openPage(videoPath);
+    await actions.click(await screen.findByRole('button', { name: /^Відповісти на/ }));
+    await actions.type(screen.getByLabelText(/^Ваша відповідь/), 'Згоден');
+    await actions.click(screen.getByRole('button', { name: 'Надіслати відповідь' }));
+    expect(await screen.findByText('Цей коментар уже недоступний.')).toBeVisible();
+    expect(screen.getByLabelText(/^Ваша відповідь/)).toHaveValue('Згоден');
+  });
+});
+
 describe('reports and appeals', () => {
   beforeEach(() => {
     // jsdom has no dialogs.
@@ -382,7 +567,9 @@ describe('reports and appeals', () => {
     expect(
       await screen.findByRole('button', { name: 'Поскаржитися на коментар, автор Тарас' }),
     ).toBeVisible();
-    expect(screen.queryByRole('button', { name: /автор Олена/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /^Поскаржитися.*автор Олена/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('appeals once against the rejection of a comment', async () => {

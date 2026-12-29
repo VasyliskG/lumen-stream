@@ -205,6 +205,48 @@ export const commentsQuery = (videoId: string) =>
     refetchOnReconnect: false,
   });
 
+/** The open threads of a video. */
+export const repliesKey = (videoId: string) => ['video', videoId, 'replies'];
+
+export const repliesQuery = (videoId: string, commentId: string) =>
+  infiniteQueryOptions({
+    queryKey: [...repliesKey(videoId), commentId],
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET('/videos/{videoId}/comments/{commentId}/replies', {
+          params: {
+            path: { videoId, commentId },
+            query: { cursor: pageParam ?? undefined, limit: 50 },
+          },
+        }),
+      ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+
+export const threadsKey = (videoId: string) => ['video', videoId, 'thread'];
+
+/** One comment of the first level, or null when it is not available. */
+export const threadQuery = (videoId: string, commentId: string) =>
+  queryOptions({
+    queryKey: [...threadsKey(videoId), commentId],
+    queryFn: async () => {
+      try {
+        return await unwrap(
+          api.GET('/videos/{videoId}/comments/{commentId}', {
+            params: { path: { videoId, commentId } },
+          }),
+        );
+      } catch (error) {
+        // 400: the address has something else in place of the identifier.
+        if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
+        throw error;
+      }
+    },
+  });
+
 /** The newest comments, to compare with the list on the page. */
 export const latestCommentsQuery = (videoId: string) =>
   queryOptions({

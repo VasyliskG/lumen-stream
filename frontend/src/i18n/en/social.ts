@@ -24,6 +24,22 @@ export const social: Messages['social'] = {
   commentLong: (max) => `The comment must have at most ${max} characters`,
   commentRefused: 'This comment cannot be used, check the length of the text',
 
+  // Replies
+  reply: 'Reply',
+  replyTo: (author) => `Reply to a comment by ${author}`,
+  yourReply: (author) => `Your reply to ${author}`,
+  sendReply: 'Send reply',
+  showReplies: (n) => `Show ${count(n, { one: 'reply', other: 'replies' })}`,
+  showOwnReplies: 'Show your replies that are not published',
+  hideReplies: 'Hide replies',
+  moreReplies: 'Show more replies',
+  newReplies: (n) => `Show ${count(n, { one: 'new reply', other: 'new replies' })}`,
+  loadingReplies: 'Loading replies…',
+  replies: (author) => `Replies to a comment by ${author}`,
+  repliesToDeleted: 'Replies to a deleted comment',
+  commentDeleted: 'The comment is deleted',
+  commentGone: 'This comment is not available any more.',
+
   // Reports of viewers
   report: 'Report',
   reportComment: (author) => `Report a comment by ${author}`,

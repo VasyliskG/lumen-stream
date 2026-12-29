@@ -515,14 +515,14 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Published comments
-     * @description Authors also see their own unpublished comments.
+     * Published comments of the first level, newest first
+     * @description Authors also see their own unpublished comments. A comment that is deleted or hidden stays in the list with `isDeleted` while it has replies that the user may see. The replies are in `/videos/{videoId}/comments/{commentId}/replies`.
      */
     get: operations['listComments'];
     put?: never;
     /**
-     * Add a comment
-     * @description The comment becomes visible to others after the content check.
+     * Add a comment or a reply
+     * @description The comment becomes visible to others after the content check. Only a published comment of the same video can be answered, otherwise the answer is 404. A reply to a reply goes to the same thread.
      */
     post: operations['addComment'];
     delete?: never;
@@ -539,10 +539,50 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Signals about new comments of a video
+     * Signals about new comments and replies of a video
      * @description Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected. The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in `/notifications/stream`. A user can have 3 such streams.
      */
     get: operations['streamComments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/videos/{videoId}/comments/{commentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One comment of the first level
+     * @description The same as in the list of comments. For a reply the answer is 404.
+     */
+    get: operations['getComment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/videos/{videoId}/comments/{commentId}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Published replies of a thread, oldest first
+     * @description Authors also see their own unpublished replies.
+     */
+    get: operations['listReplies'];
     put?: never;
     post?: never;
     delete?: never;
@@ -562,7 +602,10 @@ export interface paths {
     /** Edit own comment and check it again */
     put: operations['updateComment'];
     post?: never;
-    /** Delete own comment */
+    /**
+     * Delete own comment
+     * @description The replies of other users stay.
+     */
     delete: operations['deleteComment'];
     options?: never;
     head?: never;
@@ -1432,9 +1475,23 @@ export interface components {
     CommentInput: {
       body: string;
     };
+    NewCommentInput: {
+      body: string;
+      /**
+       * Format: uuid
+       * @description The comment or the reply that is answered
+       */
+      replyToId?: string;
+    };
     Comment: {
       /** Format: uuid */
       id: string;
+      /**
+       * Format: uuid
+       * @description For a reply, the comment of the first level above it
+       */
+      threadId: string | null;
+      /** @description With `isDeleted` the name is empty and the identifier has only zeros */
       author: {
         /** Format: uuid */
         id: string;
@@ -1442,6 +1499,14 @@ export interface components {
       };
       body: string;
       status: components['schemas']['CommentStatus'];
+      /** @description The comment is deleted or hidden, and only its replies are left. It has no text and no author. */
+      isDeleted: boolean;
+      /** @description The author of the answered reply. Null in an answer to the first comment of the thread, or when the answered reply is not available. */
+      replyToName: string | null;
+      /** @description Number of published replies; 0 for a reply */
+      replyCount: number;
+      /** @description The user has replies in this thread that others do not see */
+      hasOwnHiddenReplies: boolean;
       /** Format: date-time */
       createdAt: string;
       /** Format: date-time */
@@ -1478,6 +1543,7 @@ export interface components {
         | 'comment_rejected'
         | 'new_video'
         | 'new_comment'
+        | 'comment_reply'
         | 'channel_rejected'
         | 'playlist_rejected'
         | 'appeal_approved'
@@ -1494,6 +1560,13 @@ export interface components {
       videoId: string | null;
       videoTitle: string | null;
       channelTitle: string | null;
+      /** Format: uuid */
+      commentId: string | null;
+      /**
+       * Format: uuid
+       * @description Only for a reply, the comment of the first level above it
+       */
+      threadId: string | null;
       commentAuthor: string | null;
       /** @description The first 200 characters */
       commentBody: string | null;
@@ -2829,7 +2902,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['CommentInput'];
+        'application/json': components['schemas']['NewCommentInput'];
       };
     };
     responses: {
@@ -2872,6 +2945,59 @@ export interface operations {
       404: components['responses']['NotFound'];
       429: components['responses']['TooManyStreams'];
       503: components['responses']['Stopping'];
+    };
+  };
+  getComment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        videoId: string;
+        commentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Comment'];
+        };
+      };
+      404: components['responses']['NotFound'];
+    };
+  };
+  listReplies: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path: {
+        videoId: string;
+        commentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommentPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      404: components['responses']['NotFound'];
     };
   };
   updateComment: {

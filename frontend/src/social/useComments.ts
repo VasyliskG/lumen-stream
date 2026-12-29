@@ -1,7 +1,13 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { Comment } from '../api/client.ts';
-import { commentsQuery, latestCommentsQuery } from '../api/queries.ts';
+import {
+  commentsQuery,
+  latestCommentsQuery,
+  reload,
+  repliesKey,
+  threadsKey,
+} from '../api/queries.ts';
 import { openStream } from '../live/stream.ts';
 import { useVisible } from '../live/useLive.ts';
 
@@ -10,7 +16,8 @@ const pollInterval = 30_000;
 /**
  * The comments of a video. New ones of other people do not get into the list by
  * themselves, because they would move the text that the user reads or writes.
- * Guests have no stream and see them after a reload.
+ * Guests have no stream and see them after a reload. Open threads read their
+ * replies again after the same signal.
  */
 export function useComments(videoId: string, userId: string | undefined) {
   const queryClient = useQueryClient();
@@ -25,7 +32,11 @@ export function useComments(videoId: string, userId: string | undefined) {
     let timer: ReturnType<typeof setInterval> | undefined;
     // The first request may be older than the signal, so it is not waited for.
     const { queryKey } = latestCommentsQuery(videoId);
-    const refresh = () => void queryClient.cancelQueries({ queryKey }).then(() => refetch());
+    const refresh = () => {
+      void queryClient.cancelQueries({ queryKey }).then(() => refetch());
+      void reload(queryClient, repliesKey(videoId));
+      void reload(queryClient, threadsKey(videoId));
+    };
     const close = openStream(`/videos/${videoId}/comments/stream`, {
       onEvent: refresh,
       onLive: (live) => {
@@ -47,7 +58,8 @@ export function useComments(videoId: string, userId: string | undefined) {
     // The result of the check of an own comment changes only its label.
     const checked = item.author.id === userId ? latestById.get(item.id) : undefined;
     const isCurrent = checked && Date.parse(checked.updatedAt) >= Date.parse(item.updatedAt);
-    comments.set(item.id, isCurrent ? checked : item);
+    const { replyCount, hasOwnHiddenReplies } = latestById.get(item.id) ?? item;
+    comments.set(item.id, isCurrent ? checked : { ...item, replyCount, hasOwnHiddenReplies });
   }
 
   // When a shown comment is deleted, an older one takes its place in the latest
@@ -57,6 +69,7 @@ export function useComments(videoId: string, userId: string | undefined) {
     ? [...latestById.values()].filter(
         (item) =>
           item.author.id !== userId &&
+          !item.isDeleted &&
           !comments.has(item.id) &&
           (!last || Date.parse(item.createdAt) > Date.parse(last.createdAt)),
       ).length
