@@ -4,13 +4,14 @@
 #
 #   tests/scripts/stack.sh up            rules only, images pass without a check
 #   tests/scripts/stack.sh up models     with all moderation models
+#   tests/scripts/stack.sh up mail       with a mailbox, so an email must be confirmed
 #   tests/scripts/stack.sh demo          fills the running stack with the demo data
 #   tests/scripts/stack.sh compose ...   any docker compose command for this stack
 #   tests/scripts/stack.sh down          removes the stack with its data
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-export WEB_PORT=3100 API_PORT=8180 MODERATION_PORT=8190 POSTGRES_PORT=5532 REDIS_PORT=6479 S3_PORT=8433
+export WEB_PORT=3100 API_PORT=8180 MODERATION_PORT=8190 POSTGRES_PORT=5532 REDIS_PORT=6479 S3_PORT=8433 MAIL_PORT=8125 SMTP_PORT=1125
 # The tests stand in place of a gateway in front of nginx: they name the address of
 # every person, and the limits of requests work as for different people.
 export API_TRUSTED_PROXIES=2
@@ -26,8 +27,11 @@ case ${1:-} in
       export MODERATION_SKIP_IMAGES=false MODERATION_TEXT_MODEL=/models/text MODERATION_IMAGE_MODEL=/models/image
       export MODERATION_SKIP_AUDIO=false MODERATION_SPEECH_MODEL=/models/speech
     fi
+    if [[ ${2:-} == mail ]]; then
+      export COMPOSE_PROFILES=mail SMTP_ADDR=mail:1025 MAIL_FROM='lumen-stream <no-reply@example.com>'
+    fi
     # A key is shown only once, so every start is from the beginning.
-    compose down -v --remove-orphans
+    compose --profile mail down -v --remove-orphans
     compose up -d --build --wait --wait-timeout 300 moderation
     MODERATION_API_KEY=$(compose exec -T moderation /moderation create-client platform \
       --scopes check,review,configure,admin --requests-per-minute 10000)
@@ -48,7 +52,7 @@ case ${1:-} in
     cd backend && go run ./cmd/demo
     ;;
   compose) compose "${@:2}" ;;
-  down) compose down -v --remove-orphans ;;
+  down) compose --profile mail down -v --remove-orphans ;;
   *)
     grep '^#  ' "$0" >&2
     exit 1

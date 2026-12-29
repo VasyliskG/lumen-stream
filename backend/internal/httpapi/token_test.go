@@ -162,7 +162,7 @@ func TestBrowserGetsNoToken(t *testing.T) {
 	// The browser signs in as before, and its key stays out of the body.
 	var answer map[string]any
 	resp := c.do("POST", "/auth/login", object{"email": email, "password": testPassword}, &answer, "Origin", app.url)
-	if resp.StatusCode != http.StatusOK || len(resp.Cookies()) != 1 || answer["token"] != nil {
+	if resp.StatusCode != http.StatusOK || resp.Cookies()[0].Name != sessionCookie || answer["token"] != nil {
 		t.Errorf("sign-in of a browser: status = %d, answer = %v", resp.StatusCode, answer)
 	}
 }

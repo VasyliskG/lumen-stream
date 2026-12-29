@@ -1,7 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { api, ApiError, unwrap, type Credentials } from '../api/client.ts';
-import { startSession } from '../api/queries.ts';
+import { authSettingsQuery, startSession } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import type { Text } from '../i18n/messages.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -16,6 +16,7 @@ export function LoginPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { search } = useLocation();
+  const { data: settings } = useQuery(authSettingsQuery);
 
   async function login(body: Credentials): Promise<FormFailure<Credentials> | undefined> {
     try {
@@ -38,6 +39,7 @@ export function LoginPage() {
       })}
       validate={validateCredentials}
       onSubmit={login}
+      actions={settings?.canResetPassword && <Link to="/forgot-password">{t.account.forgot}</Link>}
       footer={t.auth.noAccount((text) => (
         <Link to={`/register${search}`}>{text}</Link>
       ))}

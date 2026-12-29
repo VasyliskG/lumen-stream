@@ -1,0 +1,62 @@
+import type { Messages } from '../messages.ts';
+
+export const account: Messages['account'] = {
+  title: 'Settings',
+
+  confirmTitle: 'Confirm your email',
+  confirmToComment: 'To write comments, confirm your email.',
+  confirmToUpload: 'To upload videos, confirm your email.',
+  confirmLetter: (email) =>
+    `We have sent a letter to ${email}. Open the link from it, it works for 24 hours. If there is no letter, check the spam folder.`,
+  sendAgain: 'Send again',
+  sentAgain: 'A new letter is on its way. The link from the previous one no longer works.',
+  confirm: 'Confirm the email',
+  confirmLead: 'Press the button to confirm that this email is yours.',
+  confirmedTitle: 'The email is confirmed',
+  confirmedLead: 'Now you can write comments and upload videos.',
+  linkGoneTitle: 'The link does not work',
+  confirmLinkGone:
+    'It has been used already, or it is too old. You can send a new letter from the page “Settings”.',
+  openSettings: 'Open settings',
+  notConfirmed: 'Confirm your email first: the letter can be sent again in the settings.',
+
+  forgot: 'Forgot your password?',
+  forgotTitle: 'Password reset',
+  forgotLead: 'Enter the email of your account. We will send a link to set a new password.',
+  sendLink: 'Send the link',
+  linkSentTitle: 'Check your email',
+  linkSent: (email) =>
+    `If there is an account with the email ${email}, a letter will come to it. The link works for one hour. If there is no letter, check the spam folder.`,
+  toSignIn: 'Back to sign-in',
+  noReset: 'The site sends no letters, so a password cannot be reset here.',
+  newPasswordTitle: 'New password',
+  newPassword: 'New password',
+  setPassword: 'Save the password',
+  allSessionsEnd: 'After this you will have to sign in again on all devices.',
+  resetLinkGone: 'It has been used already, or it is too old. Ask for a new link.',
+  askNewLink: 'Ask for a new one',
+  passwordSetTitle: 'The password is changed',
+  passwordSetLead: 'All sessions are ended. Sign in with the new password.',
+
+  changePassword: 'Change of password',
+  currentPassword: 'Current password',
+  currentWrong: 'The current password is wrong',
+  otherSessionsEnd: 'Other sessions will end, this one will stay.',
+  change: 'Change the password',
+  changed: 'The password is changed. Other sessions are ended.',
+
+  sessions: 'Active sessions',
+  sessionsLead: 'If you see an unknown device, end its session and change the password.',
+  loadingSessions: 'Loading sessions…',
+  unknownDevice: 'Unknown device',
+  thisSession: 'This device',
+  signedInAt: (date) => `Signed in: ${date}`,
+  activeAgo: (ago) => `Active: ${ago}`,
+  end: 'End',
+  endOn: (device) => `End the session: ${device}`,
+  ended: 'The session is ended.',
+  endOthers: 'End all others',
+  endOthersQuestion: 'End all other sessions?',
+  endOthersText: 'You will have to sign in again on other devices. This session will stay.',
+  othersEnded: 'Other sessions are ended.',
+};

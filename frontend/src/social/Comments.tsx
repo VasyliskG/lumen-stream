@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, unwrap, type CommentInput } from '../api/client.ts';
 import { commentsQuery, threadQuery } from '../api/queries.ts';
+import { ConfirmEmailNotice } from '../auth/ConfirmEmailNotice.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
@@ -73,7 +74,9 @@ export function Comments({ videoId, onAdded }: Props) {
   return (
     <section className="comments" aria-labelledby="comments-heading">
       <h2 id="comments-heading">{t.social.comments}</h2>
-      {user ? (
+      {user?.mustConfirmEmail ? (
+        <ConfirmEmailNotice reason={t.account.confirmToComment} />
+      ) : user ? (
         <Form<CommentInput>
           key={formKey}
           submitLabel={t.social.send}

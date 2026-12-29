@@ -3,7 +3,7 @@ import { redirect, type LoaderFunctionArgs } from 'react-router';
 import type { User } from '../api/client.ts';
 import { meQuery } from '../api/queries.ts';
 
-const signInPages = ['/login', '/register'];
+const signInPages = ['/login', '/register', '/forgot-password'];
 
 /**
  * Returns the `next` parameter if it is a page of this site, otherwise the home page.

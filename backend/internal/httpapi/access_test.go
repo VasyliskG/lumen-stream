@@ -83,7 +83,18 @@ var access = map[string][]string{
 	"POST /api/v1/auth/logout":   users,
 	"GET /api/v1/me":             users,
 	"PUT /api/v1/me/categories":  users,
-	"GET /api/v1/categories":     everyone,
+
+	"GET /api/v1/auth/settings":              everyone,
+	"POST /api/v1/auth/email-confirmation":   everyone,
+	"POST /api/v1/auth/password-reset":       everyone,
+	"PUT /api/v1/auth/password-reset":        everyone,
+	"POST /api/v1/me/email-confirmation":     users,
+	"PUT /api/v1/me/password":                users,
+	"GET /api/v1/me/sessions":                users,
+	"DELETE /api/v1/me/sessions":             users,
+	"DELETE /api/v1/me/sessions/{sessionId}": users,
+
+	"GET /api/v1/categories": everyone,
 
 	"POST /api/v1/channels":                            users,
 	"GET /api/v1/channels/{channelId}":                 everyone,
@@ -205,7 +216,8 @@ func TestAccessOfEveryRoute(t *testing.T) {
 				if route == "GET /healthz" {
 					c.url = app.url
 				}
-				if route == "POST /api/v1/auth/logout" && slices.Contains(users, who) {
+				endsSessions := route == "POST /api/v1/auth/logout" || route == "DELETE /api/v1/me/sessions"
+				if endsSessions && slices.Contains(users, who) {
 					c = *app.viewer(t) // the others still need their sessions
 					if way == "key" {
 						c = *app.phone(t, &c)
@@ -272,6 +284,9 @@ var foreign = map[string]struct {
 	"POST /api/v1/reports/{contentType}/{contentId}":           {object{"reason": "spam", "details": ""}, 404},
 	"GET /api/v1/rejections/{contentType}/{contentId}":         {nil, 404},
 	"POST /api/v1/rejections/{contentType}/{contentId}/appeal": {object{"text": "Поверніть, будь ласка"}, 404},
+
+	// The identifier of a session is not known to others, TestSessions uses a real one.
+	"DELETE /api/v1/me/sessions/{sessionId}": {nil, 404},
 
 	"GET /api/v1/studio/videos/{videoId}": {nil, 404},
 	"PUT /api/v1/studio/videos/{videoId}": {

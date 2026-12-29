@@ -60,6 +60,19 @@ export function startSession(queryClient: QueryClient, user: User) {
   queryClient.setQueryData(meQuery.queryKey, user);
 }
 
+/** What the platform can do for accounts. */
+export const authSettingsQuery = queryOptions({
+  queryKey: ['auth-settings'],
+  queryFn: () => unwrap(api.GET('/auth/settings')),
+  staleTime: Infinity,
+});
+
+export const sessionsQuery = queryOptions({
+  queryKey: ['sessions'],
+  queryFn: () => unwrap(api.GET('/me/sessions')),
+  staleTime: 0,
+});
+
 export const categoriesQuery = queryOptions({
   queryKey: ['categories'],
   queryFn: () => unwrap(api.GET('/categories')),

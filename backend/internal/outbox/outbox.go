@@ -113,6 +113,15 @@ type AppealEvent struct {
 	IsApproved bool      `json:"isApproved"`
 }
 
+// LetterQueued asks to send a letter to a user.
+const LetterQueued Topic = "letter.queued"
+
+// LetterEvent is the payload of LetterQueued. The address and the link are not here:
+// events stay in the database and in Redis.
+type LetterEvent struct {
+	LetterID uuid.UUID `json:"letterId"`
+}
+
 // AddVideoStatus stores VideoStatusChanged with a new ChangeID.
 func AddVideoStatus(ctx context.Context, tx pgx.Tx, event VideoStatusEvent) error {
 	event.ChangeID = uuid.New()

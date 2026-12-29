@@ -19,6 +19,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity/identitydb"
+	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 )
@@ -33,7 +34,6 @@ const (
 	minPasswordLength  = 10
 	maxPasswordLength  = 128
 	maxFavourites      = 10
-	maxDeviceLength    = 100
 	sessionTokenLength = 32
 )
 
@@ -43,12 +43,14 @@ type Service struct {
 	q    *identitydb.Queries
 	// decoy is verified when the email is unknown, so the response time does
 	// not tell whether an account exists.
-	decoy string
+	decoy   string
+	hasMail bool
 }
 
-// NewService returns a service that stores its data in pool.
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, q: identitydb.New(pool), decoy: hashPassword(rand.Text())}
+// NewService returns a service that stores its data in pool. Without mail nobody has
+// to confirm an address, and a forgotten password cannot be reset.
+func NewService(pool *pgxpool.Pool, hasMail bool) *Service {
+	return &Service{pool: pool, q: identitydb.New(pool), decoy: hashPassword(rand.Text()), hasMail: hasMail}
 }
 
 // Session is a new sign-in. The token goes to the client, the database keeps
@@ -63,6 +65,7 @@ type Registration struct {
 	Email       string
 	Password    string
 	DisplayName string
+	Device      Device
 }
 
 // Register creates an account with the viewer role and signs it in.
@@ -78,7 +81,8 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 		user    User
 		session Session
 	)
-	err := s.inTx(ctx, func(q *identitydb.Queries) error {
+	err := database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
 		id, err := q.CreateUser(ctx, identitydb.CreateUserParams{
 			Email: in.Email, PasswordHash: hash, DisplayName: in.DisplayName,
 		})
@@ -91,8 +95,16 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 		if err := q.AddRole(ctx, identitydb.AddRoleParams{UserID: id, RoleCode: string(RoleViewer)}); err != nil {
 			return fmt.Errorf("add role: %w", err)
 		}
-		if session, err = createSession(ctx, q, id, nil); err != nil {
+		if session, err = createSession(ctx, q, id, in.Device); err != nil {
 			return err
+		}
+		if _, err := addKnownDevice(ctx, q, id, in.Device); err != nil {
+			return err
+		}
+		if s.hasMail {
+			if err := letter.Queue(ctx, tx, letter.Letter{UserID: &id, Kind: letter.KindConfirmEmail}); err != nil {
+				return err
+			}
 		}
 		user, err = getUser(ctx, q, id)
 		return err
@@ -107,21 +119,11 @@ func (s *Service) Register(ctx context.Context, in Registration) (User, Session,
 type Credentials struct {
 	Email    string
 	Password string
-	// DeviceName is set by applications, a browser has none.
-	DeviceName *string
+	Device   Device
 }
 
 // Login checks the credentials and opens a session.
 func (s *Service) Login(ctx context.Context, in Credentials) (User, Session, error) {
-	if in.DeviceName != nil {
-		name := strings.TrimSpace(*in.DeviceName)
-		in.DeviceName = &name
-		var check validation.Checker
-		check.Line("deviceName", name, 1, maxDeviceLength)
-		if err := check.Err(); err != nil {
-			return User{}, Session{}, err
-		}
-	}
 	cred, err := s.q.GetCredentials(ctx, strings.TrimSpace(in.Email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		_, _ = verifyPassword(in.Password, s.decoy)
@@ -141,14 +143,45 @@ func (s *Service) Login(ctx context.Context, in Credentials) (User, Session, err
 		return User{}, Session{}, ErrBlocked
 	}
 
-	if err := s.q.DeleteExpiredSessions(ctx, cred.ID); err != nil {
-		return User{}, Session{}, fmt.Errorf("delete expired sessions: %w", err)
-	}
-	session, err := createSession(ctx, s.q, cred.ID, in.DeviceName)
-	if err != nil {
-		return User{}, Session{}, err
-	}
-	user, err := getUser(ctx, s.q, cred.ID)
+	var (
+		user    User
+		session Session
+	)
+	err = database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		// The password was checked outside of the transaction, because that is slow.
+		// It may have been changed since then.
+		now, err := q.LockCredentials(ctx, cred.ID)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && now.PasswordHash != cred.PasswordHash {
+			return ErrInvalidCredentials
+		}
+		if err != nil {
+			return fmt.Errorf("lock credentials: %w", err)
+		}
+		if now.IsBlocked {
+			return ErrBlocked
+		}
+		if err := q.DeleteExpiredSessions(ctx, cred.ID); err != nil {
+			return fmt.Errorf("delete expired sessions: %w", err)
+		}
+		if session, err = createSession(ctx, q, cred.ID, in.Device); err != nil {
+			return err
+		}
+		isNew, err := addKnownDevice(ctx, q, cred.ID, in.Device)
+		if err != nil {
+			return err
+		}
+		// An address that nobody has confirmed may belong to a stranger.
+		if isNew && s.hasMail && now.EmailConfirmedAt != nil {
+			if err := letter.Queue(ctx, tx, letter.Letter{
+				UserID: &cred.ID, Kind: letter.KindNewDevice, DeviceName: in.Device.name(),
+			}); err != nil {
+				return err
+			}
+		}
+		user, err = getUser(ctx, q, cred.ID)
+		return err
+	})
 	if err != nil {
 		return User{}, Session{}, err
 	}
@@ -157,14 +190,22 @@ func (s *Service) Login(ctx context.Context, in Credentials) (User, Session, err
 
 // Authenticate returns the user of an active session.
 func (s *Service) Authenticate(ctx context.Context, token string) (User, error) {
-	id, err := s.q.GetSessionUserID(ctx, hashToken(token))
+	hash := hashToken(token)
+	session, err := s.q.GetSession(ctx, identitydb.GetSessionParams{
+		TokenHash: hash, ActiveBefore: time.Now().Add(-activityStep),
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNoSession
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("find session: %w", err)
 	}
-	return getUser(ctx, s.q, id)
+	if session.IsStale {
+		if err := s.q.TouchSession(ctx, hash); err != nil {
+			return User{}, fmt.Errorf("update session: %w", err)
+		}
+	}
+	return getUser(ctx, s.q, session.ID)
 }
 
 // Logout ends the session.
@@ -370,7 +411,7 @@ func (s *Service) inTx(ctx context.Context, fn func(*identitydb.Queries) error) 
 	})
 }
 
-func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID, deviceName *string) (Session, error) {
+func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID, device Device) (Session, error) {
 	raw := make([]byte, sessionTokenLength)
 	_, _ = rand.Read(raw) // crypto/rand.Read never fails
 	session := Session{
@@ -378,7 +419,7 @@ func createSession(ctx context.Context, q *identitydb.Queries, userID uuid.UUID,
 		ExpiresAt: time.Now().Add(SessionTTL),
 	}
 	err := q.CreateSession(ctx, identitydb.CreateSessionParams{
-		TokenHash: hashToken(session.Token), UserID: userID, ExpiresAt: session.ExpiresAt, DeviceName: deviceName,
+		TokenHash: hashToken(session.Token), UserID: userID, ExpiresAt: session.ExpiresAt, DeviceName: device.name(),
 	})
 	if err != nil {
 		return Session{}, fmt.Errorf("create session: %w", err)
@@ -405,6 +446,7 @@ func toUser(r identitydb.GetUserRow) User {
 	return User{
 		ID: r.ID, Email: r.Email, DisplayName: r.DisplayName, Roles: roles,
 		ChannelID: r.ChannelID, IsBlocked: r.IsBlocked, CreatedAt: r.CreatedAt,
+		IsEmailConfirmed: r.EmailConfirmedAt != nil,
 	}
 }
 
@@ -417,12 +459,23 @@ func hashToken(token string) []byte {
 
 func validateRegistration(in Registration) error {
 	var check validation.Checker
-	if addr, err := mail.ParseAddress(in.Email); err != nil || addr.Address != in.Email || len(in.Email) > maxEmailLength {
+	checkEmail(&check, in.Email)
+	check.Line("displayName", in.DisplayName, minNameLength, maxNameLength)
+	checkPassword(&check, "password", in.Password)
+	return check.Err()
+}
+
+func checkEmail(check *validation.Checker, email string) {
+	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > maxEmailLength {
 		check.Fail("email", "must be a valid email address")
 	}
-	check.Line("displayName", in.DisplayName, minNameLength, maxNameLength)
-	check.Length("password", in.Password, minPasswordLength, maxPasswordLength)
-	return check.Err()
+}
+
+func checkPassword(check *validation.Checker, field, password string) {
+	check.Length(field, password, minPasswordLength, maxPasswordLength)
+	if isCommonPassword(password) {
+		check.Fail(field, "is one of the most used passwords")
+	}
 }
 
 func escapeLike(s string) string {

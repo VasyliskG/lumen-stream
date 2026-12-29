@@ -16,6 +16,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
@@ -75,6 +76,9 @@ var errorStatuses = []struct {
 	{identity.ErrNoSession, http.StatusUnauthorized},
 	{identity.ErrBlocked, http.StatusForbidden},
 	{identity.ErrUserNotFound, http.StatusNotFound},
+	{identity.ErrSessionNotFound, http.StatusNotFound},
+	{identity.ErrNoMail, http.StatusNotFound},
+	{letter.ErrLink, http.StatusNotFound},
 	{identity.ErrEmailTaken, http.StatusConflict},
 	{identity.ErrLastAdmin, http.StatusConflict},
 	{catalog.ErrCategoryNotFound, http.StatusNotFound},
@@ -126,6 +130,7 @@ var errorCodes = []struct {
 	status int
 	code   string
 }{
+	{identity.ErrEmailNotConfirmed, http.StatusForbidden, "email_not_confirmed"},
 	{moderation.ErrNotConnected, http.StatusBadGateway, "not_connected"},
 	{moderation.ErrWrongKey, http.StatusBadGateway, "wrong_key"},
 	{moderation.ErrNoAdminScope, http.StatusBadGateway, "no_admin_scope"},

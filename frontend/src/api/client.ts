@@ -8,6 +8,9 @@ export type AuditEntry = components['schemas']['AuditEntry'];
 export type Category = components['schemas']['Category'];
 export type Client = components['schemas']['Client'];
 export type ClientInput = components['schemas']['ClientInput'];
+export type PasswordChange = NonNullable<
+  paths['/me/password']['put']['requestBody']
+>['content']['application/json'];
 export type Role = components['schemas']['Role'];
 export type Scope = components['schemas']['Scope'];
 export type User = components['schemas']['User'];

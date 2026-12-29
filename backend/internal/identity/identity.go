@@ -37,6 +37,8 @@ type User struct {
 	ChannelID   *uuid.UUID
 	IsBlocked   bool
 	CreatedAt   time.Time
+	// IsEmailConfirmed says that the user has opened a link from a letter.
+	IsEmailConfirmed bool
 }
 
 // HasRole reports whether the user has at least one of the roles.
@@ -58,5 +60,8 @@ var (
 	ErrBlocked            = errors.New("account is blocked")
 	ErrNoSession          = errors.New("session is missing or expired")
 	ErrUserNotFound       = errors.New("user not found")
+	ErrSessionNotFound    = errors.New("session not found")
+	ErrEmailNotConfirmed  = errors.New("the email is not confirmed")
+	ErrNoMail             = errors.New("the platform sends no letters")
 	ErrLastAdmin          = errors.New("the platform needs at least one active administrator")
 )

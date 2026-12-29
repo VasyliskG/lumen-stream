@@ -22,5 +22,8 @@ export function videoFailure(error: unknown): FormFailure<VideoInput> {
     if (tags) fields.tags = (t) => t.studio.tagsRefused;
     if (Object.keys(fields).length > 0) return { fields };
   }
+  if (error instanceof ApiError && error.code === 'email_not_confirmed') {
+    return { message: (t) => t.account.notConfirmed };
+  }
   return { message: errorMessage(error) };
 }

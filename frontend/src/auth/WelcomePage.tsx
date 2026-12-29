@@ -14,6 +14,7 @@ const maxFavourites = 10;
 export function WelcomePage() {
   const t = useMessages();
   const categories = useQuery(categoriesQuery);
+  const { data: user } = useQuery(meQuery);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
@@ -43,6 +44,7 @@ export function WelcomePage() {
 
   return (
     <Stage title={t.auth.topicsTitle} isWide>
+      {user?.mustConfirmEmail && <p className="lead">{t.account.confirmLetter(user.email)}</p>}
       <p className="lead">{t.auth.topicsLead}</p>
       {categories.data && (
         <fieldset className="topics">

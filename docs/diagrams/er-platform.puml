@@ -19,6 +19,7 @@ entity users {
   * display_name : text
   * is_blocked : boolean
   * created_at : timestamptz
+  email_confirmed_at : timestamptz
 }
 entity user_roles {
   * user_id : uuid <<PK, FK>>
@@ -32,6 +33,26 @@ entity sessions {
   * expires_at : timestamptz
   * created_at : timestamptz
   device_name : text
+  * id : uuid <<UQ>>
+  * last_active_at : timestamptz
+}
+entity known_devices {
+  * user_id : uuid <<PK, FK>>
+  * key_hash : bytea <<PK>>
+  --
+  * created_at : timestamptz
+}
+entity letters {
+  * id : uuid <<PK>>
+  --
+  user_id : uuid <<FK>>
+  * kind : text
+  device_name : text
+  link_hash : bytea <<UQ>>
+  link_expires_at : timestamptz
+  claimed_at : timestamptz
+  done_at : timestamptz
+  * created_at : timestamptz
 }
 entity channels {
   * id : uuid <<PK>>
@@ -258,6 +279,8 @@ entity outbox_events {
 users ||--o{ user_roles
 roles ||--o{ user_roles
 users ||--o{ sessions
+users ||--o{ known_devices
+users |o--o{ letters
 users ||--o| channels
 users ||--o{ subscriptions
 channels ||--o{ subscriptions

@@ -1,5 +1,6 @@
 # Nothing is allowed by default. Then every pod gets only the connections it needs,
-# and only web can be opened from outside. Nobody gets the internet.
+# and only web can be opened from outside. Nobody gets the internet, except
+# the api for letters.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -52,6 +53,12 @@ spec:
       ports: [{ port: 8333 }]
     - to: [{ podSelector: { matchLabels: { app: moderation } } }]
       ports: [{ port: 8090 }]
+    # A mail service on the internet, but no computer of the own network.
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{ port: 465 }, { port: 587 }, { port: 2525 }]
 ---
 # The worker opens files from users.
 apiVersion: networking.k8s.io/v1

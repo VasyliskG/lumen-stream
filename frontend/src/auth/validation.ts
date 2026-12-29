@@ -1,4 +1,4 @@
-import type { Credentials, Registration } from '../api/client.ts';
+import type { Credentials, PasswordChange, Registration } from '../api/client.ts';
 import type { Text } from '../i18n/messages.ts';
 import type { FieldErrors } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
@@ -16,21 +16,39 @@ function checkEmail(email: string): Text | undefined {
   return undefined;
 }
 
+function checkPassword(password: string): Text | undefined {
+  const length = characters(password);
+  if (length < passwordLength.min) return (t) => t.auth.passwordShort(passwordLength.min);
+  if (length > passwordLength.max) return (t) => t.auth.passwordLong(passwordLength.max);
+  return undefined;
+}
+
 export function validateRegistration(form: Registration): FieldErrors<Registration> {
   const name = characters(form.displayName);
-  const password = characters(form.password);
   return onlyErrors({
     displayName:
       name < nameLength.min || name > nameLength.max
         ? (t) => t.auth.nameLength(nameLength.min, nameLength.max)
         : undefined,
     email: checkEmail(form.email),
-    password:
-      password < passwordLength.min
-        ? (t) => t.auth.passwordShort(passwordLength.min)
-        : password > passwordLength.max
-          ? (t) => t.auth.passwordLong(passwordLength.max)
-          : undefined,
+    password: checkPassword(form.password),
+  });
+}
+
+export function validateEmail(form: { email: string }): FieldErrors<{ email: string }> {
+  return onlyErrors({ email: checkEmail(form.email) });
+}
+
+export function validateNewPassword(form: {
+  newPassword: string;
+}): FieldErrors<{ newPassword: string }> {
+  return onlyErrors({ newPassword: checkPassword(form.newPassword) });
+}
+
+export function validatePasswordChange(form: PasswordChange): FieldErrors<PasswordChange> {
+  return onlyErrors({
+    currentPassword: form.currentPassword ? undefined : (t) => t.auth.passwordRequired,
+    newPassword: checkPassword(form.newPassword),
   });
 }
 

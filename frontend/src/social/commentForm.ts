@@ -23,5 +23,8 @@ export function commentFailure(error: unknown): FormFailure<CommentInput> {
   if (error instanceof ApiError && error.status === 400 && error.fields.body) {
     return { fields: { body: (t) => t.social.commentRefused } };
   }
+  if (error instanceof ApiError && error.code === 'email_not_confirmed') {
+    return { message: (t) => t.account.notConfirmed };
+  }
   return { message: errorMessage(error) };
 }

@@ -102,6 +102,9 @@ The API server reads its settings from environment variables:
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
 | `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
 | `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client. The limits of sign-in count an IPv4 address or a /64 network of IPv6 |
+| `SMTP_ADDR` | not set | mail server for letters, `smtp.example.com:587`. Without it the site sends none: nobody has to confirm an email, and a forgotten password cannot be reset. Port 465 uses TLS from the start, the others STARTTLS; in production a server without encryption is refused |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | not set | sign-in to the mail server |
+| `MAIL_FROM` | required with `SMTP_ADDR` | sender of the letters, `lumen-stream <no-reply@example.com>` |
 | `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and in the moderator queue only reports and appeals can be decided |
 | `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
 
@@ -144,6 +147,38 @@ docker compose -f infra/compose.yaml exec api /api grant-role me@example.com adm
 ```
 
 Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` cookie, and the database keeps only their hashes. Applications without cookies get the token from `POST /api/v1/auth/token` and send it as `Authorization: Bearer`; browsers cannot use this route, see [`docs/security.md`](docs/security.md#sessions-of-applications). Cross-origin requests that change data are rejected, and sign-in attempts are limited per address.
+
+With a mail server (`SMTP_ADDR`) accounts get more:
+
+- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment or upload videos. Accounts from before this feature count as confirmed.
+- **Reset of a password.** The link works for one hour and once, a new one cancels the old one, and the change ends all sessions. The answer is the same for an unknown email.
+- **Letters about safety:** the password was changed, somebody signed in from a new device. A browser is known by its cookie `device`, an application by the name of its device.
+
+The page `/settings` changes the password and shows the active sessions; it works without mail too. The most used passwords are refused, the list is in `backend/internal/identity/common_passwords.txt`.
+
+A letter is a row in `letters` and an event in the outbox, so a request does not wait for the mail server, and a failed letter is repeated for up to a day. The API server sends the letters and not the worker, which opens files of users and has no way to the internet.
+
+#### Mail for development
+
+```bash
+make mail   # Mailpit: takes every letter, sends nothing further
+SMTP_ADDR=localhost:1025 MAIL_FROM='lumen-stream <no-reply@example.com>' make api
+```
+
+The letters are on http://localhost:8025. For the stack in Docker put `SMTP_ADDR=mail:1025` and `MAIL_FROM` into `.env`, then run `make mail up`.
+
+#### A real mail service
+
+Any service with SMTP works. Many have a free plan with a limit of letters per day or per month: look for "free tier" and "SMTP relay" on the page with prices, and check that it allows letters to any address and not only to your own.
+
+1. Get a domain. Letters from an address at a public mail provider do not pass the checks below.
+2. Add the domain in the service. It shows the DNS records to create:
+   - **SPF**, a TXT record of the domain or of its subdomain, says who may send for it: `v=spf1 include:<name from the service> -all`. A domain may have only one such record, so join it with an existing one.
+   - **DKIM**, a TXT or CNAME record `<selector>._domainkey`, holds the public key. The service signs every letter with the private one.
+   - **DMARC**, a TXT record `_dmarc`, says what to do with letters that fail both: start with `v=DMARC1; p=none; rua=mailto:<your address>` and change `none` to `quarantine` when the reports are clean.
+3. Wait until the service shows the domain as verified, and create a separate SMTP user for the site.
+4. Set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` with an address of this domain, and `PUBLIC_URL`, because the links lead to it. For Kubernetes see [docs/kubernetes.md](docs/kubernetes.md#letters). Turn off tracking of clicks in the service: it replaces the links and sees their keys.
+5. Reset the password of your own account and open the source of the letter: `Authentication-Results` must have `spf=pass`, `dkim=pass` and `dmarc=pass`.
 
 ### Administration
 
@@ -357,6 +392,7 @@ make load         # capacity and delays, needs the models and an idle machine
 They need only Docker, Go and Node.js with pnpm. The tests start their own stack `lumen-tests` with other ports and volumes, so the data of a developer stays untouched, and the browser comes from the image of Playwright.
 
 - **End-to-end.** An author uploads a video through the page, it is converted, checked and published; a viewer finds it, watches it to the end, likes it and gets a similar one in the feed. A forbidden word in the title rejects a video and the author sees the reason. A doubtful one waits for a moderator and appears after the decision. The tests wait for a state, never for a fixed time, and a failed test is not repeated. CI has no models: there the rules decide, and images and sound pass unchecked.
+- **Mail.** `make e2e` starts the stack with a mailbox, so the people of the tests confirm their emails. One of them forgets the password, resets it through the letter and ends a session.
 - **Addresses.** Every person of the tests comes from an own address: the stack trusts one more proxy, and the tests write `X-Forwarded-For` in its place. The limits of requests stay on.
 - **Pages.** `cd tests && pnpm pages` fills the running stack and opens every page in both themes at 1440 and 360 px: axe must find nothing, nothing may be wider than the window, and the Tab key must go through the page in order with a visible focus. Then `tests/scripts/lighthouse.sh` measures the home page, the catalog and a video three times. It fails when accessibility is below 95 or a page is slower than the limits in `tests/pages/lighthouserc.json`.
 - **Coverage.** CI fails below 70 % for `backend/internal` or `moderation/internal` and shows a table in its summary. Not counted: code generated by sqlc, helpers of tests, and the bridge to ONNX Runtime, which `make moderation-model-test` checks with the real models.

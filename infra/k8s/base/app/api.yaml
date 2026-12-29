@@ -47,6 +47,10 @@ spec:
             - secretRef:
                 name: moderation-client
                 optional: true
+            # The mail service, see docs/kubernetes.md. Without it the site sends no letters.
+            - secretRef:
+                name: mail
+                optional: true
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:

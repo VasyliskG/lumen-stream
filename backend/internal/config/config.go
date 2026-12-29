@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
+	"net/mail"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 )
 
@@ -38,6 +41,13 @@ type Config struct {
 	ModerationURL string
 	// ModerationAPIKey is the key of the platform in the moderation service.
 	ModerationAPIKey string
+	// Mail is the server for letters. Without its address the platform sends none.
+	Mail letter.SMTP
+}
+
+// HasMail reports whether the platform can send letters.
+func (c Config) HasMail() bool {
+	return c.Mail.Addr != ""
 }
 
 // Production reports whether the server runs for real users.
@@ -116,6 +126,12 @@ func Load() (Config, error) {
 		return Config{}, errors.New("MODERATION_API_KEY is not set, but MODERATION_URL is")
 	}
 
+	mailSettings, err := loadMail(cfg.Production())
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Mail = mailSettings
+
 	switch cfg.Env {
 	case "development", "production":
 	default:
@@ -129,6 +145,27 @@ func Load() (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+func loadMail(isProduction bool) (letter.SMTP, error) {
+	addr := os.Getenv("SMTP_ADDR")
+	if addr == "" {
+		return letter.SMTP{}, nil
+	}
+	if host, port, err := net.SplitHostPort(addr); err != nil || host == "" || port == "" {
+		return letter.SMTP{}, fmt.Errorf("SMTP_ADDR must look like smtp.example.com:587, got %q", addr)
+	}
+	from, err := mail.ParseAddress(os.Getenv("MAIL_FROM"))
+	if err != nil {
+		return letter.SMTP{}, errors.New("MAIL_FROM must look like lumen-stream <no-reply@example.com> when SMTP_ADDR is set")
+	}
+	return letter.SMTP{
+		Addr:       addr,
+		Username:   os.Getenv("SMTP_USERNAME"),
+		Password:   os.Getenv("SMTP_PASSWORD"),
+		From:       *from,
+		RequireTLS: isProduction,
+	}, nil
 }
 
 // The passwords of .env.example and compose.yaml are public.

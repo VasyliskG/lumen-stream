@@ -35,6 +35,7 @@ connects worker "$s3_pod" 8333 || bad "worker does not reach the storage, so the
 connects worker "$s3_pod" 9333 && bad "the administration port of the storage is open"
 connects worker "$(address api)" 8080 && bad "worker reaches the api"
 connects worker 1.1.1.1 443 && bad "worker reaches the internet"
+connects api 1.1.1.1 443 && bad "api reaches more of the internet than mail services"
 connects web 1.1.1.1 443 && bad "web reaches the internet"
 connects worker "$(k get service kubernetes -n default -o jsonpath='{.spec.clusterIP}')" 443 && bad "worker reaches the API of the cluster"
 

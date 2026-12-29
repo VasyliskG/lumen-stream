@@ -36,6 +36,24 @@ func (q *Queries) AddAuditEntry(ctx context.Context, arg AddAuditEntryParams) er
 	return err
 }
 
+const addKnownDevice = `-- name: AddKnownDevice :execrows
+INSERT INTO known_devices (user_id, key_hash) VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type AddKnownDeviceParams struct {
+	UserID  uuid.UUID
+	KeyHash []byte
+}
+
+func (q *Queries) AddKnownDevice(ctx context.Context, arg AddKnownDeviceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addKnownDevice, arg.UserID, arg.KeyHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const addRole = `-- name: AddRole :exec
 INSERT INTO user_roles (user_id, role_code) VALUES ($1, $2)
 ON CONFLICT DO NOTHING
@@ -63,6 +81,15 @@ type AddUserCategoriesParams struct {
 
 func (q *Queries) AddUserCategories(ctx context.Context, arg AddUserCategoriesParams) error {
 	_, err := q.db.Exec(ctx, addUserCategories, arg.UserID, arg.Ids)
+	return err
+}
+
+const confirmEmail = `-- name: ConfirmEmail :exec
+UPDATE users SET email_confirmed_at = coalesce(email_confirmed_at, now()) WHERE id = $1
+`
+
+func (q *Queries) ConfirmEmail(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, confirmEmail, id)
 	return err
 }
 
@@ -141,6 +168,15 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, userID uuid.UUID) e
 	return err
 }
 
+const deleteKnownDevices = `-- name: DeleteKnownDevices :exec
+DELETE FROM known_devices WHERE user_id = $1
+`
+
+func (q *Queries) DeleteKnownDevices(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteKnownDevices, userID)
+	return err
+}
+
 const deleteRolesExcept = `-- name: DeleteRolesExcept :exec
 DELETE FROM user_roles
 WHERE user_id = $1 AND role_code <> ALL ($2::text[])
@@ -183,6 +219,48 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID uuid.UUID) erro
 	return err
 }
 
+const endOtherSessions = `-- name: EndOtherSessions :exec
+DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2::bytea
+`
+
+type EndOtherSessionsParams struct {
+	UserID      uuid.UUID
+	CurrentHash []byte
+}
+
+func (q *Queries) EndOtherSessions(ctx context.Context, arg EndOtherSessionsParams) error {
+	_, err := q.db.Exec(ctx, endOtherSessions, arg.UserID, arg.CurrentHash)
+	return err
+}
+
+const endSession = `-- name: EndSession :execrows
+DELETE FROM sessions WHERE id = $1 AND user_id = $2
+`
+
+type EndSessionParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endSession, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const findResetUser = `-- name: FindResetUser :one
+SELECT id FROM users WHERE lower(email) = lower($1) AND NOT is_blocked
+`
+
+func (q *Queries) FindResetUser(ctx context.Context, lower string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, findResetUser, lower)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getCredentials = `-- name: GetCredentials :one
 SELECT id, password_hash, is_blocked FROM users WHERE lower(email) = lower($1)
 `
@@ -200,22 +278,43 @@ func (q *Queries) GetCredentials(ctx context.Context, lower string) (GetCredenti
 	return i, err
 }
 
-const getSessionUserID = `-- name: GetSessionUserID :one
-SELECT u.id
-FROM sessions s
-JOIN users u ON u.id = s.user_id
-WHERE s.token_hash = $1 AND s.expires_at > now() AND NOT u.is_blocked
+const getPasswordHash = `-- name: GetPasswordHash :one
+SELECT password_hash FROM users WHERE id = $1
 `
 
-func (q *Queries) GetSessionUserID(ctx context.Context, tokenHash []byte) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, getSessionUserID, tokenHash)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
+func (q *Queries) GetPasswordHash(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getPasswordHash, id)
+	var password_hash string
+	err := row.Scan(&password_hash)
+	return password_hash, err
+}
+
+const getSession = `-- name: GetSession :one
+SELECT u.id, (s.last_active_at < $1::timestamptz)::boolean AS is_stale
+FROM sessions s
+JOIN users u ON u.id = s.user_id
+WHERE s.token_hash = $2 AND s.expires_at > now() AND NOT u.is_blocked
+`
+
+type GetSessionParams struct {
+	ActiveBefore time.Time
+	TokenHash    []byte
+}
+
+type GetSessionRow struct {
+	ID      uuid.UUID
+	IsStale bool
+}
+
+func (q *Queries) GetSession(ctx context.Context, arg GetSessionParams) (GetSessionRow, error) {
+	row := q.db.QueryRow(ctx, getSession, arg.ActiveBefore, arg.TokenHash)
+	var i GetSessionRow
+	err := row.Scan(&i.ID, &i.IsStale)
+	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT u.id, u.email, u.display_name, u.is_blocked, u.created_at, c.id AS channel_id,
+SELECT u.id, u.email, u.display_name, u.is_blocked, u.created_at, u.email_confirmed_at, c.id AS channel_id,
        ARRAY(SELECT r.role_code FROM user_roles r WHERE r.user_id = u.id ORDER BY r.role_code)::text[] AS roles
 FROM users u
 LEFT JOIN channels c ON c.owner_id = u.id
@@ -223,13 +322,14 @@ WHERE u.id = $1
 `
 
 type GetUserRow struct {
-	ID          uuid.UUID
-	Email       string
-	DisplayName string
-	IsBlocked   bool
-	CreatedAt   time.Time
-	ChannelID   *uuid.UUID
-	Roles       []string
+	ID               uuid.UUID
+	Email            string
+	DisplayName      string
+	IsBlocked        bool
+	CreatedAt        time.Time
+	EmailConfirmedAt *time.Time
+	ChannelID        *uuid.UUID
+	Roles            []string
 }
 
 func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (GetUserRow, error) {
@@ -241,14 +341,63 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (GetUserRow, error)
 		&i.DisplayName,
 		&i.IsBlocked,
 		&i.CreatedAt,
+		&i.EmailConfirmedAt,
 		&i.ChannelID,
 		&i.Roles,
 	)
 	return i, err
 }
 
+const listSessions = `-- name: ListSessions :many
+SELECT id, device_name, created_at, last_active_at, token_hash = $1::bytea AS is_current
+FROM sessions
+WHERE user_id = $2 AND expires_at > now()
+ORDER BY is_current DESC, last_active_at DESC, id
+LIMIT $3
+`
+
+type ListSessionsParams struct {
+	CurrentHash []byte
+	UserID      uuid.UUID
+	MaxRows     int32
+}
+
+type ListSessionsRow struct {
+	ID           uuid.UUID
+	DeviceName   *string
+	CreatedAt    time.Time
+	LastActiveAt time.Time
+	IsCurrent    bool
+}
+
+func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]ListSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listSessions, arg.CurrentHash, arg.UserID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSessionsRow
+	for rows.Next() {
+		var i ListSessionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.DeviceName,
+			&i.CreatedAt,
+			&i.LastActiveAt,
+			&i.IsCurrent,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.email, u.display_name, u.is_blocked, u.created_at, c.id AS channel_id,
+SELECT u.id, u.email, u.display_name, u.is_blocked, u.created_at, u.email_confirmed_at, c.id AS channel_id,
        ARRAY(SELECT r.role_code FROM user_roles r WHERE r.user_id = u.id ORDER BY r.role_code)::text[] AS roles
 FROM users u
 LEFT JOIN channels c ON c.owner_id = u.id
@@ -267,13 +416,14 @@ type ListUsersParams struct {
 }
 
 type ListUsersRow struct {
-	ID          uuid.UUID
-	Email       string
-	DisplayName string
-	IsBlocked   bool
-	CreatedAt   time.Time
-	ChannelID   *uuid.UUID
-	Roles       []string
+	ID               uuid.UUID
+	Email            string
+	DisplayName      string
+	IsBlocked        bool
+	CreatedAt        time.Time
+	EmailConfirmedAt *time.Time
+	ChannelID        *uuid.UUID
+	Roles            []string
 }
 
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUsersRow, error) {
@@ -296,6 +446,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.DisplayName,
 			&i.IsBlocked,
 			&i.CreatedAt,
+			&i.EmailConfirmedAt,
 			&i.ChannelID,
 			&i.Roles,
 		); err != nil {
@@ -318,6 +469,59 @@ func (q *Queries) LockAdminChanges(ctx context.Context) error {
 	return err
 }
 
+const lockCredentials = `-- name: LockCredentials :one
+SELECT password_hash, is_blocked, email_confirmed_at FROM users WHERE id = $1 FOR SHARE
+`
+
+type LockCredentialsRow struct {
+	PasswordHash     string
+	IsBlocked        bool
+	EmailConfirmedAt *time.Time
+}
+
+// A change of the password waits for this transaction, so it also ends the session
+// that is opened here. If the change was first, the new hash is read.
+func (q *Queries) LockCredentials(ctx context.Context, id uuid.UUID) (LockCredentialsRow, error) {
+	row := q.db.QueryRow(ctx, lockCredentials, id)
+	var i LockCredentialsRow
+	err := row.Scan(&i.PasswordHash, &i.IsBlocked, &i.EmailConfirmedAt)
+	return i, err
+}
+
+const replacePassword = `-- name: ReplacePassword :execrows
+UPDATE users SET password_hash = $1
+WHERE id = $2 AND password_hash = $3
+`
+
+type ReplacePasswordParams struct {
+	NewHash string
+	ID      uuid.UUID
+	OldHash string
+}
+
+func (q *Queries) ReplacePassword(ctx context.Context, arg ReplacePasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replacePassword, arg.NewHash, arg.ID, arg.OldHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resetPassword = `-- name: ResetPassword :exec
+UPDATE users SET password_hash = $2, email_confirmed_at = coalesce(email_confirmed_at, now()) WHERE id = $1
+`
+
+type ResetPasswordParams struct {
+	ID           uuid.UUID
+	PasswordHash string
+}
+
+// The link came by mail, so the address is confirmed too.
+func (q *Queries) ResetPassword(ctx context.Context, arg ResetPasswordParams) error {
+	_, err := q.db.Exec(ctx, resetPassword, arg.ID, arg.PasswordHash)
+	return err
+}
+
 const setBlocked = `-- name: SetBlocked :exec
 UPDATE users SET is_blocked = $2 WHERE id = $1
 `
@@ -329,5 +533,14 @@ type SetBlockedParams struct {
 
 func (q *Queries) SetBlocked(ctx context.Context, arg SetBlockedParams) error {
 	_, err := q.db.Exec(ctx, setBlocked, arg.ID, arg.IsBlocked)
+	return err
+}
+
+const touchSession = `-- name: TouchSession :exec
+UPDATE sessions SET last_active_at = now() WHERE token_hash = $1
+`
+
+func (q *Queries) TouchSession(ctx context.Context, tokenHash []byte) error {
+	_, err := q.db.Exec(ctx, touchSession, tokenHash)
 	return err
 }

@@ -1,7 +1,9 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLoaderData, useNavigate } from 'react-router';
 import type { StudioVideo, VideoInput } from '../api/client.ts';
+import { meQuery } from '../api/queries.ts';
+import { ConfirmEmailNotice } from '../auth/ConfirmEmailNotice.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { Field } from '../ui/Field.tsx';
 import { Form, type FieldErrors, type FormFailure } from '../ui/Form.tsx';
@@ -28,6 +30,17 @@ type NewVideo = VideoInput & { file: File | null; rights: boolean };
 /** The form of a new video, or of a draft from the list, see openDraft. */
 export function NewVideoPage() {
   const video = useLoaderData<StudioVideo | null>();
+  const t = useMessages();
+  const { data: user } = useQuery(meQuery);
+  if (user?.mustConfirmEmail) {
+    return (
+      <main className="page">
+        <title>{pageTitle(t.studio.newVideo)}</title>
+        <PageHead title={t.studio.newVideo} back={{ to: '/studio', text: t.studio.toList }} />
+        <ConfirmEmailNotice reason={t.account.confirmToUpload} />
+      </main>
+    );
+  }
   // "Add video" in the header leads from a draft to the same page.
   return <NewVideoForm key={video?.id} video={video} />;
 }

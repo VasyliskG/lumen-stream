@@ -62,6 +62,24 @@ The site is on `http://localhost:30080`, only on this computer. The address for 
 
 The first deployment also creates a client in the moderation service and puts its key into the secret `moderation-client`. Nobody sees the key.
 
+### Letters
+
+Without this secret the site sends no letters, nobody has to confirm an email, and a forgotten password cannot be reset. How to get the values: [README.md](../README.md#a-real-mail-service).
+
+```bash
+cat >mail.env <<'END'
+SMTP_ADDR=smtp.example.com:587
+SMTP_USERNAME=
+SMTP_PASSWORD=
+MAIL_FROM=lumen-stream <no-reply@example.com>
+END
+sudo k3s kubectl -n lumen create secret generic mail --from-env-file=mail.env
+rm mail.env
+sudo k3s kubectl -n lumen rollout restart deployment/api
+```
+
+`S3_PUBLIC_URL` must be the real address of the site, because the links in the letters lead to it. The network policy lets `api` out only to the ports 465, 587 and 2525.
+
 ## Update and return
 
 ```bash
@@ -140,7 +158,7 @@ The rest is for `psql`, `pg_dump` and the 3 places that PostgreSQL keeps for the
 
 **Checks of life do not look at the database.** Without it the `api` answers with clear errors, and a restart would not repair it. The worker has no server, it renews a file, and `worker healthcheck` looks at its age.
 
-**Rights.** The namespace accepts only pods of the level `restricted`: no root, no capabilities, no new rights, the default seccomp profile. The files of all containers are read-only, and no pod has a key for the API of the cluster. Network policies allow only the connections from `base/data/network.yaml`. They reach a new pod a moment after its start, so the servers try to connect to the database for 15 seconds.
+**Rights.** The namespace accepts only pods of the level `restricted`: no root, no capabilities, no new rights, the default seccomp profile. The files of all containers are read-only, and no pod has a key for the API of the cluster. Network policies allow only the connections from `base/data/network.yaml`; only `api` gets out to the internet, and only to the ports of mail services. They reach a new pod a moment after its start, so the servers try to connect to the database for 15 seconds.
 
 ## What is missing
 

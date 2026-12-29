@@ -19,7 +19,7 @@ export const auth = {
   passwordRequired: 'Введіть пароль',
   passwordShort: (min: number) => `Пароль закороткий: потрібно щонайменше ${min} символів`,
   passwordLong: (max: number) => `Пароль задовгий: щонайбільше ${max} символів`,
-  passwordRefused: 'Цей пароль не підходить, введіть інший',
+  passwordRefused: 'Цей пароль надто поширений, його легко вгадати. Введіть інший',
   nameLength: (min: number, max: number) => `Ім’я має містити від ${min} до ${max} символів`,
   nameRefused: 'Це ім’я не підходить, введіть інше',
   wrongCredentials: 'Неправильна пошта або пароль.',
