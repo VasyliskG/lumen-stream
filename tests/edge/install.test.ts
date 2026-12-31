@@ -109,3 +109,10 @@ test('the way back removes all but the settings and the counter', () => {
   assert.match(sh('ls /etc/lumen-edge /var/lib/lumen-edge'), /edge\.conf[^]*usage/);
   assert.equal(install().status, 0);
 });
+
+test('Docker comes together with its client', () => {
+  sh('rm /usr/local/bin/docker && sed -i s/^EDGE_HOSTS=.*/EDGE_HOSTS=/ /etc/lumen-edge/edge.conf');
+  const { status, stderr } = install();
+  assert.equal(status, 0, stderr.toString());
+  assert.equal(sh('command -v docker'), '/usr/bin/docker');
+});
