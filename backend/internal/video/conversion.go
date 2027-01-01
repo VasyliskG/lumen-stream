@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/google/uuid"
@@ -146,27 +149,47 @@ func (c *conversion) findParts(ctx context.Context) error {
 }
 
 // Encoders gain little from many threads, so parts are made side by side. How many depends
-// on the limits of the worker in infra/compose.yaml: 4 GB of memory and 512 threads. With
-// two threads a part in AV1 takes up to 1.4 GB and starts 190 threads of the system, and
-// with five 2.5 GB and 280.
+// on the limits of the container, which are 4 GB of memory and 512 threads in
+// infra/compose.yaml. With two threads a part in AV1 takes up to 1.4 GB and starts 190
+// threads of the system, and with five 2.5 GB and 280.
 const (
 	maxParallel    = 4
 	maxParallelAV1 = 2
 	maxThreadsAV1  = 2
+
+	partMemory    = 700 << 20
+	partMemoryAV1 = 1400 << 20
+	// workerMemory is for everything besides the encoders.
+	workerMemory = 200 << 20
 )
 
-// share divides the processors between the parts.
-func share(cores int, codec media.Codec) (parts, threads int) {
-	limit := maxParallel
+// share divides the processors and the memory between the parts.
+func share(cores int, memory int64, codec media.Codec) (parts, threads int) {
+	limit, need := maxParallel, int64(partMemory)
 	if codec == media.AV1 {
-		limit = maxParallelAV1
+		limit, need = maxParallelAV1, partMemoryAV1
 	}
-	parts = min(max(1, cores/2), limit)
+	fit := int(min((memory-workerMemory)/need, int64(limit)))
+	parts = max(1, min(cores/2, fit))
 	threads = max(1, cores/parts)
 	if codec == media.AV1 {
 		threads = min(threads, maxThreadsAV1)
 	}
 	return parts, threads
+}
+
+// memoryLimit reads how much memory the container may use. FFmpeg does not know about the
+// limit, and the system kills it, or the whole worker, when it takes more.
+func memoryLimit(file string) int64 {
+	text, err := os.ReadFile(file) //nolint:gosec // a file of the system
+	if err != nil {
+		return math.MaxInt64 // not in a container
+	}
+	limit, err := strconv.ParseInt(strings.TrimSpace(string(text)), 10, 64)
+	if err != nil {
+		return math.MaxInt64 // the word "max"
+	}
+	return limit
 }
 
 func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst, isLast bool) error {
@@ -175,7 +198,7 @@ func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst
 		parts[i] = make([]string, c.info.Parts())
 	}
 	c.progress.Stage("convert")
-	limit, threads := share(c.cores, stage[0].Codec)
+	limit, threads := share(c.cores, c.memory, stage[0].Codec)
 	tasks := []func(context.Context) error{}
 	var extra *preview
 	if isFirst {

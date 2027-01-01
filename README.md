@@ -486,7 +486,7 @@ The segments are fragmented MP4 of four seconds. The qualities are made in this 
 
 AV1 takes 35-55 % less traffic, but older devices cannot play it, so it is an addition, and such a video takes almost a half more place in the storage. The main playlist names the codecs, and the player takes what the device can play. The measurements are in [experiments/video](experiments/video/README.md).
 
-The picture is encoded in parts of about 20 seconds, several at a time, and the sound as a whole. Finished parts wait in the storage until the end of the work, so an attempt after a crash makes only the missing ones. If the later qualities fail three times, the video stays with those that it has.
+The picture is encoded in parts of about 20 seconds, as many at a time as the processors and the memory limit of the worker allow, and the sound as a whole. A part in AV1 needs up to 1.4 GB, so `WORKER_MEMORY` should not be less than 1.6 GB. Finished parts wait in the storage until the end of the work, so an attempt after a crash makes only the missing ones. If the later qualities fail three times, the video stays with those that it has.
 
 Videos processed before this have segments in MPEG-TS and still play. This command moves them to the new format without encoding, so the picture stays the same and there is no AV1. It takes one video at a time with a pause, stops when the disk for temporary files is nearly full, and can be repeated. It cannot ask how much place the storage has: for a moment it needs the size of one video there.
 

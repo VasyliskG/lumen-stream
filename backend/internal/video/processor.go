@@ -80,6 +80,8 @@ type Processor struct {
 	repackPause time.Duration
 	// cores is how many processors the worker may use.
 	cores int
+	// memory is how many bytes the worker may use.
+	memory int64
 }
 
 // NewProcessor returns a processor for the worker.
@@ -87,7 +89,8 @@ func NewProcessor(pool *pgxpool.Pool, files *storage.Storage, logger *slog.Logge
 	return &Processor{
 		pool: pool, q: videodb.New(pool), files: files, logger: logger,
 		heartbeat: jobHeartbeat, repackPause: repackPause,
-		cores: runtime.GOMAXPROCS(0), // Go knows the limit of the container
+		cores:  runtime.GOMAXPROCS(0), // Go knows the limit of the container
+		memory: memoryLimit("/sys/fs/cgroup/memory.max"),
 	}
 }
 
