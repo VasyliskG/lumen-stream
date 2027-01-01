@@ -67,8 +67,8 @@ type Target struct {
 	ID   uuid.UUID
 }
 
-// ids returns one identifier that is set and three that are nil.
-func (t Target) ids() (videoID, commentID, channelID, playlistID *uuid.UUID) {
+// ids returns one identifier that is set and four that are nil.
+func (t Target) ids() (videoID, commentID, channelID, playlistID, postID *uuid.UUID) {
 	switch t.Type {
 	case moderation.ContentVideo:
 		videoID = &t.ID
@@ -78,8 +78,10 @@ func (t Target) ids() (videoID, commentID, channelID, playlistID *uuid.UUID) {
 		channelID = &t.ID
 	case moderation.ContentPlaylist:
 		playlistID = &t.ID
+	case moderation.ContentPost:
+		postID = &t.ID
 	}
-	return videoID, commentID, channelID, playlistID
+	return videoID, commentID, channelID, playlistID, postID
 }
 
 // Appeal is what the author has written and what the moderator has answered.
@@ -108,7 +110,7 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, q: complaintdb.New(pool)}
 }
 
-// Report stores a report about a published video or comment. The answer is false
+// Report stores a report about a published video, comment or post. The answer is false
 // if this user has already reported this version; the first report stays.
 func (s *Service) Report(ctx context.Context, reporterID uuid.UUID, target Target, reason Reason, details string) (bool, error) {
 	details = strings.TrimSpace(details)
@@ -130,13 +132,13 @@ func (s *Service) Report(ctx context.Context, reporterID uuid.UUID, target Targe
 		if authorID == reporterID {
 			return ErrOwnContent
 		}
-		videoID, commentID, _, _ := target.ids()
+		videoID, commentID, _, _, postID := target.ids()
 		caseID, err := q.FindReportCase(ctx, complaintdb.FindReportCaseParams{
-			VideoID: videoID, CommentID: commentID, ContentVersion: version,
+			VideoID: videoID, CommentID: commentID, PostID: postID, ContentVersion: version,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			caseID, err = q.OpenReportCase(ctx, complaintdb.OpenReportCaseParams{
-				VideoID: videoID, CommentID: commentID, ContentVersion: version,
+				VideoID: videoID, CommentID: commentID, PostID: postID, ContentVersion: version,
 			})
 		}
 		if err != nil {
@@ -162,6 +164,9 @@ func lockPublished(ctx context.Context, q *complaintdb.Queries, target Target) (
 	case moderation.ContentComment:
 		row, lockErr := q.LockPublishedComment(ctx, target.ID)
 		authorID, version, err = row.AuthorID, row.ContentVersion, lockErr
+	case moderation.ContentPost:
+		row, lockErr := q.LockPublishedPost(ctx, target.ID)
+		authorID, version, err = row.AuthorID, row.ContentVersion, lockErr
 	default:
 		return uuid.Nil, 0, ErrNotFound
 	}
@@ -178,7 +183,7 @@ func lockPublished(ctx context.Context, q *complaintdb.Queries, target Target) (
 // current version is rejected.
 func (s *Service) Rejection(ctx context.Context, ownerID uuid.UUID, target Target) (Rejection, error) {
 	params := complaintdb.GetRejectionParams{OwnerID: ownerID}
-	params.VideoID, params.CommentID, params.ChannelID, params.PlaylistID = target.ids()
+	params.VideoID, params.CommentID, params.ChannelID, params.PlaylistID, params.PostID = target.ids()
 	row, err := s.q.GetRejection(ctx, params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Rejection{}, ErrNotFound
@@ -213,7 +218,7 @@ func (s *Service) Appeal(ctx context.Context, ownerID uuid.UUID, target Target, 
 			return ErrNotRejected
 		}
 		params := complaintdb.OpenAppealParams{ContentVersion: version, Body: text}
-		params.VideoID, params.CommentID, params.ChannelID, params.PlaylistID = target.ids()
+		params.VideoID, params.CommentID, params.ChannelID, params.PlaylistID, params.PostID = target.ids()
 		if _, err := q.OpenAppeal(ctx, params); database.UniqueViolation(err) != "" {
 			return ErrAppealExists
 		} else if err != nil {
@@ -243,6 +248,9 @@ func lockOwn(ctx context.Context, q *complaintdb.Queries, ownerID uuid.UUID, tar
 		status, version, err = row.Status, row.ContentVersion, lockErr
 	case moderation.ContentPlaylist:
 		row, lockErr := q.LockOwnPlaylist(ctx, complaintdb.LockOwnPlaylistParams{ID: target.ID, OwnerID: ownerID})
+		status, version, err = row.Status, row.ContentVersion, lockErr
+	case moderation.ContentPost:
+		row, lockErr := q.LockOwnPost(ctx, complaintdb.LockOwnPostParams{ID: target.ID, OwnerID: ownerID})
 		status, version, err = row.Status, row.ContentVersion, lockErr
 	default:
 		return "", 0, ErrNotFound

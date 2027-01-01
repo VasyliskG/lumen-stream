@@ -20,6 +20,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -47,6 +48,8 @@ type Deps struct {
 	Comments  *comment.Service
 	History   *history.Service
 	Playlists *playlist.Service
+	// Posts are the community posts of channels.
+	Posts *post.Service
 	// Stats counts how the videos of an author are watched.
 	Stats *stats.Service
 	// Recommender makes the feed and finds similar videos.
@@ -126,11 +129,13 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("PUT /api/v1/channels/{channelId}/subscription", s.signedIn(s.subscribe))
 	mux.HandleFunc("DELETE /api/v1/channels/{channelId}/subscription", s.signedIn(s.unsubscribe))
 	mux.HandleFunc("GET /api/v1/subscriptions", s.signedIn(s.listSubscriptions))
+	mux.HandleFunc("GET /api/v1/subscriptions/posts", s.signedIn(s.listSubscriptionPosts))
 
 	mux.HandleFunc("GET /api/v1/feed", s.maybeSignedIn(s.getFeed))
 	mux.HandleFunc("GET /api/v1/shorts", s.maybeSignedIn(s.getShorts))
 	mux.HandleFunc("GET /api/v1/videos", s.searchVideos)
 	mux.HandleFunc("GET /api/v1/channels/{channelId}/videos", s.listChannelVideos)
+	mux.HandleFunc("GET /api/v1/channels/{channelId}/posts", s.maybeSignedIn(s.listChannelPosts))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}", s.maybeSignedIn(s.getVideo))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/hls/{playlist}", s.maybeSignedIn(s.getPlaylist))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/subtitles.vtt", s.maybeSignedIn(s.getSubtitlesFile))
@@ -142,6 +147,15 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/stream", s.signedIn(s.streamComments))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/{commentId}", s.maybeSignedIn(s.getComment))
 	mux.HandleFunc("GET /api/v1/videos/{videoId}/comments/{commentId}/replies", s.maybeSignedIn(s.listReplies))
+	mux.HandleFunc("GET /api/v1/posts/{postId}", s.maybeSignedIn(s.getPost))
+	mux.HandleFunc("PUT /api/v1/posts/{postId}/like", s.signedIn(s.likePost))
+	mux.HandleFunc("DELETE /api/v1/posts/{postId}/like", s.signedIn(s.unlikePost))
+	mux.HandleFunc("PUT /api/v1/posts/{postId}/vote", s.signedIn(s.votePost))
+	mux.HandleFunc("GET /api/v1/posts/{postId}/comments", s.maybeSignedIn(s.listComments))
+	mux.HandleFunc("POST /api/v1/posts/{postId}/comments", s.signedIn(s.confirmed(s.addComment)))
+	mux.HandleFunc("GET /api/v1/posts/{postId}/comments/stream", s.signedIn(s.streamComments))
+	mux.HandleFunc("GET /api/v1/posts/{postId}/comments/{commentId}", s.maybeSignedIn(s.getComment))
+	mux.HandleFunc("GET /api/v1/posts/{postId}/comments/{commentId}/replies", s.maybeSignedIn(s.listReplies))
 	mux.HandleFunc("PUT /api/v1/comments/{commentId}", s.signedIn(s.confirmed(s.updateComment)))
 	mux.HandleFunc("DELETE /api/v1/comments/{commentId}", s.signedIn(s.deleteComment))
 	mux.HandleFunc("POST /api/v1/videos/{videoId}/watch-events", s.signedIn(s.addWatchEvent))
@@ -164,6 +178,8 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/notifications", s.signedIn(s.listNotifications))
 	mux.HandleFunc("GET /api/v1/notifications/unread-count", s.signedIn(s.countUnreadNotifications))
 	mux.HandleFunc("POST /api/v1/notifications/read", s.signedIn(s.markNotificationsRead))
+	mux.HandleFunc("GET /api/v1/notifications/settings", s.signedIn(s.getNotificationSettings))
+	mux.HandleFunc("PUT /api/v1/notifications/settings", s.signedIn(s.setNotificationSettings))
 	mux.HandleFunc("GET /api/v1/notifications/stream", s.signedIn(s.streamNotifications))
 
 	mux.HandleFunc("POST /api/v1/studio/videos", s.withRole(s.confirmed(s.createVideo), identity.RoleAuthor))
@@ -177,6 +193,13 @@ func NewRouter(deps Deps) http.Handler {
 	mux.HandleFunc("GET /api/v1/studio/videos/{videoId}/subtitles", s.withRole(s.getMySubtitles, identity.RoleAuthor))
 	mux.HandleFunc("PUT /api/v1/studio/videos/{videoId}/subtitles", s.withRole(s.updateSubtitles, identity.RoleAuthor))
 	mux.HandleFunc("PUT /api/v1/studio/videos/{videoId}/subtitles/visibility", s.withRole(s.switchSubtitles, identity.RoleAuthor))
+
+	mux.HandleFunc("POST /api/v1/studio/post-images", s.withRole(s.confirmed(s.startPostImage), identity.RoleAuthor))
+	mux.HandleFunc("POST /api/v1/studio/posts", s.withRole(s.confirmed(s.createPost), identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/studio/posts/{postId}", s.withRole(s.confirmed(s.updatePost), identity.RoleAuthor))
+	mux.HandleFunc("DELETE /api/v1/studio/posts/{postId}", s.withRole(s.deletePost, identity.RoleAuthor))
+	mux.HandleFunc("PUT /api/v1/studio/posts/{postId}/pin", s.withRole(s.pinPost, identity.RoleAuthor))
+	mux.HandleFunc("DELETE /api/v1/studio/posts/{postId}/pin", s.withRole(s.unpinPost, identity.RoleAuthor))
 
 	// Not withRole: for everyone but the author the statistics do not exist.
 	mux.HandleFunc("GET /api/v1/studio/stats", s.signedIn(s.getChannelStats))

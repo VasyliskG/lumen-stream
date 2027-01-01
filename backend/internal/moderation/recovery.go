@@ -32,6 +32,9 @@ func Sources() []outbox.Source {
 		waitingSource((*moderationdb.Queries).ListWaitingSubtitles, func(r moderationdb.ListWaitingSubtitlesRow) outbox.VideoEvent {
 			return outbox.VideoEvent{VideoID: r.VideoID, ContentVersion: r.ContentVersion}
 		}, outbox.SubtitlesSubmitted),
+		waitingSource((*moderationdb.Queries).ListWaitingPosts, func(r moderationdb.ListWaitingPostsRow) outbox.PostEvent {
+			return outbox.PostEvent{PostID: r.ID, ContentVersion: r.ContentVersion}
+		}, outbox.PostReady),
 	}
 }
 

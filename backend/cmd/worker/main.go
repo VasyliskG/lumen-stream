@@ -1,7 +1,7 @@
 // Command worker runs the background jobs of the platform: it delivers events
-// from the database to Redis Streams, repeats the lost ones, converts videos,
-// sends them, the comments and the names to moderation, notifies users, counts
-// similar videos and removes the files of deleted videos.
+// from the database to Redis Streams, repeats the lost ones, converts videos
+// and the images of posts, sends them, the comments and the names to moderation, notifies
+// users, counts similar videos and removes the files of deleted videos and posts.
 //
 //	worker healthcheck     check that the running worker is alive (container probe)
 //	worker measure-videos  store the size of the videos processed before it was kept
@@ -30,6 +30,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stream"
@@ -137,6 +138,7 @@ func run() error {
 		logger.Warn("clean temporary files", "error", err)
 	}
 	processor := video.NewProcessor(pool, files, logger)
+	posts := post.NewProcessor(pool, files, logger)
 	name := uuid.NewString()
 	streams := []string{outbox.LetterQueued.Stream()} // the api reads this one
 	consumer := func(topic outbox.Topic, group string, handler stream.Handler) *stream.Consumer {
@@ -151,8 +153,12 @@ func run() error {
 		outbox.NewRelay(pool, rdb, logger).Run,
 		consumer(outbox.VideoUploaded, video.Group, processor.HandleUploaded).Run,
 		consumer(outbox.VideoDeleted, "file-cleanup", processor.HandleDeleted).Run,
+		consumer(outbox.PostSubmitted, post.GroupImages, posts.HandleSubmitted).Run,
+		consumer(outbox.PostChecked, post.GroupCleanup, posts.HandleChecked).Run,
+		consumer(outbox.PostImagesRemoved, post.GroupCleanup, posts.HandleImagesRemoved).Run,
 		consumer(outbox.VideoStatusChanged, "notifications", notifier.HandleVideoStatus).Run,
 		consumer(outbox.CommentChecked, "notifications", notifier.HandleComment).Run,
+		consumer(outbox.PostChecked, "notifications", notifier.HandlePost).Run,
 		consumer(outbox.ChannelRejected, "notifications", notifier.HandleChannelRejected).Run,
 		consumer(outbox.PlaylistRejected, "notifications", notifier.HandlePlaylistRejected).Run,
 		consumer(outbox.AppealDecided, "notifications", notifier.HandleAppeal).Run,
@@ -160,10 +166,10 @@ func run() error {
 		recommendation.NewUpdater(pool, logger).Run,
 		func(ctx context.Context) { stayAlive(ctx, aliveFile(), alivePeriod, logger) },
 	}
-	sources := []outbox.Source{video.Source(), letter.Source()}
+	sources := []outbox.Source{video.Source(), post.Source(), letter.Source()}
 	if cfg.ModerationURL == "" {
 		// Nobody reads the events, so they wait in the streams until the service is configured.
-		logger.Warn("MODERATION_URL is not set: new videos, comments and names wait for moderation and are not published")
+		logger.Warn("MODERATION_URL is not set: new videos, posts, comments and names wait for moderation and are not published")
 	} else {
 		client, err := moderation.NewClient(cfg.ModerationURL, cfg.ModerationAPIKey)
 		if err != nil {
@@ -178,6 +184,7 @@ func run() error {
 			outbox.ChannelSubmitted:   checker.HandleChannel,
 			outbox.PlaylistSubmitted:  checker.HandlePlaylist,
 			outbox.SubtitlesSubmitted: checker.HandleSubtitles,
+			outbox.PostReady:          checker.HandlePost,
 		} {
 			c := consumer(topic, moderation.Group, handler)
 			c.Deliveries = checkDeliveries

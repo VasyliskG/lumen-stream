@@ -42,6 +42,7 @@ type fakeModeration struct {
 	status  int          // when set, every answer has this status
 	decided func()       // runs after a decision is stored and before the answer
 	next    *storedCheck // the answer to a new check
+	sent    []object     // the items of the last new check
 	fakeSettings
 	fakeClients
 }
@@ -75,9 +76,14 @@ func newFakeModeration(t *testing.T) *fakeModeration {
 		}
 		writeJSON(w, http.StatusOK, object{"items": found, "nextCursor": nil})
 	})
-	handle("POST /v1/checks", func(w http.ResponseWriter, _ *http.Request) {
+	handle("POST /v1/checks", func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Items []object }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		f.sent = in.Items
 		writeJSON(w, http.StatusCreated, f.next)
 	})
 	handle("GET /v1/checks/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +131,7 @@ func (f *fakeModeration) queue(t *testing.T, app *testApp) *moderation.Queue {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return moderation.NewQueue(app.pool, client, app.logger)
+	return moderation.NewQueue(app.pool, app.files, client, app.logger)
 }
 
 func (f *fakeModeration) set(change func()) {
@@ -550,7 +556,7 @@ func TestModerationWithoutService(t *testing.T) {
 	q := app.queuedVideo(t, owner)
 	srv := httptest.NewServer(withContract(t, NewRouter(Deps{
 		Logger: app.logger, Identity: app.identity, Limiter: app.limiter, TrustedProxies: 1,
-		Moderation: moderation.NewQueue(app.pool, nil, app.logger),
+		Moderation: moderation.NewQueue(app.pool, app.files, nil, app.logger),
 	})))
 	t.Cleanup(srv.Close)
 	app.url = srv.URL

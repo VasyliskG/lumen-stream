@@ -13,13 +13,14 @@ import (
 )
 
 const createComment = `-- name: CreateComment :one
-INSERT INTO comments (video_id, author_id, body, parent_id, reply_to_id)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO comments (video_id, post_id, author_id, body, parent_id, reply_to_id)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, content_version
 `
 
 type CreateCommentParams struct {
-	VideoID   uuid.UUID
+	VideoID   *uuid.UUID
+	PostID    *uuid.UUID
 	AuthorID  uuid.UUID
 	Body      string
 	ParentID  *uuid.UUID
@@ -34,6 +35,7 @@ type CreateCommentRow struct {
 func (q *Queries) CreateComment(ctx context.Context, arg CreateCommentParams) (CreateCommentRow, error) {
 	row := q.db.QueryRow(ctx, createComment,
 		arg.VideoID,
+		arg.PostID,
 		arg.AuthorID,
 		arg.Body,
 		arg.ParentID,
@@ -214,7 +216,7 @@ SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.par
                  AND r.author_id = $1) AS has_own_hidden_replies
 FROM comments c
 JOIN users u ON u.id = c.author_id
-WHERE c.video_id = $2 AND c.parent_id IS NULL
+WHERE COALESCE(c.video_id, c.post_id) = $2::uuid AND c.parent_id IS NULL
   AND ($3::uuid IS NULL OR c.id = $3::uuid)
   AND (c.status = 'published'
        OR (c.author_id = $1 AND c.status <> 'deleted')
@@ -228,7 +230,7 @@ LIMIT $6
 
 type ListThreadsParams struct {
 	ViewerID   *uuid.UUID
-	VideoID    uuid.UUID
+	TargetID   uuid.UUID
 	ID         *uuid.UUID
 	BeforeID   *uuid.UUID
 	BeforeTime *time.Time
@@ -255,7 +257,7 @@ type ListThreadsRow struct {
 func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]ListThreadsRow, error) {
 	rows, err := q.db.Query(ctx, listThreads,
 		arg.ViewerID,
-		arg.VideoID,
+		arg.TargetID,
 		arg.ID,
 		arg.BeforeID,
 		arg.BeforeTime,
@@ -292,7 +294,7 @@ func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]Lis
 }
 
 const lockOwnComment = `-- name: LockOwnComment :one
-SELECT id, video_id, parent_id FROM comments
+SELECT id, video_id, post_id, parent_id FROM comments
 WHERE id = $1 AND author_id = $2 AND status <> 'deleted'
 FOR UPDATE
 `
@@ -304,31 +306,37 @@ type LockOwnCommentParams struct {
 
 type LockOwnCommentRow struct {
 	ID       uuid.UUID
-	VideoID  uuid.UUID
+	VideoID  *uuid.UUID
+	PostID   *uuid.UUID
 	ParentID *uuid.UUID
 }
 
 func (q *Queries) LockOwnComment(ctx context.Context, arg LockOwnCommentParams) (LockOwnCommentRow, error) {
 	row := q.db.QueryRow(ctx, lockOwnComment, arg.ID, arg.AuthorID)
 	var i LockOwnCommentRow
-	err := row.Scan(&i.ID, &i.VideoID, &i.ParentID)
+	err := row.Scan(
+		&i.ID,
+		&i.VideoID,
+		&i.PostID,
+		&i.ParentID,
+	)
 	return i, err
 }
 
 const lockReplyTarget = `-- name: LockReplyTarget :one
 SELECT COALESCE(parent_id, id)::uuid AS thread_id FROM comments
-WHERE id = $1 AND video_id = $2 AND status = 'published'
+WHERE id = $1 AND COALESCE(video_id, post_id) = $2::uuid AND status = 'published'
 FOR SHARE
 `
 
 type LockReplyTargetParams struct {
-	ID      uuid.UUID
-	VideoID uuid.UUID
+	ID       uuid.UUID
+	TargetID uuid.UUID
 }
 
 // The lock keeps the comment published until the reply is stored.
 func (q *Queries) LockReplyTarget(ctx context.Context, arg LockReplyTargetParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, lockReplyTarget, arg.ID, arg.VideoID)
+	row := q.db.QueryRow(ctx, lockReplyTarget, arg.ID, arg.TargetID)
 	var thread_id uuid.UUID
 	err := row.Scan(&thread_id)
 	return thread_id, err

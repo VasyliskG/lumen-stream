@@ -106,6 +106,10 @@ UNION ALL
 SELECT p.id, o.display_name
 FROM playlists p JOIN users o ON o.id = p.owner_id
 WHERE p.id = ANY ($5::uuid[])
+UNION ALL
+SELECT b.id, '@' || h.handle
+FROM posts b JOIN channels h ON h.id = b.channel_id
+WHERE b.id = ANY ($6::uuid[])
 `
 
 type ListTargetNamesParams struct {
@@ -114,6 +118,7 @@ type ListTargetNamesParams struct {
 	CommentIds  []uuid.UUID
 	ChannelIds  []uuid.UUID
 	PlaylistIds []uuid.UUID
+	PostIds     []uuid.UUID
 }
 
 type ListTargetNamesRow struct {
@@ -122,7 +127,8 @@ type ListTargetNamesRow struct {
 }
 
 // Names are not unique, so users have the email too. A comment and a playlist are
-// known by their authors, and a channel by its address: the name could be rejected.
+// known by their authors, a channel and a post by the address of the channel: the name
+// could be rejected.
 func (q *Queries) ListTargetNames(ctx context.Context, arg ListTargetNamesParams) ([]ListTargetNamesRow, error) {
 	rows, err := q.db.Query(ctx, listTargetNames,
 		arg.UserIds,
@@ -130,6 +136,7 @@ func (q *Queries) ListTargetNames(ctx context.Context, arg ListTargetNamesParams
 		arg.CommentIds,
 		arg.ChannelIds,
 		arg.PlaylistIds,
+		arg.PostIds,
 	)
 	if err != nil {
 		return nil, err

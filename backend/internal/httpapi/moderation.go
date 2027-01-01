@@ -62,6 +62,7 @@ type queueItemBody struct {
 	ContentID      uuid.UUID              `json:"contentId"`
 	ContentVersion int32                  `json:"contentVersion"`
 	VideoID        *uuid.UUID             `json:"videoId"`
+	PostID         *uuid.UUID             `json:"postId"`
 	Author         queueAuthorBody        `json:"author"`
 	Texts          []labeledTextBody      `json:"texts"`
 	FrameURLs      []string               `json:"frameUrls"`
@@ -77,7 +78,7 @@ type queueItemBody struct {
 func newQueueItemBody(item moderation.QueueItem) queueItemBody {
 	body := queueItemBody{
 		ID: item.ID, Source: item.Source, ContentType: item.ContentType, ContentID: item.ContentID,
-		ContentVersion: item.ContentVersion, VideoID: item.VideoID,
+		ContentVersion: item.ContentVersion, VideoID: item.VideoID, PostID: item.PostID,
 		Author: queueAuthorBody(item.Author), Texts: make([]labeledTextBody, 0, len(item.Texts)),
 		FrameURLs: append([]string{}, item.FrameURLs...), Findings: make([]findingBody, 0, len(item.Findings)),
 		Note: item.Note, HasDetails: item.HasDetails, CanDecide: item.CanDecide, CreatedAt: item.CreatedAt,

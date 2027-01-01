@@ -35,6 +35,8 @@ const (
 const (
 	contentPublished = "published"
 	contentRejected  = "rejected"
+	// contentHidden is not stored: nobody sees any version of the post.
+	contentHidden = "hidden"
 )
 
 // ErrInvolved means that the moderator has rejected this content or is its
@@ -68,10 +70,11 @@ type target struct {
 	videoID, commentID, channelID, playlistID *uuid.UUID
 	// subtitlesID is the video of the subtitles.
 	subtitlesID *uuid.UUID
+	postID      *uuid.UUID
 }
 
 func (t target) content() (ContentType, uuid.UUID) {
-	return contentOf(t.videoID, t.commentID, t.channelID, t.playlistID, t.subtitlesID)
+	return contentOf(t.videoID, t.commentID, t.channelID, t.playlistID, t.subtitlesID, t.postID)
 }
 
 // addCases adds the reports and the appeals to the items of a page and tells
@@ -180,10 +183,10 @@ func (s *Queue) decideCase(
 		// A report follows the content, so only the client knows what was on the screen.
 		return validation.Field("contentVersion", "is required for a report")
 	}
-	about := target{found.VideoID, found.CommentID, found.ChannelID, found.PlaylistID, nil}
+	about := target{found.VideoID, found.CommentID, found.ChannelID, found.PlaylistID, nil, found.PostID}
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		content, err := lockContent(ctx, q, about)
+		content, err := lockContent(ctx, q, about, source)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrCheckNotFound
 		}
@@ -219,7 +222,7 @@ func (s *Queue) decideCase(
 		if source == SourceAppeal {
 			rejection, err := q.GetRejection(ctx, moderationdb.GetRejectionParams{
 				VideoID: about.videoID, CommentID: about.commentID, ChannelID: about.channelID, PlaylistID: about.playlistID,
-				ContentVersion: content.version,
+				PostID: about.postID, ContentVersion: content.version,
 			})
 			if err != nil {
 				return fmt.Errorf("get rejection: %w", err)
@@ -274,7 +277,7 @@ func overrule(
 ) error {
 	n, err := q.Overrule(ctx, moderationdb.OverruleParams{
 		VideoID: about.videoID, CommentID: about.commentID, ChannelID: about.channelID, PlaylistID: about.playlistID,
-		ContentVersion: version, Status: checkStatus(decision.Outcome), Reason: decision.Reason, DecidedBy: moderatorID,
+		PostID: about.postID, ContentVersion: version, Status: checkStatus(decision.Outcome), Reason: decision.Reason, DecidedBy: moderatorID,
 	})
 	if err != nil {
 		return fmt.Errorf("overrule the check: %w", err)
@@ -283,7 +286,7 @@ func overrule(
 		return nil
 	}
 	if err := q.AddOverruled(ctx, moderationdb.AddOverruledParams{
-		VideoID: about.videoID, CommentID: about.commentID, ContentVersion: version,
+		VideoID: about.videoID, CommentID: about.commentID, PostID: about.postID, ContentVersion: version,
 		Reason: decision.Reason, DecidedBy: moderatorID,
 	}); err != nil {
 		return fmt.Errorf("save the rejection: %w", err)
@@ -293,7 +296,8 @@ func overrule(
 
 // closeReports applies a decision about a check or an appeal to the open reports,
 // because the moderator has seen them in the same item. It returns the number of
-// people who have reported.
+// people who have reported. The reports about a post stay: they are about its published
+// version and have their own item.
 func closeReports(
 	ctx context.Context, q *moderationdb.Queries, about target, version int32, decision Decision, moderatorID *uuid.UUID,
 ) (int64, error) {
@@ -358,7 +362,7 @@ func (e caseEntry) add(ctx context.Context, q *moderationdb.Queries, action stri
 func settle(ctx context.Context, q *moderationdb.Queries, about target, version int32, result outcome) (outcome, error) {
 	status, err := q.GetOverruledStatus(ctx, moderationdb.GetOverruledStatusParams{
 		VideoID: about.videoID, CommentID: about.commentID, ChannelID: about.channelID, PlaylistID: about.playlistID,
-		ContentVersion: version,
+		PostID: about.postID, ContentVersion: version,
 	})
 	if err == nil {
 		// The service answers a repeated key with its old verdict. The row with the
@@ -372,11 +376,12 @@ func settle(ctx context.Context, q *moderationdb.Queries, about target, version 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return outcome{}, fmt.Errorf("get the decision: %w", err)
 	}
-	if result.verdict != VerdictAllow || result.escalated || (about.videoID == nil && about.commentID == nil) {
+	canBeReported := about.videoID != nil || about.commentID != nil || about.postID != nil
+	if result.verdict != VerdictAllow || result.escalated || !canBeReported {
 		return result, nil
 	}
 	reported, err := q.GetReportedVersion(ctx, moderationdb.GetReportedVersionParams{
-		VideoID: about.videoID, CommentID: about.commentID,
+		VideoID: about.videoID, CommentID: about.commentID, PostID: about.postID,
 	})
 	if err != nil {
 		return outcome{}, fmt.Errorf("get the reported version: %w", err)
@@ -385,7 +390,7 @@ func settle(ctx context.Context, q *moderationdb.Queries, about target, version 
 		return result, nil
 	}
 	wasAllowed, err := q.WasAllowedAfter(ctx, moderationdb.WasAllowedAfterParams{
-		VideoID: about.videoID, CommentID: about.commentID, ContentVersion: reported,
+		VideoID: about.videoID, CommentID: about.commentID, PostID: about.postID, ContentVersion: reported,
 	})
 	if err != nil {
 		return outcome{}, fmt.Errorf("find a later approval: %w", err)

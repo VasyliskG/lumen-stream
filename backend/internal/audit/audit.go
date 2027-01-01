@@ -102,7 +102,7 @@ func (l *Log) targetNames(ctx context.Context, rows []auditdb.ListEntriesRow) (m
 	// An empty list is not NULL in the query.
 	params := auditdb.ListTargetNamesParams{
 		UserIds: []uuid.UUID{}, VideoIds: []uuid.UUID{}, CommentIds: []uuid.UUID{},
-		ChannelIds: []uuid.UUID{}, PlaylistIds: []uuid.UUID{},
+		ChannelIds: []uuid.UUID{}, PlaylistIds: []uuid.UUID{}, PostIds: []uuid.UUID{},
 	}
 	for _, r := range rows {
 		id, err := uuid.Parse(r.TargetID)
@@ -120,6 +120,8 @@ func (l *Log) targetNames(ctx context.Context, rows []auditdb.ListEntriesRow) (m
 			params.ChannelIds = append(params.ChannelIds, id)
 		case "playlist":
 			params.PlaylistIds = append(params.PlaylistIds, id)
+		case "post":
+			params.PostIds = append(params.PostIds, id)
 		}
 	}
 	found, err := l.q.ListTargetNames(ctx, params)

@@ -32,6 +32,9 @@ const (
 	labelAudio       = "audio"
 	labelComment     = "comment"
 	labelSubtitles   = "subtitles"
+	labelPost        = "post"
+	labelOption      = "option"
+	labelImage       = "image"
 )
 
 // Statuses of content_checks.
@@ -44,7 +47,7 @@ const (
 // errStale means that the version is checked already, replaced or deleted.
 var errStale = errors.New("the check is no longer needed")
 
-// Checker decides whether videos, comments, names and subtitles may be published.
+// Checker decides whether videos, comments, posts, names and subtitles may be published.
 type Checker struct {
 	pool   *pgxpool.Pool
 	q      *moderationdb.Queries

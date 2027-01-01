@@ -13,7 +13,8 @@ LIMIT sqlc.arg(max_rows);
 
 -- name: ListTargetNames :many
 -- Names are not unique, so users have the email too. A comment and a playlist are
--- known by their authors, and a channel by its address: the name could be rejected.
+-- known by their authors, a channel and a post by the address of the channel: the name
+-- could be rejected.
 SELECT u.id, (u.display_name || ' (' || u.email || ')')::text AS name
 FROM users u WHERE u.id = ANY (sqlc.arg(user_ids)::uuid[])
 UNION ALL
@@ -27,4 +28,8 @@ SELECT h.id, '@' || h.handle FROM channels h WHERE h.id = ANY (sqlc.arg(channel_
 UNION ALL
 SELECT p.id, o.display_name
 FROM playlists p JOIN users o ON o.id = p.owner_id
-WHERE p.id = ANY (sqlc.arg(playlist_ids)::uuid[]);
+WHERE p.id = ANY (sqlc.arg(playlist_ids)::uuid[])
+UNION ALL
+SELECT b.id, '@' || h.handle
+FROM posts b JOIN channels h ON h.id = b.channel_id
+WHERE b.id = ANY (sqlc.arg(post_ids)::uuid[]);
