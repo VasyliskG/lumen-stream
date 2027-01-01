@@ -111,7 +111,7 @@ func (s *Sender) Handle(ctx context.Context, raw json.RawMessage) error {
 	defer cancel()
 	if errors.Is(err, errRefused) {
 		// Another try gets the same answer, and many of them spoil the name of the sender.
-		s.logger.Warn("letter is refused", "letter", event.LetterID, "kind", kind, "error", err)
+		s.logger.WarnContext(ctx, "letter is refused", "letter", event.LetterID, "kind", kind, "error", err)
 		return s.drop(ctx, event.LetterID)
 	}
 	if err != nil {
@@ -139,7 +139,7 @@ func (s *Sender) RunCleaner(ctx context.Context) {
 	defer ticker.Stop()
 	for {
 		if err := s.q.DeleteOldLetters(ctx, time.Now().Add(-retention)); err != nil && ctx.Err() == nil {
-			s.logger.Error("delete old letters", "error", err)
+			s.logger.ErrorContext(ctx, "delete old letters", "error", err)
 		}
 		select {
 		case <-ctx.Done():

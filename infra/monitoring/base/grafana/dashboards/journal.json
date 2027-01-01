@@ -1,0 +1,204 @@
+{
+  "uid": "journal",
+  "title": "Журнал",
+  "description": "Записи обох серверів. Пошук за початком тексту, номером відео або номером запиту",
+  "tags": [
+    "lumen-stream"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "schemaVersion": 42,
+  "refresh": "",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "custom",
+        "name": "service",
+        "label": "Сервіс",
+        "query": "усі : .*,api,worker,moderation,web,postgres,redis,s3,шлюз : lumen-edge,monitoring : (grafana|victoria.*|vlagent|log-door)",
+        "current": {
+          "text": "усі",
+          "value": ".*"
+        },
+        "options": [
+          {
+            "text": "усі",
+            "value": ".*",
+            "selected": true
+          }
+        ],
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "type": "textbox",
+        "name": "text",
+        "label": "Текст, номер відео або запиту",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "",
+            "value": ""
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "lumen-stream"
+      ],
+      "asDropdown": false,
+      "title": "",
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Скільки записів",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(_msg:${text:doublequote}* or video:${text:doublequote}* or request:${text:doublequote}* or error:${text:doublequote}*) | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | filter service:~\"^(${service:raw})$\" | stats by (service) count() as hits",
+          "queryType": "statsRange",
+          "maxLines": 500,
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Записи",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(_msg:${text:doublequote}* or video:${text:doublequote}* or request:${text:doublequote}* or error:${text:doublequote}*) | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | filter service:~\"^(${service:raw})$\" | format if (error:*) \"<_msg>: <error>\" as _msg | format \"<server>/<service>  <_msg>\" as _msg | sort by (_time desc) | limit 500",
+          "queryType": "instant",
+          "maxLines": 500,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Сусідні записи: по десять до й після",
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 14
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Ascending",
+        "dedupStrategy": "none"
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(_msg:${text:doublequote} or video:${text:doublequote} video:* or request:${text:doublequote} request:* or error:${text:doublequote} error:*) | stream_context before 10 after 10 | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | filter service:~\"^(${service:raw})$\" | format if (error:*) \"<_msg>: <error>\" as _msg | format \"<server>/<service>  <_msg>\" as _msg | limit 500",
+          "queryType": "instant",
+          "maxLines": 500,
+          "refId": "A"
+        }
+      ],
+      "description": "Що писав той самий сервіс поруч. Потрібен точний пошук: номер відео, номер запиту або текст помилки"
+    }
+  ]
+}

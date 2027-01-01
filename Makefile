@@ -1,4 +1,4 @@
-.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e edge-test e2e-models load k8s-lint k8s-test k8s-deploy lint audit fmt build up down logs ps
+.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e edge-test e2e-models load k8s-lint k8s-test k8s-deploy monitoring-lint monitoring-test monitoring lint audit fmt build up down logs ps
 
 -include .env
 
@@ -139,6 +139,30 @@ k8s-test: ## Check updates, failures and copies in a test cluster, about 7 minut
 k8s-deploy: ## Install or update the platform on the home server, see docs/kubernetes.md
 	KUBECTL="$(or $(KUBECTL),sudo k3s kubectl)" infra/k8s/deploy.sh home
 
+monitoring-lint: ## Check the manifests of the monitoring (needs make tools)
+	.tools/kubectl kustomize infra/monitoring/ci >/dev/null
+	.tools/kubectl kustomize infra/monitoring/home >infra/k8s/test/rendered.yaml
+	.tools/kubeconform -strict -summary -kubernetes-version 1.37.4 infra/k8s/test/rendered.yaml
+	.tools/kube-linter lint --config infra/k8s/kube-linter.yaml infra/k8s/test/rendered.yaml
+	rm infra/k8s/test/rendered.yaml
+
+# After a failure the cluster and the VPS stay for a look.
+monitoring-test: ## Check the monitoring with a VPS in a container, about 20 minutes (needs make tools)
+	infra/k8s/test/cluster.sh up
+	infra/monitoring/test/install.sh
+	infra/monitoring/test/vps.sh up
+	infra/monitoring/test/access.sh
+	infra/monitoring/test/request.sh
+	infra/monitoring/test/private.sh
+	infra/monitoring/test/failures.sh
+	infra/monitoring/test/fill.sh
+	infra/monitoring/test/panels.sh
+	infra/monitoring/test/vps.sh down
+	infra/k8s/test/cluster.sh down
+
+monitoring: ## Install or update the monitoring on the home server, see docs/monitoring.md
+	KUBECTL="$(or $(KUBECTL),sudo k3s kubectl)" infra/monitoring/lumen-monitor install $(ADDRESS)
+
 lint: ## Run linters and type checks
 	cd backend && go vet ./...
 	cd moderation && go vet ./...
@@ -146,7 +170,7 @@ lint: ## Run linters and type checks
 
 audit: ## Look for secrets and vulnerable dependencies (needs make tools)
 	.tools/gitleaks git --redact --no-banner
-	.tools/trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
+	.tools/trivy fs --ignorefile .trivyignore.yaml --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
 
 fmt: ## Format all code
 	cd backend && gofmt -w .

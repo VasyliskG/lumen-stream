@@ -163,7 +163,7 @@ func (s *Service) create(ctx context.Context, clientID uuid.UUID, in Input) (Che
 	report, err := s.dispatcher.Analyze(ctx, in.Items)
 	if err != nil {
 		if ctx.Err() == nil { // otherwise the client has left, and nothing is broken
-			s.logger.Error("content analysis failed", "client", clientID, "error", err)
+			s.logger.ErrorContext(ctx, "content analysis failed", "client", clientID, "error", err)
 		}
 		return Check{}, false, ErrUnavailable
 	}
@@ -460,7 +460,7 @@ func (s *Service) removeImages(ctx context.Context, id uuid.UUID, prefix string)
 		err = errors.Join(err, s.files.Delete(ctx, key))
 	}
 	if err != nil {
-		s.logger.Warn("images of a failed check may stay in the storage", "prefix", prefix, "error", err)
+		s.logger.WarnContext(ctx, "images of a failed check may stay in the storage", "prefix", prefix, "error", err)
 	}
 }
 

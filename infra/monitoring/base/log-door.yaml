@@ -1,0 +1,74 @@
+# The only thing that the VPS reaches besides the site: it can add lines to the log and ask
+# whether the monitoring is alive. Nobody can read anything here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: log-door
+spec:
+  type: NodePort
+  externalTrafficPolicy: Local # keeps the address of the VPS for the rules of the network
+  selector:
+    app: log-door
+  ports:
+    - port: 8080
+      nodePort: 30090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-door
+  labels:
+    app: log-door
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies would need more memory than the whole namespace has
+  selector:
+    matchLabels:
+      app: log-door
+  template:
+    metadata:
+      labels:
+        app: log-door
+    spec:
+      priorityClassName: monitoring
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: log-door
+          image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+          ports:
+            - containerPort: 8080
+          startupProbe:
+            tcpSocket: &port { port: 8080 }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket: *port
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: *port
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 10m, memory: 10Mi }
+            limits: { cpu: 200m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: log-door }
+        - name: tmp
+          emptyDir: { sizeLimit: 100Mi }

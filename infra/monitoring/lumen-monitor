@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# The monitoring on the home server, see docs/monitoring.md. The platform has to work already.
+#
+#   lumen-monitor install [ADDRESS]   install or update; ADDRESS is the site behind the VPS,
+#                                     https://..., and has to be said only once
+#   lumen-monitor password            show the password of the user "admin"
+#   lumen-monitor status              what runs
+#   lumen-monitor uninstall           remove everything with the numbers and the logs
+#
+#   KUBECTL="sudo k3s kubectl" infra/monitoring/lumen-monitor install
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+read -ra kubectl <<<"${KUBECTL:-kubectl}"
+variant=${VARIANT:-home}
+k() { "${kubectl[@]}" -n monitoring "$@"; }
+fail() {
+  echo "lumen-monitor: $*" >&2
+  exit 1
+}
+
+# The address of the site is not in the repository, so it lives only in the cluster.
+remember_edge() {
+  [[ $1 =~ ^https://[A-Za-z0-9.-]+$ ]] || fail "the address must be like https://example.org"
+  k create configmap edge --dry-run=client -o yaml --from-file=edge.yaml=/dev/stdin <<END | k apply -f -
+- job_name: edge
+  static_configs: [{ targets: ["10.8.0.1:9100"], labels: { server: vps } }]
+  metric_relabel_configs:
+    - source_labels: [__name__]
+      regex: go_.*|promhttp_.*|process_.*|node_scrape_collector_.*|node_disk_(discard|flush|ata|filesystem|device_mapper).*|node_softirqs.*
+      action: drop
+- job_name: edge-site
+  scheme: https
+  metrics_path: /edge-alive
+  scrape_interval: 30s
+  tls_config: { insecure_skip_verify: true } # only whether it answers; the certificate has its own alert
+  static_configs: [{ targets: ["${1#https://}"] }]
+END
+}
+
+install_all() {
+  local manifests again='' edge=''
+  manifests=$(k kustomize "$variant")
+  k get namespace lumen >/dev/null 2>&1 || fail "install the platform first: make k8s-deploy"
+  k apply -f base/namespace.yaml >/dev/null
+  [[ -z ${1:-} ]] || edge=$(remember_edge "$1")
+  if ! k get secret grafana >/dev/null 2>&1; then
+    head -c 18 /dev/urandom | base64 | tr -d '\n' | k create secret generic grafana --from-file=password=/dev/stdin >/dev/null
+  fi
+  # A new bot is read only at the start.
+  ! k get deployment grafana >/dev/null 2>&1 || again=yes
+  "${kubectl[@]}" apply -f - <<<"$manifests" # some rights are in the namespace of the platform
+  # A file that appears later would wait for minutes.
+  [[ -z $edge || $edge == *unchanged ]] || k rollout restart deployment/victoria-metrics >/dev/null
+  [[ -z $again ]] || k rollout restart deployment/grafana >/dev/null
+  for name in deployment/{victoria-metrics,victoria-logs,kube-state-metrics,log-door,grafana} daemonset/{vlagent,node-exporter}; do
+    k rollout status "$name" --timeout=600s
+  done
+  # Old files of settings have other names, nobody uses them any more.
+  k get configmap -o name | grep -E '^configmap/(scrape|log-door|grafana|dashboards)-' |
+    while read -r name; do grep -q "name: ${name#*/}\$" <<<"$manifests" || k delete "$name"; done
+  echo "The panels: http://<this computer>:3300, user admin, the password: lumen-monitor password"
+}
+
+uninstall_all() {
+  "${kubectl[@]}" delete namespace monitoring --ignore-not-found
+  "${kubectl[@]}" delete -f - --ignore-not-found <<<"$(k kustomize "$variant")" 2>/dev/null || true
+  echo "Removed. The platform is not touched."
+}
+
+case ${1:-} in
+  install) install_all "${2:-}" ;;
+  uninstall) uninstall_all ;;
+  password) k get secret grafana -o go-template='{{.data.password | base64decode}}{{"\n"}}' ;;
+  status) k get pods,pvc ;;
+  *)
+    sed -n 's/^#   //p' "$0" >&2
+    exit 1
+    ;;
+esac

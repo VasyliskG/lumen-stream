@@ -1,0 +1,31 @@
+# One failure gives one message and one more when it is over. Grafana forgets what it has sent
+# after five days, so a failure that lasts longer is repeated then.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: owner
+    receivers:
+      - uid: owner
+        type: telegram
+        settings:
+          bottoken: $TELEGRAM_TOKEN
+          chatid: $TELEGRAM_CHAT
+          parse_mode: None
+          disable_web_page_preview: true
+          message: |-
+            {{ if eq .Status "firing" }}🔴{{ else }}🟢 Відновлено:{{ end }}{{ range .Alerts }} {{ .Annotations.summary }}
+            {{ end }}
+muteTimes:
+  - orgId: 1
+    name: always
+    time_intervals: [{ times: [{ start_time: "00:00", end_time: "24:00" }] }]
+policies:
+  - orgId: 1
+    receiver: owner
+    group_by: [alertname]
+    group_wait: 30s
+    group_interval: 1m
+    repeat_interval: 30d
+    routes:
+      # The VPS knows these first and sends them itself, see lumen-edge.
+      - { receiver: owner, object_matchers: [[reporter, "=", vps]], mute_time_intervals: [always] }

@@ -2,12 +2,15 @@
 package httpapi
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/moderation/internal/check"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/client"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/logs"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/ratelimit"
 )
@@ -74,16 +77,23 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter {
 
 // logRequests writes no headers and no query string, because a client can put
 // its key there.
+//
+// It also gives every request its number, the one of the client if there is one, and
+// counts the answers.
 func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		r = r.WithContext(logs.WithRequest(r.Context(), r.Header.Get(logs.Header)))
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		logger.Info("request",
+		took := time.Since(start)
+		// The mux has written the pattern into the request. Without one nothing was found.
+		monitor.Request(cmp.Or(r.Pattern, "other"), rec.status, took)
+		logger.InfoContext(r.Context(), "request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
-			"duration", time.Since(start),
+			"duration", took,
 		)
 	})
 }
@@ -92,7 +102,7 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
-				logger.Error("panic while serving request", "path", r.URL.Path, "panic", v)
+				logger.ErrorContext(r.Context(), "panic while serving request", "path", r.URL.Path, "panic", v)
 				writeError(w, http.StatusInternalServerError, "internal server error")
 			}
 		}()

@@ -1,0 +1,91 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-logs
+spec:
+  selector:
+    app: victoria-logs
+  ports:
+    - port: 9428
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: logs
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 6Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-logs
+  labels:
+    app: victoria-logs
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies cannot use one volume
+  selector:
+    matchLabels:
+      app: victoria-logs
+  template:
+    metadata:
+      labels:
+        app: victoria-logs
+    spec:
+      priorityClassName: monitoring
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: victoria-logs
+          image: victoriametrics/victoria-logs:v1.57.0@sha256:371f181146fcf9c3797f9f0a5dbbde2acf202def80529c455b8e889875ab6e3a
+          args:
+            - -storageDataPath=/data
+            # What comes first: 14 days or the size. Then the oldest day goes away.
+            - -retentionPeriod=14d
+            - -retention.maxDiskSpaceUsageBytes=5GB
+            - -storage.minFreeDiskSpaceBytes=2GB
+            - -memory.allowedBytes=100MB
+            - -search.maxConcurrentRequests=4
+            - -search.maxQueryDuration=20s
+            - -loggerLevel=WARN
+          env:
+            - { name: GOMEMLIMIT, value: 240MiB }
+          ports:
+            - containerPort: 9428
+          startupProbe:
+            httpGet: &health
+              path: /health
+              port: 9428
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 100Mi }
+            limits: { cpu: "1", memory: 280Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: logs }

@@ -39,7 +39,7 @@ func (c *Checker) saveSubtitles(
 	excerpts := make([]subtitle.Excerpt, 0, len(heard))
 	for _, r := range heard {
 		if r.Words == nil {
-			log.Info("no subtitles: a part of the sound was not recognized", "start", r.StartMs)
+			log.InfoContext(ctx, "no subtitles: a part of the sound was not recognized", "start", r.StartMs)
 			return nil
 		}
 		e := subtitle.Excerpt{StartMs: r.StartMs}
@@ -53,7 +53,7 @@ func (c *Checker) saveSubtitles(
 			VideoID: event.VideoID, VideoVersion: event.ContentVersion, Excerpts: excerpts,
 		})
 		if err == nil && !isSaved {
-			log.Warn("the new subtitles are not used: the author has corrected the old ones")
+			log.WarnContext(ctx, "the new subtitles are not used: the author has corrected the old ones")
 		}
 		return err
 	})

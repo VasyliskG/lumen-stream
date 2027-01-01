@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: Service
+metadata: { name: mailbox, namespace: monitoring }
+spec:
+  selector: { app: mailbox }
+  ports: [{ port: 8080 }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: mailbox, namespace: monitoring }
+data:
+  default.conf: |
+    log_format mail escape=none $request_body;
+    # nginx reads the body only to send it on.
+    server { listen 8081; access_log off; location / { return 200 "{}"; } }
+    server { listen 8080; location / { access_log /dev/stdout mail; proxy_pass http://127.0.0.1:8081; } }
+---
+apiVersion: v1
+kind: Pod
+metadata: { name: mailbox, namespace: monitoring, labels: { app: mailbox } }
+spec:
+  automountServiceAccountToken: false
+  securityContext: { runAsNonRoot: true, runAsUser: 101, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: mailbox
+      image: nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
+      resources: { requests: { cpu: 10m, memory: 10Mi }, limits: { cpu: 100m, memory: 30Mi } }
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+      volumeMounts:
+        - { name: config, mountPath: /etc/nginx/conf.d }
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - { name: config, configMap: { name: mailbox } }
+    - { name: tmp, emptyDir: {} }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: mailbox, namespace: monitoring }
+spec:
+  podSelector: { matchLabels: { app: mailbox } }
+  ingress: [{ from: [{ podSelector: { matchLabels: { app: grafana } } }], ports: [{ port: 8080 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: grafana-mailbox, namespace: monitoring }
+spec:
+  podSelector: { matchLabels: { app: grafana } }
+  policyTypes: [Egress]
+  egress: [{ to: [{ podSelector: { matchLabels: { app: mailbox } } }], ports: [{ port: 8080 }] }]
+---
+# The VPS of the tests has an address of the network of Docker and not of the internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: test-vps, namespace: monitoring }
+spec:
+  podSelector: { matchLabels: { app: victoria-metrics } }
+  policyTypes: [Egress]
+  egress: [{ to: [{ ipBlock: { cidr: 172.16.0.0/12 } }], ports: [{ port: 443 }] }]

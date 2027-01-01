@@ -40,6 +40,7 @@ spec:
           image: ghcr.io/vasyliskg/lumen-stream-backend
           ports:
             - containerPort: 8080
+            - { name: metrics, containerPort: 9091 }
           envFrom:
             - configMapRef:
                 name: platform

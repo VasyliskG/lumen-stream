@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VasyliskG/lumen-stream/moderation/internal/logs"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/storage"
 )
@@ -21,6 +22,11 @@ const maxCount = 256
 type Config struct {
 	// Addr is the TCP address the HTTP server listens on, e.g. ":8090".
 	Addr string
+	// MetricsAddr is the address for the monitoring system, closed to everybody else. Empty:
+	// the numbers are not shown.
+	MetricsAddr string
+	// LogJSON makes the log readable for programs also outside of production.
+	LogJSON bool
 	// Env is the deployment environment: "development" or "production".
 	Env string
 	// ShutdownTimeout bounds graceful shutdown of in-flight requests.
@@ -52,10 +58,10 @@ type Config struct {
 
 // Logger returns a logger with a format that fits the environment.
 func (c Config) Logger() *slog.Logger {
-	if c.Env == "production" {
-		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if c.Env == "production" || c.LogJSON {
+		return slog.New(logs.NewHandler(slog.NewJSONHandler(os.Stdout, nil)))
 	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return slog.New(logs.NewHandler(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})))
 }
 
 // Load reads the configuration from the environment and applies defaults.
@@ -63,6 +69,8 @@ func Load() (Config, error) {
 	library := getEnv("MODERATION_ONNX_RUNTIME", "/lib/libonnxruntime.so.1.31.0")
 	cfg := Config{
 		Addr:            getEnv("MODERATION_ADDR", ":8090"),
+		MetricsAddr:     os.Getenv("METRICS_ADDR"),
+		LogJSON:         os.Getenv("LOG_FORMAT") == "json",
 		Env:             getEnv("APP_ENV", "development"),
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),

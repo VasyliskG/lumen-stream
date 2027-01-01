@@ -250,7 +250,7 @@ func (s auditor) change(
 	})
 	if err != nil && done != nil {
 		// The service has the change already, so at least this log must know about it.
-		s.logger.Error("a change in the moderation service is not in the audit log",
+		s.logger.ErrorContext(ctx, "a change in the moderation service is not in the audit log",
 			"actor", actorID, "action", done.action, "target", done.targetID, "error", err)
 	}
 	return err

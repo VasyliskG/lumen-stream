@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+spec:
+  selector:
+    app: kube-state-metrics
+  ports:
+    - port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+  labels:
+    app: kube-state-metrics
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies would need more memory than the whole namespace has
+  selector:
+    matchLabels:
+      app: kube-state-metrics
+  template:
+    metadata:
+      labels:
+        app: kube-state-metrics
+    spec:
+      priorityClassName: monitoring
+      serviceAccountName: kube-state-metrics
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kube-state-metrics
+          image: registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47
+          args:
+            - --resources=pods,deployments,statefulsets,daemonsets
+            - --namespaces=lumen,monitoring
+            - --metric-allowlist=^kube_(deployment_(spec_replicas|status_replicas_available)|statefulset_(replicas|status_replicas_ready)|daemonset_status_(desired_number_scheduled|number_ready)|pod_container_status_(restarts_total|last_terminated_reason|waiting_reason)|pod_container_resource_limits)$
+          env:
+            - { name: GOMEMLIMIT, value: 60MiB }
+          ports:
+            - containerPort: 8080
+          startupProbe:
+            httpGet: &health
+              path: /livez
+              port: 8080
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 10m, memory: 30Mi }
+            limits: { cpu: 200m, memory: 80Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-state-metrics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lumen-monitoring-state
+  namespace: lumen
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list, watch] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lumen-monitoring-state
+  namespace: lumen
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: lumen-monitoring-state }
+subjects:
+  - { kind: ServiceAccount, name: kube-state-metrics, namespace: monitoring }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lumen-monitoring-state
+  namespace: monitoring
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [list, watch] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lumen-monitoring-state
+  namespace: monitoring
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: lumen-monitoring-state }
+subjects:
+  - { kind: ServiceAccount, name: kube-state-metrics, namespace: monitoring }

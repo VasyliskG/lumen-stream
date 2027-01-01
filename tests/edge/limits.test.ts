@@ -213,6 +213,23 @@ test('a warning comes once, the first month is shorter', () => {
   assert.match(run('usage').text, new RegExp(`of ${Math.floor(25000 / days) / 10} GB`));
 });
 
+test('home that is silent gives one warning, and one more when it is back', () => {
+  const look = (more: Record<string, string>) => {
+    configure({ EDGE_HOME_KEY: `${'A'.repeat(43)}=`, ...more });
+    const { status, text } = run('look');
+    assert.equal(status, 0, text);
+    return text;
+  };
+  const silent = { HOME_UPSTREAM: 'home:1' };
+  assert.equal(look({}), '');
+  assert.equal(look(silent), '', 'a short break is not a failure');
+  inServer('sh', '-c', 'echo "$(($(date +%s) - 300)) no" >/var/lib/lumen-edge/home-silent');
+  assert.match(look(silent), /home does not answer: its computer is off or the tunnel is broken/);
+  assert.equal(look(silent), '');
+  assert.match(look({}), /home answers again after 5 min/);
+  assert.equal(look({}), '');
+});
+
 test('everything together stays below 200 Mbit/s, and SSH answers', async () => {
   const path = segment('speed');
   assert.equal(get(path).status, 200);
