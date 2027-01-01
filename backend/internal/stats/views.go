@@ -134,7 +134,7 @@ func sumViews(ownerID uuid.UUID, views []view) Views {
 // daily returns every day of the period, also those without views.
 func daily(p Period, views []view) []Day {
 	starts := p.starts()
-	days := make([]Day, 0, p.days)
+	var days []Day
 	for _, date := range p.dates() {
 		days = append(days, Day{Date: date})
 	}

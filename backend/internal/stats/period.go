@@ -119,9 +119,9 @@ func (p Period) from(beginning time.Time) Period {
 
 // starts returns the first moment of every day.
 func (p Period) starts() []time.Time {
-	starts := make([]time.Time, p.days)
-	for i := range starts {
-		starts[i] = midnight(p.first, i)
+	var starts []time.Time
+	for i := range p.days {
+		starts = append(starts, midnight(p.first, i))
 	}
 	return starts
 }
@@ -129,9 +129,9 @@ func (p Period) starts() []time.Time {
 // dates returns the names of the days.
 func (p Period) dates() []string {
 	year, month, day := p.first.Date()
-	dates := make([]string, p.days)
-	for i := range dates {
-		dates[i] = time.Date(year, month, day+i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	var dates []string
+	for i := range p.days {
+		dates = append(dates, time.Date(year, month, day+i, 0, 0, 0, 0, time.UTC).Format(time.DateOnly))
 	}
 	return dates
 }
