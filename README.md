@@ -93,6 +93,8 @@ The API server reads its settings from environment variables:
 | --- | --- | --- |
 | `API_ADDR` | `:8080` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
+| `METRICS_ADDR` | | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed |
+| `LOG_FORMAT` | | `json` writes JSON logs also in development |
 | `PREPARE_ON_START` | `true` | `false` leaves the migrations to the command `api prepare`, which also creates the bucket and runs once before several copies start |
 | `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string. `pool_max_conns` in it limits the connections of one process; without it the limit is the number of processor cores, at least 4. In Docker it is 24 for `api` and `worker` and 8 for the moderation service. All processes together must leave some of the 100 connections of PostgreSQL for a backup and for a manual connection |
@@ -254,6 +256,8 @@ A new analyzer implements the `Analyzer` interface in `moderation/internal/analy
 | --- | --- | --- |
 | `MODERATION_ADDR` | `:8090` | listen address |
 | `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
+| `METRICS_ADDR` | | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed |
+| `LOG_FORMAT` | | `json` writes JSON logs also in development |
 | `PREPARE_ON_START` | `true` | `false` leaves the database, the migrations and the bucket to the command `moderation prepare`, which runs once before several copies start |
 | `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
 | `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
@@ -371,6 +375,10 @@ make k8s-deploy   # install or update the home server
 ```
 
 Installation, updates, return to the previous version, copies of the database and measurements: [docs/kubernetes.md](docs/kubernetes.md).
+
+### Monitoring
+
+Panels, logs of both servers and messages about failures: `make monitoring`, see [docs/monitoring.md](docs/monitoring.md).
 
 ### Security
 

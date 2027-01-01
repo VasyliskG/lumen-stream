@@ -79,8 +79,8 @@ The home server has no public IPv4 address, so it begins the connection itself, 
    | Certificate | `sudo lumen-edge usage` | `Certificate: 89 days` |
    | Closed mode | open the site from a phone without Wi-Fi | HTTPS and a question about the code |
    | Uploads and links | sign in, upload a short video, watch it | it plays, the address of files is `https://` |
-   | Viewers do not share a limit | `k logs deployment/web --tail=5` after opening the site | the last address of a line is the one of the phone, not `10.8.0.1` |
-   | Home is closed | on the VPS: `for p in 22 6443 10250 30080; do timeout 2 bash -c "</dev/tcp/10.8.0.2/$p" 2>/dev/null && echo $p; done` | only `30080` |
+   | Viewers do not share a limit | `k logs deployment/web --tail=5` after opening the site | a line begins with the network of the phone, for example `203.0.113.0`, not with `10.8.0.1` |
+   | Home is closed | on the VPS: `for p in 22 3300 6443 10250 30080; do timeout 2 bash -c "</dev/tcp/10.8.0.2/$p" 2>/dev/null && echo $p; done` | only `30080` |
    | Recovery | restart both servers, one after another | the site is back within three minutes |
 
 ### The way back
@@ -92,14 +92,14 @@ The home server has no public IPv4 address, so it begins the connection itself, 
 ## HTTPS
 
 - The certificate is from Let's Encrypt. It checks the name through port 80, so the VPS has no key of the DNS. This address works in the closed mode too.
-- A timer looks at it every hour, and a new certificate comes when less than 30 days are left. nginx takes it without closing connections. Below 10 days there is a warning every day, also to `EDGE_NOTIFY_URL`. After the limit of a month port 80 is closed, so a new certificate waits for the next month.
+- A timer looks at it every hour, and a new certificate comes when less than 30 days are left. nginx takes it without closing connections. Below 10 days there is one warning, and one more message when a new one has come. After the limit of a month port 80 is closed, so a new certificate waits for the next month.
 - Until the first certificate comes, the gateway uses a temporary one, and browsers show a warning.
 - HTTP leads to HTTPS. TLS 1.2 and 1.3, HTTP/2 and HTTP/3; the limits below count requests, so they are the same for all of them.
 - `sudo lumen-edge certificate` asks at once, `journalctl -u lumen-edge-certificate` shows why it did not work.
 
 ## The tunnel
 
-- **What the VPS can reach.** Only `10.8.0.2:<port of the site>` and ping. Rules of nftables in the printed file drop everything else before k3s changes addresses of packets: SSH, k3s, other services, the home network. They stand at home, so a broken VPS cannot remove them. They start before the tunnel, and without them it does not start.
+- **What the VPS can reach.** Only `10.8.0.2:<port of the site>`, the port 30090, where it adds its log to the [monitoring](monitoring.md), and ping. In the other direction home takes the numbers of the VPS from `10.8.0.1:9100`. Rules of nftables in the printed file drop everything else before k3s changes addresses of packets: SSH, k3s, other services, the home network. They stand at home, so a broken VPS cannot remove them. They start before the tunnel, and without them it does not start.
 - **`nft flush ruleset` at home removes them,** and so does a restart of `nftables.service`. Run `sudo systemctl restart wg-quick@lumen-edge` after it.
 - **Recovery.** Home sends a packet every 25 seconds, so a new address of home is known within that time. After a restart of the VPS home begins a new session within two and a half minutes: WireGuard keeps the old one for two.
 - **The size of a packet (MTU) is 1420.** WireGuard adds 60 bytes over IPv4, so the way needs 1480. An ordinary connection has 1500, and PPPoE, which many providers use, 1492. It must be written down: Lightsail has 9001 on its own network card, and `wg-quick` would take that. To check the way from home: `ping -M do -s 1452 <static IP>` is a packet of 1480 bytes. If it does not pass, find the largest that does, set `EDGE_TUNNEL_MTU` to that size plus 28 minus 60, repeat `lumen-edge tunnel` and replace the file at home.
@@ -117,7 +117,9 @@ journalctl -u lumen-edge                # warnings; journalctl CONTAINER_NAME=lu
 
 For the day of the defense: look at `usage` the day before, `open` until the evening, watch one video from a phone, and after it check `usage` again. The site closes by itself.
 
-All settings are in `/etc/lumen-edge/edge.conf`. Limits of traffic change within ten seconds, the rest after `sudo lumen-edge apply`. With `EDGE_NOTIFY_URL` warnings also come to a phone, for example through a secret topic of ntfy.sh.
+All settings are in `/etc/lumen-edge/edge.conf`. Limits of traffic change within ten seconds, the rest after `sudo lumen-edge apply`. With `EDGE_NOTIFY_URL` warnings also come to a phone, for example through a secret topic of ntfy.sh, and with `EDGE_TELEGRAM_TOKEN` and `EDGE_TELEGRAM_CHAT` from a bot of Telegram. When home is silent for a minute, there is a warning too.
+
+To see the log and the numbers of this server at home: `sudo lumen-edge monitoring on`, more in [monitoring.md](monitoring.md).
 
 ## Closed mode
 
@@ -185,6 +187,7 @@ At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 
 `make edge-test` runs in CI and needs only Docker:
 
 - `guard.test.ts`: closed mode, limits for an address, 30 viewers next to a program that takes everything;
+- `log.test.ts`: what nginx writes about a viewer, one number of a request on both servers;
 - `limits.test.ts`: the real counter, firewall and speed limit in a container, a new day and a new month;
 - `https.test.ts`: a certificate from Pebble, a small copy of Let's Encrypt, its change during a download, and the same rules for HTTP/1.1, HTTP/2 and HTTP/3;
 - `tunnel.test.ts`: the tunnel between two containers with the printed settings, a broken VPS, a new address and restarts. It takes three minutes, because it waits for WireGuard;
