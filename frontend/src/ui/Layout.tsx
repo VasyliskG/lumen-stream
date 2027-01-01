@@ -107,6 +107,10 @@ function Account() {
               {t.studio.addVideo}
             </Link>
           )}
+          <Link to="/community" className="menu-item">
+            <Icon name="community" />
+            {t.community.title}
+          </Link>
           <Link to="/playlists" className="menu-item">
             <Icon name="playlists" />
             {t.common.playlists}

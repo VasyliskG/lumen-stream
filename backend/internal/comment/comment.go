@@ -1,4 +1,4 @@
-// Package comment keeps the comments of videos. A new or edited comment waits
+// Package comment keeps the comments of videos and posts. A new or edited comment waits
 // for the content check, and until then only its author sees it. Replies make
 // threads of one level: a reply to a reply belongs to the same thread.
 package comment
@@ -79,13 +79,13 @@ func NewService(pool *pgxpool.Pool) *Service {
 	return &Service{pool: pool, q: commentdb.New(pool)}
 }
 
-// List returns a page of the first-level comments of a video the viewer may
+// List returns a page of the first-level comments of a video or a post the viewer may
 // see, newest first, and the position of the next page.
-func (s *Service) List(ctx context.Context, viewer video.Viewer, videoID uuid.UUID, before *page.Position, limit int32) ([]Comment, *page.Position, error) {
-	if err := video.CheckWatchable(ctx, s.pool, viewer, videoID); err != nil {
+func (s *Service) List(ctx context.Context, viewer video.Viewer, on Target, before *page.Position, limit int32) ([]Comment, *page.Position, error) {
+	if err := on.check(ctx, s.pool, viewer); err != nil {
 		return nil, nil, err
 	}
-	params := commentdb.ListThreadsParams{VideoID: videoID, ViewerID: viewer.ID, MaxRows: limit + 1}
+	params := commentdb.ListThreadsParams{TargetID: on.ID(), ViewerID: viewer.ID, MaxRows: limit + 1}
 	if before != nil {
 		params.BeforeID, params.BeforeTime = &before.ID, &before.Time
 	}
@@ -103,12 +103,17 @@ func (s *Service) List(ctx context.Context, viewer video.Viewer, videoID uuid.UU
 	return comments, next, nil
 }
 
-// Get returns a first-level comment of the video, as List would show it.
-func (s *Service) Get(ctx context.Context, viewer video.Viewer, videoID, id uuid.UUID) (Comment, error) {
-	if err := video.CheckWatchable(ctx, s.pool, viewer, videoID); err != nil {
+// CheckTarget returns an error unless the viewer may see the target with its comments.
+func (s *Service) CheckTarget(ctx context.Context, viewer video.Viewer, on Target) error {
+	return on.check(ctx, s.pool, viewer)
+}
+
+// Get returns a first-level comment of the target, as List would show it.
+func (s *Service) Get(ctx context.Context, viewer video.Viewer, on Target, id uuid.UUID) (Comment, error) {
+	if err := on.check(ctx, s.pool, viewer); err != nil {
 		return Comment{}, err
 	}
-	rows, err := s.q.ListThreads(ctx, commentdb.ListThreadsParams{VideoID: videoID, ViewerID: viewer.ID, ID: &id, MaxRows: 1})
+	rows, err := s.q.ListThreads(ctx, commentdb.ListThreadsParams{TargetID: on.ID(), ViewerID: viewer.ID, ID: &id, MaxRows: 1})
 	if err != nil {
 		return Comment{}, fmt.Errorf("get thread: %w", err)
 	}
@@ -121,9 +126,9 @@ func (s *Service) Get(ctx context.Context, viewer video.Viewer, videoID, id uuid
 // ListReplies returns a page of replies of a thread the viewer may see, oldest
 // first, and the position of the next page.
 func (s *Service) ListReplies(
-	ctx context.Context, viewer video.Viewer, videoID, threadID uuid.UUID, after *page.Position, limit int32,
+	ctx context.Context, viewer video.Viewer, on Target, threadID uuid.UUID, after *page.Position, limit int32,
 ) ([]Comment, *page.Position, error) {
-	if _, err := s.Get(ctx, viewer, videoID, threadID); err != nil {
+	if _, err := s.Get(ctx, viewer, on, threadID); err != nil {
 		return nil, nil, err
 	}
 	params := commentdb.ListRepliesParams{ThreadID: threadID, ViewerID: viewer.ID, MaxRows: limit + 1}
@@ -145,9 +150,9 @@ func (s *Service) ListReplies(
 }
 
 // Add stores a comment of the viewer and asks to check it. With replyTo it is an
-// answer to a published comment of the same video.
+// answer to a published comment of the same target.
 func (s *Service) Add(
-	ctx context.Context, viewer video.Viewer, videoID uuid.UUID, body string, replyTo *uuid.UUID,
+	ctx context.Context, viewer video.Viewer, on Target, body string, replyTo *uuid.UUID,
 ) (Comment, error) {
 	if viewer.ID == nil {
 		return Comment{}, errors.New("viewer must be signed in")
@@ -158,23 +163,23 @@ func (s *Service) Add(
 	}
 	var id uuid.UUID
 	err = database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := video.CheckWatchable(ctx, tx, viewer, videoID); err != nil {
+		if err := on.check(ctx, tx, viewer); err != nil {
 			return err
 		}
 		q := s.q.WithTx(tx)
 		var threadID *uuid.UUID
 		if replyTo != nil {
-			id, err := lockReplyTarget(ctx, q, videoID, *replyTo)
+			id, err := lockReplyTarget(ctx, q, on, *replyTo)
 			if err != nil {
 				return err
 			}
 			threadID = &id
 		}
 		row, err := q.CreateComment(ctx, commentdb.CreateCommentParams{
-			VideoID: videoID, AuthorID: *viewer.ID, Body: body, ParentID: threadID, ReplyToID: replyTo,
+			VideoID: on.VideoID, PostID: on.PostID, AuthorID: *viewer.ID, Body: body, ParentID: threadID, ReplyToID: replyTo,
 		})
 		if database.ForeignKeyViolation(err) != "" {
-			return video.ErrNotFound // deleted after the check
+			return on.notFound() // deleted after the check
 		}
 		if err != nil {
 			return fmt.Errorf("create comment: %w", err)
@@ -189,11 +194,11 @@ func (s *Service) Add(
 }
 
 // lockReplyTarget returns the thread of a comment that can be answered.
-func lockReplyTarget(ctx context.Context, q *commentdb.Queries, videoID, id uuid.UUID) (uuid.UUID, error) {
+func lockReplyTarget(ctx context.Context, q *commentdb.Queries, on Target, id uuid.UUID) (uuid.UUID, error) {
 	if err := q.LockThreadOf(ctx, id); err != nil {
 		return uuid.Nil, fmt.Errorf("lock thread: %w", err)
 	}
-	threadID, err := q.LockReplyTarget(ctx, commentdb.LockReplyTargetParams{ID: id, VideoID: videoID})
+	threadID, err := q.LockReplyTarget(ctx, commentdb.LockReplyTargetParams{ID: id, TargetID: on.ID()})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNotFound
 	}
@@ -245,8 +250,8 @@ func (s *Service) Delete(ctx context.Context, viewer video.Viewer, id uuid.UUID)
 	})
 }
 
-// changeOwn locks a comment of the viewer under a video the viewer still may
-// see and runs fn in the same transaction.
+// changeOwn locks a comment of the viewer under a video or a post the viewer still
+// may see and runs fn in the same transaction.
 func (s *Service) changeOwn(ctx context.Context, viewer video.Viewer, id uuid.UUID,
 	fn func(pgx.Tx, *commentdb.Queries, commentdb.LockOwnCommentRow) error,
 ) error {
@@ -265,7 +270,7 @@ func (s *Service) changeOwn(ctx context.Context, viewer video.Viewer, id uuid.UU
 		if err != nil {
 			return fmt.Errorf("lock comment: %w", err)
 		}
-		if err := video.CheckWatchable(ctx, tx, viewer, old.VideoID); err != nil {
+		if err := (Target{VideoID: old.VideoID, PostID: old.PostID}).check(ctx, tx, viewer); err != nil {
 			return err
 		}
 		return fn(tx, q, old)

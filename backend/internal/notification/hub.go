@@ -13,7 +13,7 @@ import (
 
 // Browsers open about six HTTP/1.1 connections to a site, and all tabs share
 // them. The web client has one stream with notifications for all its tabs and one
-// with comments for each visible video, so together they take at most four.
+// with comments for each visible video or post, so together they take at most four.
 const (
 	// One stream for a browser, so this is the number of browsers and devices.
 	maxUserStreams    = 8
@@ -33,10 +33,10 @@ type Hub struct {
 
 	mu      sync.Mutex
 	stopped bool
-	// Streams by what they listen to, a user or a video.
-	users  map[uuid.UUID]map[*Stream]struct{}
-	videos map[uuid.UUID]map[*Stream]struct{}
-	// commentStreams is the number of streams in videos for each user.
+	// Streams by what they listen to: a user, or a video or a post with comments.
+	users map[uuid.UUID]map[*Stream]struct{}
+	pages map[uuid.UUID]map[*Stream]struct{}
+	// commentStreams is the number of streams in pages for each user.
 	commentStreams map[uuid.UUID]int
 }
 
@@ -44,8 +44,8 @@ type Hub struct {
 func NewHub(rdb *redis.Client, logger *slog.Logger) *Hub {
 	return &Hub{
 		rdb: rdb, logger: logger,
-		users:  map[uuid.UUID]map[*Stream]struct{}{},
-		videos: map[uuid.UUID]map[*Stream]struct{}{},
+		users: map[uuid.UUID]map[*Stream]struct{}{},
+		pages: map[uuid.UUID]map[*Stream]struct{}{},
 
 		commentStreams: map[uuid.UUID]int{},
 	}
@@ -53,9 +53,9 @@ func NewHub(rdb *redis.Client, logger *slog.Logger) *Hub {
 
 // Stream collects events for one open connection.
 type Stream struct {
-	hub     *Hub
-	userID  uuid.UUID
-	videoID uuid.UUID // set only in a stream with comments
+	hub    *Hub
+	userID uuid.UUID
+	pageID uuid.UUID // the video or the post, set only in a stream with comments
 
 	wake    chan struct{}
 	done    chan struct{}
@@ -100,10 +100,10 @@ func (h *Hub) OpenUser(userID uuid.UUID) (*Stream, error) {
 	return h.open(&Stream{hub: h, userID: userID})
 }
 
-// OpenComments starts a stream with the comments of a video. The caller checks
+// OpenComments starts a stream with the comments of a video or a post. The caller checks
 // that the user may see it.
-func (h *Hub) OpenComments(userID, videoID uuid.UUID) (*Stream, error) {
-	return h.open(&Stream{hub: h, userID: userID, videoID: videoID})
+func (h *Hub) OpenComments(userID, pageID uuid.UUID) (*Stream, error) {
+	return h.open(&Stream{hub: h, userID: userID, pageID: pageID})
 }
 
 func (h *Hub) open(s *Stream) (*Stream, error) {
@@ -113,8 +113,8 @@ func (h *Hub) open(s *Stream) (*Stream, error) {
 	if h.stopped {
 		return nil, ErrStopped
 	}
-	if s.videoID == uuid.Nil && len(h.users[s.userID]) >= maxUserStreams ||
-		s.videoID != uuid.Nil && h.commentStreams[s.userID] >= maxCommentStreams {
+	if s.pageID == uuid.Nil && len(h.users[s.userID]) >= maxUserStreams ||
+		s.pageID != uuid.Nil && h.commentStreams[s.userID] >= maxCommentStreams {
 		return nil, ErrTooManyStreams
 	}
 	index, key := s.place()
@@ -122,24 +122,28 @@ func (h *Hub) open(s *Stream) (*Stream, error) {
 		index[key] = map[*Stream]struct{}{}
 	}
 	index[key][s] = struct{}{}
-	if s.videoID != uuid.Nil {
+	if s.pageID != uuid.Nil {
 		h.commentStreams[s.userID]++
 	}
 	return s, nil
 }
 
 func (s *Stream) place() (index map[uuid.UUID]map[*Stream]struct{}, key uuid.UUID) {
-	if s.videoID == uuid.Nil {
+	if s.pageID == uuid.Nil {
 		return s.hub.users, s.userID
 	}
-	return s.hub.videos, s.videoID
+	return s.hub.pages, s.pageID
 }
 
 func (h *Hub) deliver(sig signal) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if sig.Event.Name == eventComment {
-		for s := range h.videos[sig.Event.VideoID] {
+		id := sig.Event.VideoID
+		if sig.Event.PostID != uuid.Nil {
+			id = sig.Event.PostID
+		}
+		for s := range h.pages[id] {
 			if len(sig.UserIDs) == 0 || sig.UserIDs[0] == s.userID {
 				s.addLocked(sig.Event)
 			}
@@ -156,7 +160,7 @@ func (h *Hub) deliver(sig signal) {
 func (h *Hub) syncAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, index := range []map[uuid.UUID]map[*Stream]struct{}{h.users, h.videos} {
+	for _, index := range []map[uuid.UUID]map[*Stream]struct{}{h.users, h.pages} {
 		for _, streams := range index {
 			for s := range streams {
 				s.addLocked(Event{Name: eventSync})
@@ -169,7 +173,7 @@ func (h *Hub) stop() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.stopped = true
-	for _, index := range []map[uuid.UUID]map[*Stream]struct{}{h.users, h.videos} {
+	for _, index := range []map[uuid.UUID]map[*Stream]struct{}{h.users, h.pages} {
 		for _, streams := range index {
 			for s := range streams {
 				close(s.done)
@@ -219,7 +223,7 @@ func (s *Stream) Close() {
 	if len(index[key]) == 0 {
 		delete(index, key)
 	}
-	if s.videoID == uuid.Nil {
+	if s.pageID == uuid.Nil {
 		return
 	}
 	s.hub.commentStreams[s.userID]--

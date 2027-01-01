@@ -36,7 +36,7 @@ func newCommentEnv(t *testing.T) *commentEnv {
 
 func (e *commentEnv) add(body string) uuid.UUID {
 	e.t.Helper()
-	c, err := e.comments.Add(e.ctx, e.author, e.video, body, nil)
+	c, err := e.comments.Add(e.ctx, e.author, comment.Target{VideoID: &e.video}, body, nil)
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func (e *commentEnv) checkComment(id uuid.UUID, version int32, a answer) {
 // list returns the statuses of the comments that the viewer sees.
 func (e *commentEnv) list(viewer video.Viewer) map[uuid.UUID]comment.Status {
 	e.t.Helper()
-	comments, _, err := e.comments.List(e.ctx, viewer, e.video, nil, 100)
+	comments, _, err := e.comments.List(e.ctx, viewer, comment.Target{VideoID: &e.video}, nil, 100)
 	if err != nil {
 		e.t.Fatal(err)
 	}

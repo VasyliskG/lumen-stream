@@ -30,6 +30,24 @@ func (q *Queries) AddLike(ctx context.Context, arg AddLikeParams) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const addPostLike = `-- name: AddPostLike :execrows
+INSERT INTO post_likes (user_id, post_id) VALUES ($1, $2)
+ON CONFLICT DO NOTHING
+`
+
+type AddPostLikeParams struct {
+	UserID uuid.UUID
+	PostID uuid.UUID
+}
+
+func (q *Queries) AddPostLike(ctx context.Context, arg AddPostLikeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, addPostLike, arg.UserID, arg.PostID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const changeLikeCount = `-- name: ChangeLikeCount :exec
 UPDATE videos SET like_count = like_count + $1::bigint WHERE id = $2
 `
@@ -41,6 +59,20 @@ type ChangeLikeCountParams struct {
 
 func (q *Queries) ChangeLikeCount(ctx context.Context, arg ChangeLikeCountParams) error {
 	_, err := q.db.Exec(ctx, changeLikeCount, arg.Delta, arg.ID)
+	return err
+}
+
+const changePostLikeCount = `-- name: ChangePostLikeCount :exec
+UPDATE posts SET like_count = like_count + $1::bigint WHERE id = $2
+`
+
+type ChangePostLikeCountParams struct {
+	Delta int64
+	ID    uuid.UUID
+}
+
+func (q *Queries) ChangePostLikeCount(ctx context.Context, arg ChangePostLikeCountParams) error {
+	_, err := q.db.Exec(ctx, changePostLikeCount, arg.Delta, arg.ID)
 	return err
 }
 
@@ -121,6 +153,23 @@ type RemoveLikeParams struct {
 
 func (q *Queries) RemoveLike(ctx context.Context, arg RemoveLikeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, removeLike, arg.UserID, arg.VideoID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const removePostLike = `-- name: RemovePostLike :execrows
+DELETE FROM post_likes WHERE user_id = $1 AND post_id = $2
+`
+
+type RemovePostLikeParams struct {
+	UserID uuid.UUID
+	PostID uuid.UUID
+}
+
+func (q *Queries) RemovePostLike(ctx context.Context, arg RemovePostLikeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, removePostLike, arg.UserID, arg.PostID)
 	if err != nil {
 		return 0, err
 	}

@@ -1,4 +1,4 @@
-// Package social keeps the likes of videos and the subscriptions to channels.
+// Package social keeps the likes of videos and posts and the subscriptions to channels.
 package social
 
 import (
@@ -12,6 +12,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social/socialdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -43,37 +44,82 @@ func NewService(pool *pgxpool.Pool) *Service {
 // Like adds the like of the viewer to a video the viewer may see. A second like
 // changes nothing, so the client can repeat the request safely.
 func (s *Service) Like(ctx context.Context, viewer video.Viewer, videoID uuid.UUID) error {
-	return s.changeLike(ctx, viewer, videoID, 1)
+	return s.changeLike(ctx, viewer, videoID, videoLikes, 1)
 }
 
 // Unlike removes the like. Removing a missing like changes nothing.
 func (s *Service) Unlike(ctx context.Context, viewer video.Viewer, videoID uuid.UUID) error {
-	return s.changeLike(ctx, viewer, videoID, -1)
+	return s.changeLike(ctx, viewer, videoID, videoLikes, -1)
+}
+
+// LikePost is Like for a community post.
+func (s *Service) LikePost(ctx context.Context, viewer video.Viewer, postID uuid.UUID) error {
+	return s.changeLike(ctx, viewer, postID, postLikes, 1)
+}
+
+// UnlikePost is Unlike for a community post.
+func (s *Service) UnlikePost(ctx context.Context, viewer video.Viewer, postID uuid.UUID) error {
+	return s.changeLike(ctx, viewer, postID, postLikes, -1)
+}
+
+// likes tells where the likes of one kind of content are.
+type likes struct {
+	check       func(ctx context.Context, tx pgx.Tx, viewer video.Viewer, id uuid.UUID) error
+	notFound    error
+	add, remove func(q *socialdb.Queries, ctx context.Context, userID, id uuid.UUID) (int64, error)
+	count       func(q *socialdb.Queries, ctx context.Context, id uuid.UUID, delta int64) error
+}
+
+var videoLikes = likes{
+	check: func(ctx context.Context, tx pgx.Tx, viewer video.Viewer, id uuid.UUID) error {
+		return video.CheckWatchable(ctx, tx, viewer, id)
+	},
+	notFound: video.ErrNotFound,
+	add: func(q *socialdb.Queries, ctx context.Context, userID, id uuid.UUID) (int64, error) {
+		return q.AddLike(ctx, socialdb.AddLikeParams{UserID: userID, VideoID: id})
+	},
+	remove: func(q *socialdb.Queries, ctx context.Context, userID, id uuid.UUID) (int64, error) {
+		return q.RemoveLike(ctx, socialdb.RemoveLikeParams{UserID: userID, VideoID: id})
+	},
+	count: func(q *socialdb.Queries, ctx context.Context, id uuid.UUID, delta int64) error {
+		return q.ChangeLikeCount(ctx, socialdb.ChangeLikeCountParams{ID: id, Delta: delta})
+	},
+}
+
+var postLikes = likes{
+	check: func(ctx context.Context, tx pgx.Tx, viewer video.Viewer, id uuid.UUID) error {
+		return post.CheckVisible(ctx, tx, viewer, id)
+	},
+	notFound: post.ErrNotFound,
+	add: func(q *socialdb.Queries, ctx context.Context, userID, id uuid.UUID) (int64, error) {
+		return q.AddPostLike(ctx, socialdb.AddPostLikeParams{UserID: userID, PostID: id})
+	},
+	remove: func(q *socialdb.Queries, ctx context.Context, userID, id uuid.UUID) (int64, error) {
+		return q.RemovePostLike(ctx, socialdb.RemovePostLikeParams{UserID: userID, PostID: id})
+	},
+	count: func(q *socialdb.Queries, ctx context.Context, id uuid.UUID, delta int64) error {
+		return q.ChangePostLikeCount(ctx, socialdb.ChangePostLikeCountParams{ID: id, Delta: delta})
+	},
 }
 
 // changeLike keeps like_count equal to the number of likes: the counter moves
 // only when a row was really added or removed, in the same transaction.
-func (s *Service) changeLike(ctx context.Context, viewer video.Viewer, videoID uuid.UUID, delta int64) error {
+func (s *Service) changeLike(ctx context.Context, viewer video.Viewer, id uuid.UUID, of likes, delta int64) error {
 	if viewer.ID == nil {
 		return errors.New("viewer must be signed in")
 	}
 	return database.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := video.CheckWatchable(ctx, tx, viewer, videoID); err != nil {
+		if err := of.check(ctx, tx, viewer, id); err != nil {
 			return err
 		}
 		q := s.q.WithTx(tx)
-		key := socialdb.AddLikeParams{UserID: *viewer.ID, VideoID: videoID}
-		var (
-			n   int64
-			err error
-		)
-		if delta > 0 {
-			n, err = q.AddLike(ctx, key)
-		} else {
-			n, err = q.RemoveLike(ctx, socialdb.RemoveLikeParams(key))
+		change := of.add
+		if delta < 0 {
+			change = of.remove
 		}
+		n, err := change(q, ctx, *viewer.ID, id)
 		if database.ForeignKeyViolation(err) != "" {
-			return video.ErrNotFound // deleted after the check
+			return of.notFound // deleted after the check
 		}
 		if err != nil {
 			return fmt.Errorf("save like: %w", err)
@@ -81,7 +127,7 @@ func (s *Service) changeLike(ctx context.Context, viewer video.Viewer, videoID u
 		if n == 0 {
 			return nil
 		}
-		if err := q.ChangeLikeCount(ctx, socialdb.ChangeLikeCountParams{ID: videoID, Delta: delta}); err != nil {
+		if err := of.count(q, ctx, id, delta); err != nil {
 			return fmt.Errorf("count likes: %w", err)
 		}
 		return nil

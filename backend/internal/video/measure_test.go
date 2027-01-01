@@ -33,6 +33,9 @@ func TestSizeOfVideos(t *testing.T) {
 	e.wantSize("processed", lying, 320, 180, false)
 
 	// The videos look like those from before the migration. One has a size already.
+	for _, id := range []uuid.UUID{upright, lying, broken} {
+		e.makeOld(id)
+	}
 	e.exec("UPDATE videos SET width = NULL, height = NULL, is_short = false")
 	e.exec("UPDATE videos SET width = 1, height = 1 WHERE id = $1", lying)
 	for _, key := range e.keys(broken) {

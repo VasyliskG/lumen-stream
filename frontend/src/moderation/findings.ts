@@ -99,7 +99,7 @@ export function summaryOf(t: Messages, item: QueueItem): string {
 export function hasSensitiveFrames({ findings, reports, appeal, hasDetails }: QueueItem): boolean {
   return (
     !hasDetails ||
-    findings.some(({ label }) => label === 'frame') ||
+    findings.some(({ label }) => label === 'frame' || label === 'image') ||
     Boolean(reports?.reasons.some(({ reason }) => !harmless.includes(reason))) ||
     // The words of a moderator can be about anything.
     Boolean(

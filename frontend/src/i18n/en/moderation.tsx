@@ -33,6 +33,9 @@ export const moderation: Messages['moderation'] = {
     tags: 'Tags',
     comment: 'Comment',
     frame: 'Frames',
+    post: 'Text of the post',
+    option: 'Answer of the poll',
+    image: 'Images',
     audio: 'Sound',
     subtitles: 'Subtitles',
   },
@@ -60,11 +63,13 @@ export const moderation: Messages['moderation'] = {
   // One item of the queue
   untitled: 'Untitled',
   comment: 'Comment',
+  toPost: 'Go to the post',
   toVideo: 'Go to the video',
   contentTypes: {
     video: 'Video',
     channel: 'Channel',
     playlist: 'Playlist',
+    post: 'Post',
     subtitles: 'Subtitles',
   },
   names: {
@@ -73,6 +78,7 @@ export const moderation: Messages['moderation'] = {
     playlist: (title) => `playlist “${title}”`,
   },
   commentName: (author) => `comment by ${author}`,
+  postName: (author) => `post by ${author}`,
   subtitlesName: (author) => `subtitles by ${author}`,
   whyInQueue: 'Why it is in the queue',
   heard: 'Said in the video',

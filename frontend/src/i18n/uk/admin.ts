@@ -180,11 +180,13 @@ export const admin = {
   things: {
     video: (target: string) => `відео «${target}»`,
     comment: (author: string) => `коментар, автор ${author}`,
+    post: (channel: string) => `допис каналу ${channel}`,
     channel: (target: string) => `назву й опис каналу ${target}`,
     playlist: (owner: string) => `назву плейлиста, власник ${owner}`,
   },
   decidedVideo: (target: string) => `Ухвалено рішення про відео «${target}»`,
   decidedComment: (author: string) => `Ухвалено рішення про коментар, автор ${author}`,
+  decidedPost: (channel: string) => `Ухвалено рішення про допис каналу ${channel}`,
   decidedChannel: (target: string) => `Ухвалено рішення про назву й опис каналу ${target}`,
   decidedPlaylist: (owner: string) => `Ухвалено рішення про назву плейлиста, власник ${owner}`,
   decidedSubtitles: (target: string) => `Ухвалено рішення про субтитри відео «${target}»`,

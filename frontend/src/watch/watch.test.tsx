@@ -21,6 +21,7 @@ const { FakeHls } = vi.hoisted(() => {
     static isSupported = () => true;
     listeners = new Map<string, Listener>();
     sources: string[] = [];
+    levels: unknown[] = [];
     nextLevel = -1;
     destroyed = false;
     recoverMediaError = vi.fn();
@@ -35,6 +36,7 @@ const { FakeHls } = vi.hoisted(() => {
       this.listeners.set(event, listener);
     }
     emit(event: string, data: Record<string, unknown> = {}) {
+      if (Array.isArray(data.levels)) this.levels = data.levels;
       this.listeners.get(event)?.(event, data);
     }
     loadSource(url: string) {
@@ -159,6 +161,29 @@ it('lets the viewer choose the quality', async () => {
   expect(await screen.findByRole('option', { name: 'Автоматично (720p)' })).toBeInTheDocument();
   await actions.selectOptions(select, '360p');
   expect(FakeHls.last.nextLevel).toBe(0);
+});
+
+it('shows a quality in two codecs once and keeps the codec that plays', async () => {
+  const { actions } = await open();
+  const level = (name: string, codecSet: string) => ({ name, codecSet });
+  FakeHls.last.emit('parsed', {
+    levels: [
+      level('480p', 'av01,mp4a'),
+      level('480p', 'avc1,mp4a'),
+      level('720p', 'av01,mp4a'),
+      level('720p', 'avc1,mp4a'),
+    ],
+  });
+  FakeHls.last.emit('switched', { level: 3 });
+  await actions.click(screen.getByRole('button', { name: 'Швидкість і якість' }));
+  const select = await screen.findByRole('combobox', { name: 'Якість' });
+  expect(await screen.findByRole('option', { name: 'Автоматично (720p)' })).toBeInTheDocument();
+  expect(screen.getAllByRole('option', { name: /^\d+p$/ })).toHaveLength(2);
+  await actions.selectOptions(select, '480p');
+  expect(FakeHls.last.nextLevel).toBe(1);
+  FakeHls.last.emit('switched', { level: 0 });
+  await actions.selectOptions(select, '720p');
+  expect(FakeHls.last.nextLevel).toBe(2);
 });
 
 it('goes on playing when the language changes', async () => {

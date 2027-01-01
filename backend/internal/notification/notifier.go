@@ -14,6 +14,7 @@ import (
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification/notificationdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
@@ -44,6 +45,7 @@ func NewNotifier(pool *pgxpool.Pool, signals *Signals, logger *slog.Logger) *Not
 // changed, hidden or deleted later.
 type payload struct {
 	VideoID        uuid.UUID `json:"videoId,omitzero"`
+	PostID         uuid.UUID `json:"postId,omitzero"`
 	CommentID      uuid.UUID `json:"commentId,omitzero"`
 	ChannelID      uuid.UUID `json:"channelId,omitzero"`
 	PlaylistID     uuid.UUID `json:"playlistId,omitzero"`
@@ -127,7 +129,7 @@ func authorKind(event outbox.VideoStatusEvent) (kind Kind, change string) {
 }
 
 // HandleComment tells the author of a comment that it is rejected. About a new
-// published one it tells the author of the video and the user who is answered.
+// published one it tells the author of the video or the post and the user who is answered.
 func (n *Notifier) HandleComment(ctx context.Context, raw json.RawMessage) error {
 	var event outbox.CommentCheckedEvent
 	if err := json.Unmarshal(raw, &event); err != nil {
@@ -144,34 +146,40 @@ func (n *Notifier) HandleComment(ctx context.Context, raw json.RawMessage) error
 		return fmt.Errorf("get comment: %w", err)
 	}
 
-	page := signal{Event: Event{Name: eventComment, VideoID: users.VideoID}}
+	about := payload{CommentID: event.CommentID, ContentVersion: event.ContentVersion}
+	if users.VideoID != nil {
+		about.VideoID = *users.VideoID
+	} else if users.PostID != nil {
+		about.PostID = *users.PostID
+	}
+	page := signal{Event: Event{Name: eventComment, VideoID: about.VideoID, PostID: about.PostID}}
 	if !event.IsPublished {
 		// Others must not learn about it even from an empty signal.
 		page.UserIDs = []uuid.UUID{users.AuthorID}
 		key := fmt.Sprintf("%s:%s:%d", KindCommentRejected, event.CommentID, event.ContentVersion)
-		if err := n.notifyAboutComment(ctx, KindCommentRejected, users.AuthorID, key, users.VideoID, event); err != nil {
+		if err := n.notifyAboutComment(ctx, KindCommentRejected, users.AuthorID, key, about); err != nil {
 			return err
 		}
 		return n.signals.send(ctx, page)
 	}
 
 	// An edited comment that is published again is not new, so the keys have no
-	// version. The author of the video has the same key for both kinds and gets
+	// version. The author of the video or the post has the same key for both kinds and gets
 	// one notification, even if the answered comment is deleted between two tries.
 	answered := users.AnsweredUserID
-	if answered != nil && *answered != users.AuthorID && *answered != users.VideoOwnerID {
+	if answered != nil && *answered != users.AuthorID && *answered != users.OwnerID {
 		key := fmt.Sprintf("%s:%s", KindCommentReply, event.CommentID)
-		if err := n.notifyAboutComment(ctx, KindCommentReply, *answered, key, users.VideoID, event); err != nil {
+		if err := n.notifyAboutComment(ctx, KindCommentReply, *answered, key, about); err != nil {
 			return err
 		}
 	}
-	if users.AuthorID != users.VideoOwnerID {
+	if users.AuthorID != users.OwnerID {
 		kind := KindNewComment
-		if answered != nil && *answered == users.VideoOwnerID {
+		if answered != nil && *answered == users.OwnerID {
 			kind = KindCommentReply
 		}
 		key := fmt.Sprintf("%s:%s", KindNewComment, event.CommentID)
-		if err := n.notifyAboutComment(ctx, kind, users.VideoOwnerID, key, users.VideoID, event); err != nil {
+		if err := n.notifyAboutComment(ctx, kind, users.OwnerID, key, about); err != nil {
 			return err
 		}
 	}
@@ -179,9 +187,9 @@ func (n *Notifier) HandleComment(ctx context.Context, raw json.RawMessage) error
 }
 
 func (n *Notifier) notifyAboutComment(
-	ctx context.Context, kind Kind, receiver uuid.UUID, key string, videoID uuid.UUID, event outbox.CommentCheckedEvent,
+	ctx context.Context, kind Kind, receiver uuid.UUID, key string, about payload,
 ) error {
-	body, err := json.Marshal(payload{VideoID: videoID, CommentID: event.CommentID, ContentVersion: event.ContentVersion})
+	body, err := json.Marshal(about)
 	if err != nil {
 		return fmt.Errorf("encode payload: %w", err)
 	}
@@ -191,6 +199,45 @@ func (n *Notifier) notifyAboutComment(
 		return fmt.Errorf("notify about a comment: %w", err)
 	}
 	return n.signals.notifyUsers(ctx, receiver)
+}
+
+// HandlePost tells the author that a post is rejected or has a broken image, and the
+// subscribers about a post that is published for the first time. The author sees the
+// publication on the page, which waits for it.
+func (n *Notifier) HandlePost(ctx context.Context, raw json.RawMessage) error {
+	var event outbox.PostCheckedEvent
+	if err := json.Unmarshal(raw, &event); err != nil {
+		return fmt.Errorf("decode event: %w", err)
+	}
+	if event.PostID == uuid.Nil {
+		return errors.New("event has no post")
+	}
+	about := payload{PostID: event.PostID, ContentVersion: event.ContentVersion}
+	var kind Kind
+	switch post.Status(event.Status) {
+	case post.StatusRejected:
+		kind = KindPostRejected
+	case post.StatusFailed:
+		kind = KindPostFailed
+	}
+	if kind != "" {
+		owner, err := n.q.GetPostOwner(ctx, event.PostID)
+		return n.notifyOwner(ctx, kind, owner, err, event.PostID, about)
+	}
+	if !event.IsFirstPublication {
+		return nil
+	}
+	body, err := json.Marshal(about)
+	if err != nil {
+		return fmt.Errorf("encode payload: %w", err)
+	}
+	receivers, err := n.q.AddNewPostNotifications(ctx, notificationdb.AddNewPostNotificationsParams{
+		PostID: event.PostID, Payload: body,
+	})
+	if err != nil {
+		return fmt.Errorf("notify subscribers: %w", err)
+	}
+	return n.signals.notifyUsers(ctx, receivers...)
 }
 
 // HandleChannelRejected tells the owner that the new texts of the channel are
@@ -204,7 +251,7 @@ func (n *Notifier) HandleChannelRejected(ctx context.Context, raw json.RawMessag
 		return errors.New("event has no channel")
 	}
 	owner, err := n.q.GetChannelOwner(ctx, event.ChannelID)
-	return n.notifyAboutName(ctx, KindChannelRejected, owner, err, event.ChannelID,
+	return n.notifyOwner(ctx, KindChannelRejected, owner, err, event.ChannelID,
 		payload{ChannelID: event.ChannelID, ContentVersion: event.ContentVersion})
 }
 
@@ -219,12 +266,12 @@ func (n *Notifier) HandlePlaylistRejected(ctx context.Context, raw json.RawMessa
 		return errors.New("event has no playlist")
 	}
 	owner, err := n.q.GetPlaylistOwner(ctx, event.PlaylistID)
-	return n.notifyAboutName(ctx, KindPlaylistRejected, owner, err, event.PlaylistID,
+	return n.notifyOwner(ctx, KindPlaylistRejected, owner, err, event.PlaylistID,
 		payload{PlaylistID: event.PlaylistID, ContentVersion: event.ContentVersion})
 }
 
-// notifyAboutName takes the error of the search for the owner too.
-func (n *Notifier) notifyAboutName(
+// notifyOwner takes the error of the search for the owner too.
+func (n *Notifier) notifyOwner(
 	ctx context.Context, kind Kind, owner uuid.UUID, ownerErr error, id uuid.UUID, about payload,
 ) error {
 	if errors.Is(ownerErr, pgx.ErrNoRows) {
@@ -241,7 +288,7 @@ func (n *Notifier) notifyAboutName(
 		UserID: owner, Kind: string(kind), Payload: body,
 		DedupKey: fmt.Sprintf("%s:%s:%d", kind, id, about.ContentVersion),
 	}); err != nil {
-		return fmt.Errorf("notify about a name: %w", err)
+		return fmt.Errorf("notify the owner: %w", err)
 	}
 	return n.signals.notifyUsers(ctx, owner)
 }
@@ -264,7 +311,7 @@ func (n *Notifier) HandleAppeal(ctx context.Context, raw json.RawMessage) error 
 	}
 	about := payload{AppealID: event.AppealID, ContentVersion: appeal.ContentVersion}
 	for _, id := range []struct{ from, to *uuid.UUID }{
-		{appeal.VideoID, &about.VideoID}, {appeal.CommentID, &about.CommentID},
+		{appeal.VideoID, &about.VideoID}, {appeal.PostID, &about.PostID}, {appeal.CommentID, &about.CommentID},
 		{appeal.ChannelID, &about.ChannelID}, {appeal.PlaylistID, &about.PlaylistID},
 	} {
 		if id.from != nil {

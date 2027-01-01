@@ -30,13 +30,14 @@ const (
 type Event struct {
 	Name    string    `json:"name"`
 	VideoID uuid.UUID `json:"videoId,omitzero"`
+	PostID  uuid.UUID `json:"postId,omitzero"`
 }
 
 // signal is a message between processes in Redis Pub/Sub.
 type signal struct {
 	Event Event `json:"event"`
 	// UserIDs are the receivers. For a comment without them it is everyone who
-	// has the video open.
+	// has the video or the post open.
 	UserIDs []uuid.UUID `json:"userIds,omitempty"`
 }
 

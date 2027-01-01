@@ -112,6 +112,8 @@ var access = map[string][]string{
 	"DELETE /api/v1/channels/{channelId}/subscription": users,
 	"GET /api/v1/channels/{channelId}/videos":          everyone,
 	"GET /api/v1/subscriptions":                        users,
+	"GET /api/v1/channels/{channelId}/posts":           everyone,
+	"GET /api/v1/subscriptions/posts":                  users,
 
 	"GET /api/v1/feed":                                          everyone,
 	"GET /api/v1/shorts":                                        everyone,
@@ -127,6 +129,15 @@ var access = map[string][]string{
 	"GET /api/v1/videos/{videoId}/comments/stream":              users,
 	"GET /api/v1/videos/{videoId}/comments/{commentId}":         everyone,
 	"GET /api/v1/videos/{videoId}/comments/{commentId}/replies": everyone,
+	"GET /api/v1/posts/{postId}":                                everyone,
+	"PUT /api/v1/posts/{postId}/like":                           users,
+	"DELETE /api/v1/posts/{postId}/like":                        users,
+	"PUT /api/v1/posts/{postId}/vote":                           users,
+	"GET /api/v1/posts/{postId}/comments":                       everyone,
+	"POST /api/v1/posts/{postId}/comments":                      users,
+	"GET /api/v1/posts/{postId}/comments/stream":                users,
+	"GET /api/v1/posts/{postId}/comments/{commentId}":           everyone,
+	"GET /api/v1/posts/{postId}/comments/{commentId}/replies":   everyone,
 	"PUT /api/v1/comments/{commentId}":                          users,
 	"DELETE /api/v1/comments/{commentId}":                       users,
 	"POST /api/v1/videos/{videoId}/watch-events":                users,
@@ -150,6 +161,8 @@ var access = map[string][]string{
 	"GET /api/v1/notifications/unread-count": users,
 	"POST /api/v1/notifications/read":        users,
 	"GET /api/v1/notifications/stream":       users,
+	"GET /api/v1/notifications/settings":     users,
+	"PUT /api/v1/notifications/settings":     users,
 
 	"POST /api/v1/studio/videos":                               authors,
 	"GET /api/v1/studio/videos":                                authors,
@@ -161,6 +174,12 @@ var access = map[string][]string{
 	"GET /api/v1/studio/videos/{videoId}/subtitles":            authors,
 	"PUT /api/v1/studio/videos/{videoId}/subtitles":            authors,
 	"PUT /api/v1/studio/videos/{videoId}/subtitles/visibility": authors,
+	"POST /api/v1/studio/post-images":                          authors,
+	"POST /api/v1/studio/posts":                                authors,
+	"PUT /api/v1/studio/posts/{postId}":                        authors,
+	"DELETE /api/v1/studio/posts/{postId}":                     authors,
+	"PUT /api/v1/studio/posts/{postId}/pin":                    authors,
+	"DELETE /api/v1/studio/posts/{postId}/pin":                 authors,
 	// Without a channel or for a foreign video the answer is 404, not 403.
 	"GET /api/v1/studio/stats":                  users,
 	"GET /api/v1/studio/videos/{videoId}/stats": users,
@@ -269,6 +288,7 @@ var foreign = map[string]struct {
 	"PUT /api/v1/channels/{channelId}/subscription":    {nil, 204}, // public
 	"DELETE /api/v1/channels/{channelId}/subscription": {nil, 204},
 	"GET /api/v1/channels/{channelId}/videos":          {nil, 200}, // only published ones
+	"GET /api/v1/channels/{channelId}/posts":           {nil, 200}, // only published ones
 
 	"PUT /api/v1/me/hidden-videos/{videoId}": {nil, 404},
 	// Own marks only; TestHiddenMarksAreOwn checks that those of others stay.
@@ -290,6 +310,21 @@ var foreign = map[string]struct {
 	"POST /api/v1/videos/{videoId}/watch-events": {
 		object{"viewId": uuid.NewString(), "kind": "start", "positionMs": 0}, 404},
 	"DELETE /api/v1/history/{videoId}": {nil, 404},
+
+	"GET /api/v1/posts/{postId}":                              {nil, 404},
+	"PUT /api/v1/posts/{postId}/like":                         {nil, 404},
+	"DELETE /api/v1/posts/{postId}/like":                      {nil, 404},
+	"PUT /api/v1/posts/{postId}/vote":                         {object{"option": 0}, 404},
+	"GET /api/v1/posts/{postId}/comments":                     {nil, 404},
+	"POST /api/v1/posts/{postId}/comments":                    {object{"body": "Чуже"}, 404},
+	"GET /api/v1/posts/{postId}/comments/stream":              {nil, 404},
+	"GET /api/v1/posts/{postId}/comments/{commentId}":         {nil, 404},
+	"GET /api/v1/posts/{postId}/comments/{commentId}/replies": {nil, 404},
+	"PUT /api/v1/studio/posts/{postId}": {
+		object{"body": "Чуже", "imageIds": []string{}, "videoId": nil, "options": []string{}}, 404},
+	"DELETE /api/v1/studio/posts/{postId}":     {nil, 404},
+	"PUT /api/v1/studio/posts/{postId}/pin":    {nil, 404},
+	"DELETE /api/v1/studio/posts/{postId}/pin": {nil, 404},
 
 	"PUT /api/v1/comments/{commentId}":    {object{"body": "Чуже"}, 404},
 	"DELETE /api/v1/comments/{commentId}": {nil, 404},
@@ -335,12 +370,15 @@ func TestForeignContent(t *testing.T) {
 	playlistID := owner.newPlaylist(false).ID
 	owner.addToPlaylist(http.StatusNoContent, playlistID, uuid.MustParse(videoID))
 	app.exec(t, "UPDATE playlists SET status = 'rejected' WHERE id = $1", playlistID)
+	postID := owner.newPost(postInput{Body: "Схований допис", Options: []string{"Так", "Ні"}})
+	app.runPosts(t, "reject")
 	app.exec(t, "UPDATE channels SET status = 'rejected' WHERE id = $1", channel.ID)
 
 	content := map[string]string{
 		"video": videoID, "comment": commentID.String(), "playlist": playlistID.String(), "channel": channel.ID.String(),
+		"post": postID.String(),
 	}
-	ownPages := []string{"/channels/" + channel.ID.String(), "/studio/videos/" + videoID, "/playlists", playlistPath(playlistID)}
+	ownPages := []string{"/channels/" + channel.ID.String(), "/studio/videos/" + videoID, "/playlists", playlistPath(playlistID), "/posts/" + postID.String()}
 	for kind, id := range content {
 		ownPages = append(ownPages, "/rejections/"+kind+"/"+id)
 	}
@@ -361,12 +399,12 @@ func TestForeignContent(t *testing.T) {
 			if !strings.Contains(route, "{contentType}") && kind != "video" {
 				continue
 			}
-			if strings.Contains(route, "/reports/") && kind != "video" && kind != "comment" {
+			if strings.Contains(route, "/reports/") && kind != "video" && kind != "comment" && kind != "post" {
 				continue // cannot be reported
 			}
 			method, path := fill(route, map[string]string{
 				"videoId": videoID, "commentId": commentID.String(), "playlistId": playlistID.String(),
-				"channelId": channel.ID.String(), "contentType": kind, "contentId": id, "playlist": "master.m3u8",
+				"postId": postID.String(), "channelId": channel.ID.String(), "contentType": kind, "contentId": id, "playlist": "master.m3u8",
 			})
 			if strings.HasSuffix(route, "/stats") {
 				path += "?timezone=UTC" // required, without it the answer is 400
@@ -388,6 +426,9 @@ func TestForeignContent(t *testing.T) {
 	}
 	if got := stranger.raw("/channels/" + channel.ID.String() + "/videos"); strings.Contains(got, videoID) {
 		t.Errorf("a stranger sees a rejected video in the list: %s", got)
+	}
+	if got := stranger.raw("/channels/" + channel.ID.String() + "/posts"); strings.Contains(got, postID.String()) {
+		t.Errorf("a stranger sees a rejected post in the list: %s", got)
 	}
 	if after := snapshot(); after != before {
 		t.Errorf("a stranger has changed the content:\n%s\nwas:\n%s", after, before)

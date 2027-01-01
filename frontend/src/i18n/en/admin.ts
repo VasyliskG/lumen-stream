@@ -183,11 +183,13 @@ export const admin: Messages['admin'] = {
   things: {
     video: (target) => `the video “${target}”`,
     comment: (author) => `a comment by ${author}`,
+    post: (channel) => `a post of the channel ${channel}`,
     channel: (target) => `the title and description of the channel ${target}`,
     playlist: (owner) => `the title of a playlist by ${owner}`,
   },
   decidedVideo: (target) => `Decided on the video “${target}”`,
   decidedComment: (author) => `Decided on a comment by ${author}`,
+  decidedPost: (channel) => `Decided on a post of the channel ${channel}`,
   decidedChannel: (target) => `Decided on the title and description of the channel ${target}`,
   decidedPlaylist: (owner) => `Decided on the title of a playlist by ${owner}`,
   decidedSubtitles: (target) => `Decided on the subtitles of the video “${target}”`,

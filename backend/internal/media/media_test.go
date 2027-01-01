@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -44,30 +45,94 @@ func sound(seconds int) []string {
 	return []string{"-f", "lavfi", "-i", fmt.Sprintf("sine=duration=%d", seconds)}
 }
 
-func size(t *testing.T, path string) string {
+type converted struct {
+	Renditions []Rendition
+	Streams    []Stream
+	Frames     []string
+	Audio      []Excerpt
+}
+
+// convert does the work of the worker without the storage.
+func convert(t *testing.T, source string, info Info) converted {
 	t.Helper()
-	out, err := exec.Command("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0:s=x", path).Output()
-	if err != nil {
+	dir := t.TempDir()
+	var (
+		out   converted
+		sound string
+		err   error
+	)
+	if info.HasAudio {
+		sound = filepath.Join(dir, "sound.mp4")
+		if out.Audio, err = EncodeSound(t.Context(), source, info, sound, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, at := range Samples(info) {
+		path := filepath.Join(dir, fmt.Sprintf("%02d.jpg", i))
+		if err := Sample(t.Context(), source, at, path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); err == nil {
+			out.Frames = append(out.Frames, path)
+		}
+	}
+	for _, stage := range Stages(info) {
+		parts := make([][]string, len(stage))
+		for n := range info.Parts() {
+			paths := make([]string, len(stage))
+			for i, r := range stage {
+				paths[i] = filepath.Join(dir, fmt.Sprintf("%s-%d.mp4", r.Name(), n))
+				parts[i] = append(parts[i], paths[i])
+			}
+			if err := EncodePart(t.Context(), source, info, n, 2, stage, paths); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i, r := range stage {
+			stream, err := Join(t.Context(), info, parts[i], sound, filepath.Join(dir, r.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			out.Renditions, out.Streams = append(out.Renditions, r), append(out.Streams, stream)
+		}
+	}
+	return out
+}
+
+// whole joins the files of a stream.
+func whole(t *testing.T, s Stream) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "whole.mp4")
+	var all []byte
+	for _, file := range append([]string{s.Init}, s.Segments...) {
+		part, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, part...)
+	}
+	if err := os.WriteFile(path, all, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(strings.Split(string(out), "\n")[0])
+	return path
 }
 
 func TestConvert(t *testing.T) {
 	requireFFmpeg(t)
+	t.Parallel()
 	upright := generate(t, "upright.mp4", picture("640x360", 1)...)
 	for _, tc := range []struct {
 		name   string
 		file   string
 		args   []string
-		sizes  []string // of the renditions, best first
+		sizes  []string // of the renditions in the order of work
 		frames int
 		audio  bool
 	}{
-		{"landscape with sound", "a.mp4", append(append(picture("1280x720", 11), sound(11)...), "-shortest"), []string{"1280x720", "854x480", "640x360"}, 3, true},
-		{"portrait without sound", "b.mkv", picture("720x1280", 2), []string{"720x1280", "480x854", "360x640"}, 8, false},
+		{"landscape with sound", "a.mp4", append(append(picture("1280x720", 11), sound(11)...), "-shortest"), []string{"640x360", "1280x720", "854x480", "1280x720 av1", "854x480 av1", "640x360 av1"}, 3, true},
+		{"portrait without sound", "b.mkv", picture("720x1280", 2), []string{"360x640", "720x1280", "480x854", "720x1280 av1", "480x854 av1", "360x640 av1"}, 8, false},
 		{"smaller than the ladder", "c.webm", append(picture("130x101", 1), "-c:v", "libvpx", "-deadline", "realtime"), []string{"130x100"}, 1, false},
-		{"rotated by the phone", "d.mov", []string{"-display_rotation", "90", "-i", upright, "-c", "copy"}, []string{"360x640", "240x426", "144x256"}, 8, false},
+		{"rotated by the phone", "d.mov", []string{"-display_rotation", "90", "-i", upright, "-c", "copy"}, []string{"144x256", "360x640", "240x426"}, 8, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -83,23 +148,38 @@ func TestConvert(t *testing.T) {
 			if info.HasAudio != tc.audio {
 				t.Errorf("HasAudio = %v, want %v", info.HasAudio, tc.audio)
 			}
-			out, err := Convert(ctx, source, info, t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
+			out := convert(t, source, info)
 			got := []string{}
-			for _, r := range out.Renditions {
-				got = append(got, size(t, r.Playlist))
-				width, height, err := SegmentSize(ctx, filepath.Join(filepath.Dir(r.Playlist), "0000.ts"))
-				if err != nil || fmt.Sprintf("%dx%d", width, height) != got[len(got)-1] {
-					t.Errorf("size of a segment = %dx%d, %v, want %s", width, height, err, got[len(got)-1])
-				}
-				playlist, err := os.ReadFile(r.Playlist)
+			for i, r := range out.Renditions {
+				stream := out.Streams[i]
+				width, height, err := SegmentSize(ctx, whole(t, stream))
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(string(playlist), "#EXT-X-ENDLIST") || !strings.Contains(string(playlist), "0000.ts") {
-					t.Errorf("playlist is not complete:\n%s", playlist)
+				name := fmt.Sprintf("%dx%d", width, height)
+				codecs := `^avc1\.6400[0-9a-f]{2}`
+				if r.Codec == AV1 {
+					name += " av1"
+					codecs = `^av01\.0\.\d\dM\.08`
+				}
+				if tc.audio {
+					codecs += `,mp4a\.40\.2`
+				}
+				got = append(got, name)
+				if !regexp.MustCompile(codecs + "$").MatchString(stream.Codecs) {
+					t.Errorf("%s: codecs = %s", name, stream.Codecs)
+				}
+				playlist, err := os.ReadFile(stream.Playlist)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range []string{"#EXT-X-ENDLIST", "#EXT-X-INDEPENDENT-SEGMENTS", `#EXT-X-MAP:URI="init.mp4"`, "\n0000.m4s\n", "#EXT-X-TARGETDURATION:"} {
+					if !strings.Contains(string(playlist), want) {
+						t.Errorf("playlist has no %q:\n%s", want, playlist)
+					}
+				}
+				if segments := int(info.Duration+segmentSeconds*time.Second-1) / int(segmentSeconds*time.Second); len(stream.Segments) != segments {
+					t.Errorf("segments = %d, want %d", len(stream.Segments), segments)
 				}
 			}
 			if fmt.Sprint(got) != fmt.Sprint(tc.sizes) {
@@ -115,10 +195,10 @@ func TestConvert(t *testing.T) {
 	}
 }
 
-// A file can say that it is short and hold hours of video.
 // The segments of old videos give the same excerpts as the source.
 func TestSoundOfSegments(t *testing.T) {
 	requireFFmpeg(t)
+	t.Parallel()
 	source := generate(t, "a.mp4", append(append(picture("640x360", 6), sound(6)...), "-shortest")...)
 	silent := generate(t, "b.mp4", picture("640x360", 6)...)
 	for name, source := range map[string]string{"sound": source, "silent": silent} {
@@ -126,27 +206,8 @@ func TestSoundOfSegments(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := Convert(t.Context(), source, info, t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		segments, err := filepath.Glob(filepath.Join(filepath.Dir(out.Renditions[0].Playlist), "*.ts"))
-		if err != nil || len(segments) < 2 {
-			t.Fatalf("segments = %v, %v", segments, err)
-		}
-		var whole []byte
-		for _, segment := range segments {
-			part, err := os.ReadFile(segment)
-			if err != nil {
-				t.Fatal(err)
-			}
-			whole = append(whole, part...)
-		}
-		joined := filepath.Join(t.TempDir(), "whole.ts")
-		if err := os.WriteFile(joined, whole, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		got, err := Sound(t.Context(), joined, t.TempDir())
+		out := convert(t, source, info)
+		got, err := Sound(t.Context(), whole(t, out.Streams[0]), t.TempDir())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,8 +226,10 @@ func TestSoundOfSegments(t *testing.T) {
 	}
 }
 
+// A file can say that it is short and hold hours of video.
 func TestConvertStopsAtDeclaredLength(t *testing.T) {
 	requireFFmpeg(t)
+	t.Parallel()
 	source := generate(t, "long.mkv", picture("128x72", 60)...)
 	raw, err := os.ReadFile(source)
 	if err != nil {
@@ -190,15 +253,7 @@ func TestConvertStopsAtDeclaredLength(t *testing.T) {
 	if info.Duration != 2*time.Second {
 		t.Fatalf("declared length = %v, want 2s", info.Duration)
 	}
-	out, err := Convert(t.Context(), source, info, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	playlist, err := os.ReadFile(out.Renditions[0].Playlist)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Count(string(playlist), "#EXTINF"); got != 1 {
+	if got := len(convert(t, source, info).Streams[0].Segments); got != 1 {
 		t.Errorf("the result has %d segments of %d seconds, want 1", got, segmentSeconds)
 	}
 }
@@ -250,6 +305,7 @@ func TestRenditions(t *testing.T) {
 
 func TestProbeTurnsThePicture(t *testing.T) {
 	requireFFmpeg(t)
+	t.Parallel()
 	lying := generate(t, "lying.mp4", picture("1920x1080", 1)...)
 	for _, tc := range []struct {
 		rotation string

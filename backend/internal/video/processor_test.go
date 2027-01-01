@@ -298,7 +298,8 @@ func TestLostVideoStopsTheConversion(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, key := range e.keys(id) {
-				if key != "source" {
+				// The finished parts are of use for the worker that has the video now.
+				if key != "source" && (name == "deleted" || !strings.HasPrefix(key, "parts/")) {
 					t.Errorf("the conversion went on and stored %s", key)
 				}
 			}
@@ -331,8 +332,8 @@ func TestProcessVideo(t *testing.T) {
 	}
 	want := []string{
 		"frames/01.jpg", "frames/02.jpg",
-		"hls/*/144/0000.ts", "hls/*/144/0001.ts", "hls/*/144/index.m3u8",
-		"hls/*/240/0000.ts", "hls/*/240/0001.ts", "hls/*/240/index.m3u8",
+		"hls/*/144/0000.m4s", "hls/*/144/0001.m4s", "hls/*/144/index.m3u8", "hls/*/144/init.mp4",
+		"hls/*/240/0000.m4s", "hls/*/240/0001.m4s", "hls/*/240/index.m3u8", "hls/*/240/init.mp4",
 		"thumbnails/*.jpg",
 	}
 	if got := withoutVersion(e.keys(id)); !slices.Equal(got, want) {

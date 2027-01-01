@@ -84,6 +84,9 @@ function NotificationRow({ item }: { item: Notification }) {
   const page = pageOf(item);
   const text = describe(t, item);
   const { reason } = payload;
+  const quote = payload.commentBody ?? payload.postBody;
+  const unavailable =
+    kind === 'new_post' ? t.notifications.postUnavailable : t.notifications.unavailable;
   const explanation =
     reason &&
     (kind === 'video_failed' ? labelOf(t.studio.failures, reason) : reasonText(t, reason));
@@ -104,13 +107,13 @@ function NotificationRow({ item }: { item: Notification }) {
             text
           )}
         </p>
-        {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
+        {quote && <p className="notification-quote">{quote}</p>}
         {explanation && <p>{explanation}</p>}
         <p className="notification-facts">
           <time dateTime={createdAt} title={t.format.dateTime(createdAt)}>
             {t.format.ago(createdAt)}
           </time>
-          {!page && <span>{t.notifications.unavailable}</span>}
+          {!page && <span>{unavailable}</span>}
         </p>
       </div>
     </li>
@@ -125,6 +128,9 @@ const icons: Record<Notification['kind'], IconName> = {
   new_video: 'video',
   new_comment: 'comment',
   comment_reply: 'comment',
+  new_post: 'community',
+  post_rejected: 'blocked',
+  post_failed: 'warning',
   channel_rejected: 'blocked',
   playlist_rejected: 'blocked',
   appeal_approved: 'appeal',
@@ -133,17 +139,18 @@ const icons: Record<Notification['kind'], IconName> = {
 
 const isBad = (kind: Notification['kind']) => /_(rejected|failed)$/.test(kind);
 
-/** Where the news can be seen or fixed. Nothing if the video is not available. */
+/** Where the news can be seen or fixed. Nothing if it is not available. */
 function pageOf({ kind, payload }: Notification): string | undefined {
-  const { videoId, appealAbout, commentId, threadId } = payload;
+  const { videoId, postId, appealAbout, commentId, threadId } = payload;
   if (kind === 'channel_rejected' || appealAbout === 'channel') return '/studio/channel';
   if (kind === 'playlist_rejected' || appealAbout === 'playlist') return '/playlists';
+  // A reply is hidden in its thread, so the page has to open it.
+  const thread = commentId && threadId ? `?thread=${threadId}&reply=${commentId}` : '';
+  if (postId) return `/posts/${postId}${thread}`;
   if (!videoId) return undefined;
   const isAboutFile =
     kind === 'video_failed' || kind === 'video_rejected' || appealAbout === 'video';
   if (isAboutFile) return `/studio/videos/${videoId}`;
-  // A reply is hidden in its thread, so the page has to open it.
-  const thread = commentId && threadId ? `?thread=${threadId}&reply=${commentId}` : '';
   return `/videos/${videoId}${thread}`;
 }
 
@@ -157,22 +164,38 @@ function describe(t: Messages, { kind, payload }: Notification): string {
     case 'video_failed':
       return t.notifications.videoFailed(title);
     case 'comment_rejected':
-      return t.notifications.commentRejected(title);
+      return payload.postId
+        ? t.notifications.postCommentRejected
+        : t.notifications.commentRejected(title);
     case 'new_video':
       return t.notifications.newVideo(title, channelTitle);
     case 'new_comment':
-      return t.notifications.newComment(title, commentAuthor);
+      return payload.postId
+        ? t.notifications.postComment(commentAuthor)
+        : t.notifications.newComment(title, commentAuthor);
     case 'comment_reply':
-      return t.notifications.commentReply(title, commentAuthor);
+      return payload.postId
+        ? t.notifications.postCommentReply(commentAuthor)
+        : t.notifications.commentReply(title, commentAuthor);
+    case 'new_post':
+      return t.notifications.newPost(channelTitle);
+    case 'post_rejected':
+      return t.notifications.postRejected;
+    case 'post_failed':
+      return t.notifications.postFailed;
     case 'channel_rejected':
       return t.notifications.channelRejected;
     case 'playlist_rejected':
       return t.notifications.playlistRejected(payload.playlistTitle);
     case 'appeal_approved':
     case 'appeal_rejected': {
-      const about = t.notifications.appealAbout[payload.appealAbout ?? 'video'](
-        payload.appealAbout === 'playlist' ? payload.playlistTitle : title,
-      );
+      const { appealAbout, playlistTitle, postId } = payload;
+      const about =
+        appealAbout === 'comment' && postId
+          ? t.notifications.appealAbout.postComment
+          : t.notifications.appealAbout[appealAbout ?? 'video'](
+              appealAbout === 'playlist' ? playlistTitle : title,
+            );
       return kind === 'appeal_approved'
         ? t.notifications.appealApproved(about)
         : t.notifications.appealRejected(about);

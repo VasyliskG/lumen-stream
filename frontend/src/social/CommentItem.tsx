@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api, ApiError, unwrap, type Comment, type CommentInput } from '../api/client.ts';
+import type { Subject } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
@@ -8,7 +9,7 @@ import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import { AppealBox } from './AppealBox.tsx';
 import { putComment, refreshThread } from './commentCache.ts';
-import { commentFailure, readComment, validateComment } from './commentForm.ts';
+import { commentFailure, readComment, sendComment, validateComment } from './commentForm.ts';
 import { ReportButton } from './ReportButton.tsx';
 import { useSignInRedirect } from './signIn.ts';
 
@@ -16,7 +17,7 @@ import { useSignInRedirect } from './signIn.ts';
 export type Drafts = Readonly<Record<string, string | undefined>>;
 
 type Props = {
-  videoId: string;
+  subject: Subject;
   comment: Comment;
   /** The address of the page leads to this comment. */
   isLinked: boolean;
@@ -27,7 +28,7 @@ type Props = {
 };
 
 export function CommentItem(props: Props) {
-  const { videoId, comment, isLinked, drafts, onDraft, onReplied, children } = props;
+  const { subject, comment, isLinked, drafts, onDraft, onReplied, children } = props;
   const t = useMessages();
   const queryClient = useQueryClient();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
@@ -48,9 +49,9 @@ export function CommentItem(props: Props) {
       const updated = await unwrap(
         api.PUT('/comments/{commentId}', { params: { path: { commentId: comment.id } }, body }),
       );
-      putComment(queryClient, videoId, comment.id, updated);
+      putComment(queryClient, subject, comment.id, updated);
       if (comment.threadId) {
-        void refreshThread(queryClient, videoId, comment.threadId).catch(() => undefined);
+        void refreshThread(queryClient, subject, comment.threadId).catch(() => undefined);
       }
       setEditing(false);
       return undefined;
@@ -65,12 +66,12 @@ export function CommentItem(props: Props) {
       unwrap(api.DELETE('/comments/{commentId}', { params: { path: { commentId: comment.id } } })),
     onSuccess: async () => {
       const holdsReplies = comment.replyCount > 0 || comment.hasOwnHiddenReplies;
-      if (!holdsReplies) putComment(queryClient, videoId, comment.id, null);
+      if (!holdsReplies) putComment(queryClient, subject, comment.id, null);
       const threadId = comment.threadId ?? (holdsReplies ? comment.id : undefined);
       if (!threadId) return;
-      await refreshThread(queryClient, videoId, threadId).catch(() => {
+      await refreshThread(queryClient, subject, threadId).catch(() => {
         // The text must go in any case.
-        if (holdsReplies) putComment(queryClient, videoId, comment.id, null);
+        if (holdsReplies) putComment(queryClient, subject, comment.id, null);
       });
     },
     onError: (error) => {
@@ -85,12 +86,7 @@ export function CommentItem(props: Props) {
 
   async function reply({ body }: CommentInput): Promise<FormFailure<CommentInput> | undefined> {
     try {
-      const created = await unwrap(
-        api.POST('/videos/{videoId}/comments', {
-          params: { path: { videoId } },
-          body: { body, replyToId: comment.id },
-        }),
-      );
+      const created = await sendComment(subject, { body, replyToId: comment.id });
       await onReplied(created);
       closeReply();
       return undefined;

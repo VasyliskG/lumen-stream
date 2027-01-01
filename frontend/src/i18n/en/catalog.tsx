@@ -44,7 +44,7 @@ export const catalog: Messages['catalog'] = {
   channel: 'Channel',
   subscribers: (n) => count(n, { one: 'subscriber', other: 'subscribers' }),
   editChannel: 'Edit channel',
-  channelVideos: 'Videos of the channel',
+  channelSections: 'Sections of the channel',
   onlyShorts: 'This channel has only short videos, they are on the next tab.',
   emptyChannel: 'The channel has no published videos yet.',
 };

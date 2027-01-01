@@ -42,9 +42,10 @@ func (q *Queries) AddReport(ctx context.Context, arg AddReportParams) (int64, er
 
 const findReportCase = `-- name: FindReportCase :one
 SELECT id FROM review_cases
-WHERE (video_id = $1::uuid OR comment_id = $2::uuid)
+WHERE (video_id = $1::uuid OR comment_id = $2::uuid
+       OR post_id = $3::uuid)
   AND ((status = 'open' AND kind = 'report')
-       OR (status <> 'open' AND content_version = $3))
+       OR (status <> 'open' AND content_version = $4))
 ORDER BY status = 'open' DESC
 LIMIT 1
 `
@@ -52,13 +53,19 @@ LIMIT 1
 type FindReportCaseParams struct {
 	VideoID        *uuid.UUID
 	CommentID      *uuid.UUID
+	PostID         *uuid.UUID
 	ContentVersion int32
 }
 
 // The open case, or a decision about this version. The decision is final, so a
 // new report only joins it and does not return the content to the queue.
 func (q *Queries) FindReportCase(ctx context.Context, arg FindReportCaseParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, findReportCase, arg.VideoID, arg.CommentID, arg.ContentVersion)
+	row := q.db.QueryRow(ctx, findReportCase,
+		arg.VideoID,
+		arg.CommentID,
+		arg.PostID,
+		arg.ContentVersion,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -78,13 +85,18 @@ FROM (
     UNION ALL
     SELECT p.content_version FROM playlists p
     WHERE p.id = $5::uuid AND p.owner_id = $2 AND p.status = 'rejected'
+    UNION ALL
+    SELECT b.content_version FROM posts b JOIN channels o ON o.id = b.channel_id
+    WHERE b.id = $6::uuid AND o.owner_id = $2 AND b.status = 'rejected'
 ) content
 LEFT JOIN content_checks k ON k.content_version = content.content_version AND k.status = 'rejected'
     AND (k.video_id = $1::uuid OR k.comment_id = $3::uuid
-         OR k.channel_id = $4::uuid OR k.playlist_id = $5::uuid)
+         OR k.channel_id = $4::uuid OR k.playlist_id = $5::uuid
+         OR k.post_id = $6::uuid)
 LEFT JOIN review_cases a ON a.kind = 'appeal' AND a.content_version = content.content_version
     AND (a.video_id = $1::uuid OR a.comment_id = $3::uuid
-         OR a.channel_id = $4::uuid OR a.playlist_id = $5::uuid)
+         OR a.channel_id = $4::uuid OR a.playlist_id = $5::uuid
+         OR a.post_id = $6::uuid)
 `
 
 type GetRejectionParams struct {
@@ -93,6 +105,7 @@ type GetRejectionParams struct {
 	CommentID  *uuid.UUID
 	ChannelID  *uuid.UUID
 	PlaylistID *uuid.UUID
+	PostID     *uuid.UUID
 }
 
 type GetRejectionRow struct {
@@ -112,6 +125,7 @@ func (q *Queries) GetRejection(ctx context.Context, arg GetRejectionParams) (Get
 		arg.CommentID,
 		arg.ChannelID,
 		arg.PlaylistID,
+		arg.PostID,
 	)
 	var i GetRejectionRow
 	err := row.Scan(
@@ -188,6 +202,30 @@ func (q *Queries) LockOwnPlaylist(ctx context.Context, arg LockOwnPlaylistParams
 	return i, err
 }
 
+const lockOwnPost = `-- name: LockOwnPost :one
+SELECT b.status, b.content_version
+FROM posts b JOIN channels h ON h.id = b.channel_id
+WHERE b.id = $1 AND h.owner_id = $2
+FOR UPDATE OF b
+`
+
+type LockOwnPostParams struct {
+	ID      uuid.UUID
+	OwnerID uuid.UUID
+}
+
+type LockOwnPostRow struct {
+	Status         string
+	ContentVersion int32
+}
+
+func (q *Queries) LockOwnPost(ctx context.Context, arg LockOwnPostParams) (LockOwnPostRow, error) {
+	row := q.db.QueryRow(ctx, lockOwnPost, arg.ID, arg.OwnerID)
+	var i LockOwnPostRow
+	err := row.Scan(&i.Status, &i.ContentVersion)
+	return i, err
+}
+
 const lockOwnVideo = `-- name: LockOwnVideo :one
 SELECT v.status, v.content_version
 FROM videos v JOIN channels h ON h.id = v.channel_id
@@ -214,8 +252,10 @@ func (q *Queries) LockOwnVideo(ctx context.Context, arg LockOwnVideoParams) (Loc
 
 const lockPublishedComment = `-- name: LockPublishedComment :one
 SELECT c.content_version, c.author_id
-FROM comments c JOIN videos v ON v.id = c.video_id
-WHERE c.id = $1 AND c.status = 'published' AND v.status = 'published'
+FROM comments c
+LEFT JOIN videos v ON v.id = c.video_id
+LEFT JOIN posts b ON b.id = c.post_id
+WHERE c.id = $1 AND c.status = 'published' AND (v.status = 'published' OR b.published_version IS NOT NULL)
 FOR UPDATE OF c
 `
 
@@ -227,6 +267,26 @@ type LockPublishedCommentRow struct {
 func (q *Queries) LockPublishedComment(ctx context.Context, id uuid.UUID) (LockPublishedCommentRow, error) {
 	row := q.db.QueryRow(ctx, lockPublishedComment, id)
 	var i LockPublishedCommentRow
+	err := row.Scan(&i.ContentVersion, &i.AuthorID)
+	return i, err
+}
+
+const lockPublishedPost = `-- name: LockPublishedPost :one
+SELECT b.published_version::integer AS content_version, h.owner_id AS author_id
+FROM posts b JOIN channels h ON h.id = b.channel_id
+WHERE b.id = $1 AND b.published_version IS NOT NULL
+FOR UPDATE OF b
+`
+
+type LockPublishedPostRow struct {
+	ContentVersion int32
+	AuthorID       uuid.UUID
+}
+
+// The report is about what the viewer sees, not about a newer version in the check.
+func (q *Queries) LockPublishedPost(ctx context.Context, id uuid.UUID) (LockPublishedPostRow, error) {
+	row := q.db.QueryRow(ctx, lockPublishedPost, id)
+	var i LockPublishedPostRow
 	err := row.Scan(&i.ContentVersion, &i.AuthorID)
 	return i, err
 }
@@ -253,9 +313,9 @@ func (q *Queries) LockPublishedVideo(ctx context.Context, id uuid.UUID) (LockPub
 }
 
 const openAppeal = `-- name: OpenAppeal :one
-INSERT INTO review_cases (kind, video_id, comment_id, channel_id, playlist_id, content_version, body)
+INSERT INTO review_cases (kind, video_id, comment_id, channel_id, playlist_id, post_id, content_version, body)
 VALUES ('appeal', $1::uuid, $2::uuid, $3::uuid,
-        $4::uuid, $5, $6)
+        $4::uuid, $5::uuid, $6, $7)
 RETURNING id
 `
 
@@ -264,6 +324,7 @@ type OpenAppealParams struct {
 	CommentID      *uuid.UUID
 	ChannelID      *uuid.UUID
 	PlaylistID     *uuid.UUID
+	PostID         *uuid.UUID
 	ContentVersion int32
 	Body           string
 }
@@ -274,6 +335,7 @@ func (q *Queries) OpenAppeal(ctx context.Context, arg OpenAppealParams) (uuid.UU
 		arg.CommentID,
 		arg.ChannelID,
 		arg.PlaylistID,
+		arg.PostID,
 		arg.ContentVersion,
 		arg.Body,
 	)
@@ -283,19 +345,25 @@ func (q *Queries) OpenAppeal(ctx context.Context, arg OpenAppealParams) (uuid.UU
 }
 
 const openReportCase = `-- name: OpenReportCase :one
-INSERT INTO review_cases (kind, video_id, comment_id, content_version)
-VALUES ('report', $1::uuid, $2::uuid, $3)
+INSERT INTO review_cases (kind, video_id, comment_id, post_id, content_version)
+VALUES ('report', $1::uuid, $2::uuid, $3::uuid, $4)
 RETURNING id
 `
 
 type OpenReportCaseParams struct {
 	VideoID        *uuid.UUID
 	CommentID      *uuid.UUID
+	PostID         *uuid.UUID
 	ContentVersion int32
 }
 
 func (q *Queries) OpenReportCase(ctx context.Context, arg OpenReportCaseParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, openReportCase, arg.VideoID, arg.CommentID, arg.ContentVersion)
+	row := q.db.QueryRow(ctx, openReportCase,
+		arg.VideoID,
+		arg.CommentID,
+		arg.PostID,
+		arg.ContentVersion,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

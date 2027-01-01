@@ -406,7 +406,7 @@ it('has a tab on the page of a channel', async () => {
   });
   const { actions, location } = openPage('/channels/c1');
   expect(await screen.findByText(/Тут лише короткі відео/)).toBeVisible();
-  const tabs = within(screen.getByRole('navigation', { name: 'Відео каналу' }));
+  const tabs = within(screen.getByRole('navigation', { name: 'Розділи каналу' }));
   await actions.click(tabs.getByRole('link', { name: 'Короткі' }));
   expect(location()).toBe('/channels/c1/shorts');
   expect(await screen.findByRole('link', { name: 'Відео v1' })).toHaveAttribute(

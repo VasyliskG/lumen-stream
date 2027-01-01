@@ -14,6 +14,7 @@ const videoItem: QueueItem = {
   contentVersion: 1,
   contentType: 'video',
   contentId: 'v1',
+  postId: null,
   videoId: 'v1',
   author: { id: 'u1', displayName: 'Тарас' },
   texts: [
@@ -655,4 +656,45 @@ it('shows the found place of a long text apart', () => {
   expect(excerpt(`казино ${long}`)).toMatch(/^казино.{60}…$/);
   expect(excerpt('Наше казино')).toBeUndefined();
   expect(excerpt(long)).toBeUndefined();
+});
+
+it('shows the text, the answers and the images of a post', async () => {
+  const postItem: QueueItem = {
+    ...videoItem,
+    contentType: 'post',
+    contentId: 'p1',
+    postId: 'p1',
+    videoId: null,
+    texts: [
+      { label: 'post', text: 'Куди їдемо?' },
+      { label: 'option', text: 'Гори' },
+    ],
+    findings: [
+      {
+        label: 'image',
+        analyzer: 'nsfw',
+        category: 'nsfw',
+        confidence: 0.7,
+        explanation: '',
+        speech: null,
+      },
+    ],
+  };
+  mockServer({
+    'GET /me': { status: 200, body: moderator },
+    'GET /moderation/queue': {
+      status: 200,
+      body: { items: [postItem], nextCursor: null, hasDetails: true },
+    },
+    'GET /moderation/stats': { status: 500 },
+    'GET /moderation/thresholds': { status: 200, body: [] },
+  });
+  openPage('/moderation');
+  const details = within(await screen.findByRole('region', { name: 'Допис' }));
+  expect(details.getByRole('link', { name: 'Допис' })).toHaveAttribute('href', '/posts/p1');
+  expect(details.getByText('Куди їдемо?')).toBeVisible();
+  expect(details.getByText('Варіант відповіді')).toBeVisible();
+  // The model is not sure about the image, so it is blurred first.
+  expect(details.getByRole('button', { name: /^Показати/ })).toBeVisible();
+  expect(details.getAllByRole('button', { name: /^Відкрити/ })).toHaveLength(2);
 });

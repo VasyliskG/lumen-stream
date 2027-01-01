@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Comment } from '../api/client.ts';
-import { repliesQuery } from '../api/queries.ts';
+import { repliesQuery, type Subject } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { refreshThread } from './commentCache.ts';
@@ -9,7 +9,7 @@ import { CommentItem, type Drafts } from './CommentItem.tsx';
 import { useSignInRedirect } from './signIn.ts';
 
 type Props = {
-  videoId: string;
+  subject: Subject;
   comment: Comment;
   /** The address of the page leads to this thread, or to one reply in it. */
   isLinked?: boolean;
@@ -20,7 +20,7 @@ type Props = {
 
 /** A comment of the first level with its replies, which are closed at first. */
 export function Thread(props: Props) {
-  const { videoId, comment, isLinked = false, linkedReplyId, drafts, onDraft } = props;
+  const { subject, comment, isLinked = false, linkedReplyId, drafts, onDraft } = props;
   const t = useMessages();
   const queryClient = useQueryClient();
   const [isOpen, setOpen] = useState(isLinked);
@@ -31,16 +31,16 @@ export function Thread(props: Props) {
   const hasReplies = replyCount > 0 || hasOwnHiddenReplies;
 
   async function showReply(created: Comment) {
-    await queryClient.invalidateQueries({ queryKey: repliesQuery(videoId, comment.id).queryKey });
+    await queryClient.invalidateQueries({ queryKey: repliesQuery(subject, comment.id).queryKey });
     setTarget(created.id);
     setOpen(true);
     // Only the number on the button depends on it.
-    await refreshThread(queryClient, videoId, comment.id).catch(() => undefined);
+    await refreshThread(queryClient, subject, comment.id).catch(() => undefined);
   }
 
   return (
     <CommentItem
-      videoId={videoId}
+      subject={subject}
       comment={comment}
       isLinked={isLinked && !linkedReplyId}
       drafts={drafts}
@@ -67,7 +67,7 @@ export function Thread(props: Props) {
       {isOpen && (hasReplies || target) && (
         <div id={repliesId} className="replies">
           <Replies
-            videoId={videoId}
+            subject={subject}
             comment={comment}
             target={target}
             linkedReplyId={linkedReplyId}
@@ -87,10 +87,10 @@ type RepliesProps = Omit<Props, 'isLinked'> & {
 };
 
 function Replies(props: RepliesProps) {
-  const { videoId, comment, target, linkedReplyId, drafts, onDraft, onReplied } = props;
+  const { subject, comment, target, linkedReplyId, drafts, onDraft, onReplied } = props;
   const t = useMessages();
   const { user } = useSignInRedirect();
-  const list = useInfiniteQuery(repliesQuery(videoId, comment.id));
+  const list = useInfiniteQuery(repliesQuery(subject, comment.id));
   const { hasNextPage, isFetching, isError, fetchNextPage } = list;
   const listElement = useRef<HTMLUListElement>(null);
 
@@ -138,7 +138,7 @@ function Replies(props: RepliesProps) {
         {visible.map((reply) => (
           <CommentItem
             key={reply.id}
-            videoId={videoId}
+            subject={subject}
             comment={reply}
             isLinked={reply.id === linkedReplyId}
             drafts={drafts}

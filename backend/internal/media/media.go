@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/big"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -40,6 +41,55 @@ type Info struct {
 	Width    int
 	Height   int
 	HasAudio bool
+	// Rate is how many pictures a second the result has.
+	Rate Rate
+}
+
+// Rate is an exact number of pictures a second, for example 30000/1001.
+type Rate struct{ Num, Den int64 }
+
+// The result never has more pictures a second. Phones record with a variable and
+// sometimes very high rate.
+const maxRate = 60
+
+// frameRate chooses the rate by the two numbers that a file has: the smallest step
+// between pictures and the average. The first one is the clock and not the rate when
+// it is very large.
+func frameRate(step, average string) Rate {
+	r, ok := parseRate(step)
+	if a, hasAverage := parseRate(average); hasAverage && (!ok || r.float() > 210 && a.float() < 70) {
+		r, ok = a, true
+	}
+	switch {
+	case !ok:
+		return Rate{30, 1}
+	case r.float() > maxRate:
+		return Rate{maxRate, 1}
+	}
+	return r
+}
+
+func parseRate(s string) (Rate, bool) {
+	// Rat refuses a zero denominator, which files without a rate have.
+	r, ok := new(big.Rat).SetString(s)
+	if !ok || r.Sign() <= 0 || !r.Num().IsInt64() || !r.Denom().IsInt64() || r.Num().Int64() > math.MaxInt32 || r.Denom().Int64() > math.MaxInt32 {
+		return Rate{}, false
+	}
+	return Rate{r.Num().Int64(), r.Denom().Int64()}, true
+}
+
+func (r Rate) float() float64 { return float64(r.Num) / float64(r.Den) }
+
+func (r Rate) String() string { return fmt.Sprintf("%d/%d", r.Num, r.Den) }
+
+// frames is how many pictures begin before the time d.
+func (r Rate) frames(d time.Duration) int64 {
+	return int64(math.Ceil(d.Seconds() * r.float()))
+}
+
+// micros is the time of a picture in microseconds.
+func (r Rate) micros(frame int64) int64 {
+	return int64(math.Round(float64(frame) * 1e6 * float64(r.Den) / float64(r.Num)))
 }
 
 // maxShort is the longest video for the feed of short ones.
@@ -60,7 +110,7 @@ func (i Info) shortSide() int {
 // Probe reads the properties of a file.
 func Probe(ctx context.Context, path string) (Info, error) {
 	args := append([]string{"-v", "error"}, inputLimits...)
-	args = append(args, "-show_entries", "format=duration:stream=codec_type,width,height,duration:stream_disposition=attached_pic:stream_side_data=rotation",
+	args = append(args, "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate,avg_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation",
 		"-of", "json", path)
 	out, err := run(ctx, "ffprobe", args...)
 	if err != nil {
@@ -78,6 +128,8 @@ func Probe(ctx context.Context, path string) (Info, error) {
 			Type        string `json:"codec_type"`
 			Width       int    `json:"width"`
 			Height      int    `json:"height"`
+			Step        string `json:"r_frame_rate"`
+			Average     string `json:"avg_frame_rate"`
 			Disposition struct {
 				AttachedPicture int `json:"attached_pic"`
 			} `json:"disposition"`
@@ -97,6 +149,7 @@ func Probe(ctx context.Context, path string) (Info, error) {
 			info.HasAudio = true
 		case s.Type == "video" && s.Disposition.AttachedPicture == 0 && info.Width == 0:
 			info.Width, info.Height = s.Width, s.Height
+			info.Rate = frameRate(s.Step, s.Average)
 			for _, data := range s.SideData {
 				if int(math.Round(data.Rotation/90))%2 != 0 {
 					info.Width, info.Height = s.Height, s.Width
@@ -118,9 +171,13 @@ func Probe(ctx context.Context, path string) (Info, error) {
 	return info, nil
 }
 
-// SegmentSize reads the size of the picture from a segment that Convert has made.
+// Formats of our own segments: the old MPEG-TS and the fragmented MP4.
+const segmentFormats = "mpegts,mov"
+
+// SegmentSize reads the size of the picture from a segment of MPEG-TS, which all videos
+// without a stored size have.
 func SegmentSize(ctx context.Context, path string) (width, height int, err error) {
-	out, err := run(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mpegts",
+	out, err := run(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", segmentFormats,
 		"-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", path)
 	if err != nil {
 		return 0, 0, err

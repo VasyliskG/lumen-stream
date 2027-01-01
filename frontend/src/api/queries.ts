@@ -3,6 +3,7 @@ import {
   keepPreviousData,
   QueryClient,
   queryOptions,
+  type InfiniteData,
   type QueryKey,
 } from '@tanstack/react-query';
 import {
@@ -11,6 +12,7 @@ import {
   unwrap,
   type ContentType,
   type NameCheck,
+  type Post,
   type QueueSource,
   type StatsPeriod,
   type StudioVideo,
@@ -266,18 +268,48 @@ export const playlistQuery = (playlistId: string) =>
     refetchInterval: ({ state }) => (isChecked(state.data) ? pollInterval : false),
   });
 
-export const commentsQuery = (videoId: string) =>
-  infiniteQueryOptions({
-    queryKey: ['video', videoId, 'comments'],
-    queryFn: ({ pageParam }) =>
-      unwrap(
-        api.GET('/videos/{videoId}/comments', {
-          params: {
-            path: { videoId },
-            query: { cursor: pageParam ?? undefined, limit: 20 },
-          },
+/** What people comment on. */
+export type Subject = { kind: 'video' | 'post'; id: string };
+
+type PageQuery = { cursor?: string; limit: number };
+
+function readComments({ kind, id }: Subject, query: PageQuery) {
+  return unwrap(
+    kind === 'video'
+      ? api.GET('/videos/{videoId}/comments', { params: { path: { videoId: id }, query } })
+      : api.GET('/posts/{postId}/comments', { params: { path: { postId: id }, query } }),
+  );
+}
+
+function readReplies({ kind, id }: Subject, commentId: string, query: PageQuery) {
+  return unwrap(
+    kind === 'video'
+      ? api.GET('/videos/{videoId}/comments/{commentId}/replies', {
+          params: { path: { videoId: id, commentId }, query },
+        })
+      : api.GET('/posts/{postId}/comments/{commentId}/replies', {
+          params: { path: { postId: id, commentId }, query },
         }),
-      ),
+  );
+}
+
+function readComment({ kind, id }: Subject, commentId: string) {
+  return unwrap(
+    kind === 'video'
+      ? api.GET('/videos/{videoId}/comments/{commentId}', {
+          params: { path: { videoId: id, commentId } },
+        })
+      : api.GET('/posts/{postId}/comments/{commentId}', {
+          params: { path: { postId: id, commentId } },
+        }),
+  );
+}
+
+export const commentsQuery = (subject: Subject) =>
+  infiniteQueryOptions({
+    queryKey: [subject.kind, subject.id, 'comments'],
+    queryFn: ({ pageParam }) =>
+      readComments(subject, { cursor: pageParam ?? undefined, limit: 20 }),
     initialPageParam: firstPage,
     getNextPageParam: (page) => page.nextCursor,
     // New comments would move the text that the user reads, see useComments.
@@ -285,40 +317,29 @@ export const commentsQuery = (videoId: string) =>
     refetchOnReconnect: false,
   });
 
-/** The open threads of a video. */
-export const repliesKey = (videoId: string) => ['video', videoId, 'replies'];
+/** The open threads under a video or a post. */
+export const repliesKey = ({ kind, id }: Subject) => [kind, id, 'replies'];
 
-export const repliesQuery = (videoId: string, commentId: string) =>
+export const repliesQuery = (subject: Subject, commentId: string) =>
   infiniteQueryOptions({
-    queryKey: [...repliesKey(videoId), commentId],
+    queryKey: [...repliesKey(subject), commentId],
     queryFn: ({ pageParam }) =>
-      unwrap(
-        api.GET('/videos/{videoId}/comments/{commentId}/replies', {
-          params: {
-            path: { videoId, commentId },
-            query: { cursor: pageParam ?? undefined, limit: 50 },
-          },
-        }),
-      ),
+      readReplies(subject, commentId, { cursor: pageParam ?? undefined, limit: 50 }),
     initialPageParam: firstPage,
     getNextPageParam: (page) => page.nextCursor,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
 
-export const threadsKey = (videoId: string) => ['video', videoId, 'thread'];
+export const threadsKey = ({ kind, id }: Subject) => [kind, id, 'thread'];
 
 /** One comment of the first level, or null when it is not available. */
-export const threadQuery = (videoId: string, commentId: string) =>
+export const threadQuery = (subject: Subject, commentId: string) =>
   queryOptions({
-    queryKey: [...threadsKey(videoId), commentId],
+    queryKey: [...threadsKey(subject), commentId],
     queryFn: async () => {
       try {
-        return await unwrap(
-          api.GET('/videos/{videoId}/comments/{commentId}', {
-            params: { path: { videoId, commentId } },
-          }),
-        );
+        return await readComment(subject, commentId);
       } catch (error) {
         // 400: the address has something else in place of the identifier.
         if (error instanceof ApiError && [400, 404].includes(error.status)) return null;
@@ -328,15 +349,57 @@ export const threadQuery = (videoId: string, commentId: string) =>
   });
 
 /** The newest comments, to compare with the list on the page. */
-export const latestCommentsQuery = (videoId: string) =>
+export const latestCommentsQuery = (subject: Subject) =>
   queryOptions({
-    queryKey: ['video', videoId, 'latest-comments'],
-    queryFn: () =>
+    queryKey: [subject.kind, subject.id, 'latest-comments'],
+    queryFn: () => readComments(subject, { limit: 20 }),
+  });
+
+/** All lists of posts. */
+export const postsKey = ['posts'];
+
+const isPostChecked = ({ check }: Post) =>
+  check?.status === 'processing' || check?.status === 'moderation';
+
+type PostList = InfiniteData<{ items: Post[] }>;
+
+/** The author waits for the check, which takes seconds without a moderator. */
+const pollPosts = ({ state }: { state: { data?: PostList } }) =>
+  state.data?.pages.some((page) => page.items.some(isPostChecked)) ? pollInterval : false;
+
+export const channelPostsQuery = (channelId: string) =>
+  infiniteQueryOptions({
+    queryKey: [...postsKey, 'channel', channelId],
+    queryFn: ({ pageParam }) =>
       unwrap(
-        api.GET('/videos/{videoId}/comments', {
-          params: { path: { videoId }, query: { limit: 20 } },
+        api.GET('/channels/{channelId}/posts', {
+          params: { path: { channelId }, query: { cursor: pageParam ?? undefined, limit: 20 } },
         }),
       ),
+    initialPageParam: firstPage,
+    getNextPageParam: (page) => page.nextCursor,
+    refetchInterval: pollPosts,
+  });
+
+/** Posts of the channels that the user follows. */
+export const subscriptionPostsQuery = infiniteQueryOptions({
+  queryKey: [...postsKey, 'subscriptions'],
+  queryFn: ({ pageParam }) =>
+    unwrap(
+      api.GET('/subscriptions/posts', {
+        params: { query: { cursor: pageParam ?? undefined, limit: 20 } },
+      }),
+    ),
+  initialPageParam: firstPage,
+  getNextPageParam: (page) => page.nextCursor,
+});
+
+export const postQuery = (postId: string) =>
+  queryOptions({
+    queryKey: ['post', postId],
+    queryFn: () => unwrap(api.GET('/posts/{postId}', { params: { path: { postId } } })),
+    refetchInterval: ({ state }) =>
+      state.data && isPostChecked(state.data) ? pollInterval : false,
   });
 
 export const notificationsQuery = infiniteQueryOptions({
@@ -351,6 +414,11 @@ export const notificationsQuery = infiniteQueryOptions({
   getNextPageParam: (page) => page.nextCursor,
   // What was new on an earlier visit must not look new again.
   refetchOnMount: 'always',
+});
+
+export const notificationSettingsQuery = queryOptions({
+  queryKey: ['notification-settings'],
+  queryFn: () => unwrap(api.GET('/notifications/settings')),
 });
 
 /** The number of unread notifications, 100 means 100 or more. */

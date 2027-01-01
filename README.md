@@ -154,7 +154,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 With a mail server (`SMTP_ADDR`) accounts get more:
 
-- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment or upload videos. Accounts from before this feature count as confirmed.
+- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment, write posts or upload videos. Accounts from before this feature count as confirmed.
 - **Reset of a password.** The link works for one hour and once, a new one cancels the old one, and the change ends all sessions. The answer is the same for an unknown email.
 - **Letters about safety:** the password was changed, somebody signed in from a new device. A browser is known by its cookie `device`, an application by the name of its device.
 
@@ -456,7 +456,7 @@ pnpm android       # builds and starts the development version on a phone or an 
 
 Files live only in the object storage. The browser uploads a video straight to the bucket with a signed URL that fixes the file type and the exact size (up to 500 MB). The web server passes `/media/` on to the storage, so the bucket works on the same address as the site and stays closed without a signature.
 
-After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The original file is then deleted. If the file cannot be processed, the author gets the reason. Authors take turns, so many videos of one author do not hold up the others. Several workers can run at the same time, and each author has at most one conversion.
+After the upload the worker checks the file (up to 15 minutes, MP4, MOV, WebM or MKV), converts it to HLS in up to three qualities without upscaling, and takes a preview and sample frames for moderation. The smallest quality is made first, and with it the video goes on to moderation; the others are added [later](#formats-of-video). The original file is then deleted. If the file cannot be processed, the author gets the reason. Authors take turns, so many videos of one author do not hold up the others. Several workers can run at the same time, and each author has at most one conversion.
 
 Then the worker sends the title, description, tags and frames to the moderation service. The video becomes public, is rejected with a reason, or waits for a moderator. New texts are checked again, and the frames are sent only until they are approved once. While the service does not answer, the video stays hidden and the check is repeated every minute.
 
@@ -475,6 +475,25 @@ On the page `/moderation/rules` they change the rules and thresholds that the se
 The player gets its playlists from the API, which checks access every time and signs a link for each segment. The links work for at least two hours; when they expire, the player loads the playlist again and goes on.
 
 Thumbnails and segments are cached. Everybody gets the same link to a file for an hour (thumbnails) or half an hour (segments), so the browser does not load it again. A gateway in front of the server can keep the files too, and then each of them leaves the server once: [infra/edge](infra/edge/README.md).
+
+#### Formats of video
+
+The segments are fragmented MP4 of four seconds. The qualities are made in this order:
+
+1. the smallest one in H.264, the frames and the sound for moderation: now the video can be checked and published;
+2. the other qualities in H.264;
+3. all qualities once more in AV1, if the short side of the video has 720 pixels or more.
+
+AV1 takes 35-55 % less traffic, but older devices cannot play it, so it is an addition, and such a video takes almost a half more place in the storage. The main playlist names the codecs, and the player takes what the device can play. The measurements are in [experiments/video](experiments/video/README.md).
+
+The picture is encoded in parts of about 20 seconds, as many at a time as the processors and the memory limit of the worker allow, and the sound as a whole. A part in AV1 needs up to 1.4 GB, so `WORKER_MEMORY` should not be less than 1.6 GB. Finished parts wait in the storage until the end of the work, so an attempt after a crash makes only the missing ones. If the later qualities fail three times, the video stays with those that it has.
+
+Videos processed before this have segments in MPEG-TS and still play. This command moves them to the new format without encoding, so the picture stays the same and there is no AV1. It takes one video at a time with a pause, stops when the disk for temporary files is nearly full, and can be repeated. It cannot ask how much place the storage has: for a moment it needs the size of one video there.
+
+```bash
+cd backend && go run ./cmd/worker repack-videos                              # local server
+docker compose -f infra/compose.yaml exec worker /worker repack-videos       # Docker stack
+```
 
 While a signed-in user watches, the player sends events: the start, the position every ten seconds and on a pause, and the end. The last position is sent even when the tab is closed, so the video continues from there, and the history shows it. A view counts after ten seconds of watching or at the end, at most once in 24 hours for one user and video, so a short video that plays in a circle adds one view. Clearing the history does not change the number of views.
 
@@ -541,6 +560,16 @@ The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and
 - **Day** starts at midnight in the time zone of the browser, which the page sends as `timezone`. Today is not over, so the previous period ends at the same time of the day.
 - **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author. The same rule hides small groups: a source, an hour, a day of the week, a video in the table. When the hidden groups together have fewer than 5 people, the next smallest group is hidden too, so nobody finds the number by subtraction. A text of the search is shown when at least 5 different people typed it. Comparing many own periods can still narrow a group down, because the number of views of a day is not hidden.
 - **Speed**: one query reads the views of the period, and the rest is counted in memory. With 150 000 events of one channel the answer takes about 0.3 s, so nothing is counted beforehand.
+
+### Community posts
+
+An author writes posts between videos: a text with up to 4 images and a card of an own video, or a poll with 2–5 answers. They are on the tab “Спільнота” of the channel (`/channels/:id/community`) and, for subscribers, on `/community`. Likes and comments with replies are the same ones as under a video: a row of `comments` belongs either to a video or to a post.
+
+- **Check before others see it.** Every saved text is a new version (`post_versions`). Others see the last approved one, the author sees the newest with its state. The worker sends the text, every answer and every image of a version in one check, so a post is approved or hidden as a whole. The moderation service did not change for this: a post is only another set of texts and images. Reasons, appeals, reports and the queue work as for a video.
+- **Images.** The browser sends a JPEG, PNG or WebP file up to 10 MiB straight to the storage. FFmpeg in the worker makes a JPEG of at most 1600 px and 1 MiB without metadata, so the place of a photo does not leak, and the original is deleted. The links are signed. A link that somebody has already received works for up to about an hour after a post is hidden; the files of a deleted post are deleted at once. The next upload of an author deletes their files that no post has used for a day.
+- **Polls.** One person has one vote, and the primary key of `post_votes` keeps it so for parallel requests. The numbers come after the vote; the API never tells who has voted. The answers cannot change after the first publication.
+- **Limits.** 10 posts a day for a channel, deleted ones count too; 30 edits and 60 images an hour.
+- **Notifications.** Subscribers get one about the first publication of a post. “Налаштування” has a switch for them, which does not touch the news about videos.
 
 ### Notifications and live updates
 

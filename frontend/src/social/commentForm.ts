@@ -1,4 +1,5 @@
-import { ApiError, type CommentInput } from '../api/client.ts';
+import { api, ApiError, unwrap, type CommentInput } from '../api/client.ts';
+import type { Subject } from '../api/queries.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import type { FieldErrors, FormFailure } from '../ui/Form.tsx';
 import { characters, onlyErrors } from '../ui/validate.ts';
@@ -17,6 +18,14 @@ export function validateComment({ body }: CommentInput): FieldErrors<CommentInpu
         ? (t) => t.social.commentLong(maxCommentLength)
         : undefined,
   });
+}
+
+export function sendComment({ kind, id }: Subject, body: CommentInput & { replyToId?: string }) {
+  return unwrap(
+    kind === 'video'
+      ? api.POST('/videos/{videoId}/comments', { params: { path: { videoId: id } }, body })
+      : api.POST('/posts/{postId}/comments', { params: { path: { postId: id } }, body }),
+  );
 }
 
 export function commentFailure(error: unknown): FormFailure<CommentInput> {

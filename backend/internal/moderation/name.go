@@ -85,20 +85,23 @@ func (c *Checker) HandlePlaylist(ctx context.Context, payload json.RawMessage) e
 	})
 }
 
-// nameTarget is a version of a channel, a playlist or subtitles, the others are nil.
+// nameTarget is a version of a channel, a playlist, subtitles or a post, the others are
+// nil.
 type nameTarget struct {
-	channelID, playlistID, subtitlesID *uuid.UUID
-	version                            int32
+	channelID, playlistID, subtitlesID, postID *uuid.UUID
+	version                                    int32
 }
 
 func (t nameTarget) start(ctx context.Context, q *moderationdb.Queries) error {
 	if err := q.DropOutdatedNameChecks(ctx, moderationdb.DropOutdatedNameChecksParams{
-		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, ContentVersion: t.version,
+		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, PostID: t.postID,
+		ContentVersion: t.version,
 	}); err != nil {
 		return fmt.Errorf("drop outdated checks: %w", err)
 	}
 	if err := q.StartNameCheck(ctx, moderationdb.StartNameCheckParams{
-		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, ContentVersion: t.version,
+		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, PostID: t.postID,
+		ContentVersion: t.version,
 	}); err != nil {
 		return fmt.Errorf("start check: %w", err)
 	}
@@ -107,14 +110,15 @@ func (t nameTarget) start(ctx context.Context, q *moderationdb.Queries) error {
 
 // finish saves the check and returns the result that counts.
 func (t nameTarget) finish(ctx context.Context, q *moderationdb.Queries, result outcome) (outcome, error) {
-	result, err := settle(ctx, q, target{channelID: t.channelID, playlistID: t.playlistID, subtitlesID: t.subtitlesID}, t.version, result)
+	about := target{channelID: t.channelID, playlistID: t.playlistID, subtitlesID: t.subtitlesID, postID: t.postID}
+	result, err := settle(ctx, q, about, t.version, result)
 	if err != nil {
 		return outcome{}, err
 	}
 	if err := q.FinishNameCheck(ctx, moderationdb.FinishNameCheckParams{
-		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, ContentVersion: t.version,
-		Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
-		Categories: result.categories, IsEscalated: result.escalated,
+		ChannelID: t.channelID, PlaylistID: t.playlistID, SubtitlesID: t.subtitlesID, PostID: t.postID,
+		ContentVersion: t.version, Status: checkStatus(result.verdict), ExternalID: result.checkID, Reason: result.reason,
+		Categories: result.categories, IsEscalated: result.escalated, IsPlatformReview: result.isPlatformReview,
 	}); err != nil {
 		return outcome{}, fmt.Errorf("save the check: %w", err)
 	}
