@@ -8,13 +8,15 @@
 #   lumen-edge set-usage DAY MONTH  correct the counter, in GB
 #   lumen-edge apply                use the changed settings from /etc/lumen-edge/edge.conf
 #   lumen-edge update               the same with a fresh image of nginx
+#   lumen-edge check                whether the gateway works and its limits are on
 #   lumen-edge tunnel KEY ADDRESS   connect home: its public key, the static IP of this server
 #   lumen-edge monitoring on|off    send numbers and the log of this server home, docs/monitoring.md
 #   lumen-edge certificate          ask for a certificate now, not in an hour
 #   lumen-edge unblock              forget all blocked addresses
 #   lumen-edge uninstall            remove everything except the settings and the counter
 #
-# The services use: firewall, tick, look, watch. The tests use prepare-certificate.
+# The services use: firewall, tick, look, watch. The tests use prepare-certificate. And
+# lumen-update, docs/update.md, uses upgrade, check and notify.
 set -euo pipefail
 export LC_ALL=C
 
@@ -667,63 +669,28 @@ can_sign_in_with_key() {
   return 1
 }
 
-install_all() {
-  local here packages=(nftables iproute2 iputils-ping curl unattended-upgrades tzdata openssl certbot wireguard-tools)
-  here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-  [[ -r /etc/debian_version ]] || fail "only Debian is supported"
-  can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"
-  apt-get update -q
-  if ! command -v docker >/dev/null; then
-    packages+=(docker.io)
-    # Since Debian 13 the client is a package of its own, and docker.io only recommends it.
-    ! apt-cache show docker-cli >/dev/null 2>&1 || packages+=(docker-cli)
-  fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "${packages[@]}"
+# The counter reads its program every ten seconds and a power cut can come at any moment, so
+# every file is replaced at once, and the folder of templates has nothing from other versions.
+install_programs() { # folder
+  local name
+  [[ $1 != "$program" ]] || return 0
+  bash -n "$1/lumen-edge" || fail "the new program has an error, nothing is changed"
+  install -d -m 755 "$program"
+  rm -rf "$program/templates.new" "$program/templates.old"
+  cp -R "$1/templates" "$program/templates.new"
+  chmod -R u=rwX,go=rX "$program/templates.new"
+  for name in nginx.conf edge.js edge.conf.example lumen-edge; do
+    install -m 644 "$1/$name" "$program/.new"
+    [[ $name != lumen-edge ]] || chmod 755 "$program/.new"
+    sync "$program/.new"
+    mv "$program/.new" "$program/$name"
+  done
+  [[ ! -d $program/templates ]] || mv "$program/templates" "$program/templates.old"
+  mv "$program/templates.new" "$program/templates"
+  rm -rf "$program/templates.old"
+}
 
-  if [[ $here != "$program" ]]; then
-    install -d "$program/templates"
-    install -m 755 "$here/lumen-edge" "$program/lumen-edge"
-    install -m 644 "$here/nginx.conf" "$here/edge.js" "$here/edge.conf.example" "$program/"
-    cp -R "$here/templates/." "$program/templates/"
-    chmod -R u=rwX,go=rX "$program/templates"
-  fi
-  ln -sf "$program/lumen-edge" /usr/local/sbin/lumen-edge
-  install -d -m 755 "$data" "$gate"
-  [[ -e $config ]] || write_config
-  load_config
-  # Only the first time: later a lost counter has to be noticed, not replaced by a zero.
-  if [[ ! -e $data/installed ]]; then
-    [[ -e $data/usage ]] || set_usage 0 0
-    touch "$data/installed"
-  fi
-
-  install -m 644 /dev/stdin /etc/ssh/sshd_config.d/00-lumen-edge.conf <<'END'
-PermitRootLogin no
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-END
-  sshd -t || { rm /etc/ssh/sshd_config.d/00-lumen-edge.conf && fail "sshd does not accept the settings, they are removed"; }
-  systemctl reload ssh
-
-  # The log has addresses of viewers. A file of one day is deleted after six more.
-  install -D -m 644 /dev/stdin /etc/systemd/journald.conf.d/lumen-edge.conf <<'END'
-[Journal]
-Storage=persistent
-SystemMaxUse=1G
-MaxFileSec=1day
-MaxRetentionSec=6day
-END
-  systemctl restart systemd-journald
-  install -m 644 /dev/stdin /etc/apt/apt.conf.d/52lumen-edge <<'END'
-APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
-Unattended-Upgrade::Automatic-Reboot "true";
-Unattended-Upgrade::Automatic-Reboot-Time "03:00";
-END
-  # The user of nginx in the container is not root.
-  echo 'net.ipv4.ip_unprivileged_port_start = 80' >/etc/sysctl.d/60-lumen-edge.conf
-  sysctl -q -p /etc/sysctl.d/60-lumen-edge.conf
-
+install_units() {
   install -m 644 /dev/stdin /etc/systemd/system/lumen-edge-firewall.service <<END
 [Unit]
 Description=Firewall of the gateway
@@ -781,6 +748,60 @@ RandomizedDelaySec=5min
 WantedBy=timers.target
 END
   systemctl daemon-reload
+}
+
+install_all() {
+  local here packages=(nftables iproute2 iputils-ping curl unattended-upgrades tzdata openssl certbot wireguard-tools)
+  here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+  [[ -r /etc/debian_version ]] || fail "only Debian is supported"
+  can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"
+  apt-get update -q
+  if ! command -v docker >/dev/null; then
+    packages+=(docker.io)
+    # Since Debian 13 the client is a package of its own, and docker.io only recommends it.
+    ! apt-cache show docker-cli >/dev/null 2>&1 || packages+=(docker-cli)
+  fi
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends "${packages[@]}"
+
+  install_programs "$here"
+  ln -sf "$program/lumen-edge" /usr/local/sbin/lumen-edge
+  install -d -m 755 "$data" "$gate"
+  [[ -e $config ]] || write_config
+  load_config
+  # Only the first time: later a lost counter has to be noticed, not replaced by a zero.
+  if [[ ! -e $data/installed ]]; then
+    [[ -e $data/usage ]] || set_usage 0 0
+    touch "$data/installed"
+  fi
+
+  install -m 644 /dev/stdin /etc/ssh/sshd_config.d/00-lumen-edge.conf <<'END'
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+END
+  sshd -t || { rm /etc/ssh/sshd_config.d/00-lumen-edge.conf && fail "sshd does not accept the settings, they are removed"; }
+  systemctl reload ssh
+
+  # The log has addresses of viewers. A file of one day is deleted after six more.
+  install -D -m 644 /dev/stdin /etc/systemd/journald.conf.d/lumen-edge.conf <<'END'
+[Journal]
+Storage=persistent
+SystemMaxUse=1G
+MaxFileSec=1day
+MaxRetentionSec=6day
+END
+  systemctl restart systemd-journald
+  install -m 644 /dev/stdin /etc/apt/apt.conf.d/52lumen-edge <<'END'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+END
+  # The user of nginx in the container is not root.
+  echo 'net.ipv4.ip_unprivileged_port_start = 80' >/etc/sysctl.d/60-lumen-edge.conf
+  sysctl -q -p /etc/sysctl.d/60-lumen-edge.conf
+
+  install_units
   systemctl enable -q docker lumen-edge-firewall lumen-edge lumen-edge-certificate.timer
   systemctl restart lumen-edge-firewall lumen-edge lumen-edge-certificate.timer
   [[ -z $EDGE_HOME_KEY ]] || start_tunnel
@@ -792,6 +813,45 @@ END
   apply
   [[ ! -d $metrics ]] || start_monitoring
   echo "The access code: sudo grep EDGE_ACCESS_CODE $config"
+}
+
+# A new version without a person next to it: the programs, the rules for traffic and the
+# gateway. Packages, SSH, the journal and the tunnel stay as they are, a mistake there would
+# lock the owner out. A version that changes them needs "install", see infra/update/manual.
+upgrade() {
+  [[ -e $data/installed ]] || fail "install it first"
+  install_programs "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+  install_units
+  "$program/lumen-edge" apply
+  systemctl restart lumen-edge lumen-edge-certificate.timer
+  load_config
+  [[ ! -d $metrics ]] || start_monitoring
+}
+
+site() { # path, arguments of curl
+  local name=${EDGE_HOSTS%% *}
+  curl -fsk -m 5 --resolve "$name:443:127.0.0.1" "https://$name$1" "${@:2}"
+}
+
+# Home can be away, that is not the fault of the gateway. The closed mode is passed with the
+# code, and everything that is secret goes through the input.
+check() {
+  local cookie
+  load_config
+  grep -q 'policy drop' <<<"$(nft list chain inet lumen_edge input 2>/dev/null)" || fail "the firewall is off"
+  (($(date +%s) - $(stat -c %Y "$data/usage") <= permission)) || fail "the counter of traffic does not work"
+  # Above the limit of the month there is no such file, and the ports are closed on purpose.
+  [[ ! -e $gate/video ]] || nft get element inet lumen_edge web '{ 443 }' >/dev/null 2>&1 || fail "the ports of the site are closed"
+  is_running "$container" || fail "the gateway does not run"
+  site /edge-alive -o /dev/null || fail "the gateway does not answer"
+  if ! answers "http://$HOME_UPSTREAM/api/v1/version"; then
+    echo "The gateway works, home does not answer."
+    return
+  fi
+  cookie=$(printf %s "$EDGE_ACCESS_CODE" | site /edge-access -D - -o /dev/null --data-urlencode code@- |
+    sed -n 's/^set-cookie: \(edge-access=[^;]*\).*/\1/Ip') || fail "the gateway does not take the code"
+  site /api/v1/version -o /dev/null -H @- <<<"Cookie: $cookie" || fail "the site does not answer through the gateway"
+  echo "The gateway works, and the site answers through it."
 }
 
 uninstall_all() {
@@ -831,6 +891,9 @@ case $command in
   certificate) need_root && certificate ;;
   prepare-certificate) need_root && prepare_certificate ;;
   update) need_root && docker pull -q "$image" && apply ;;
+  upgrade) need_root && upgrade ;;
+  check) need_root && check ;;
+  notify) need_root && load_config && notify "$*" ;;
   unblock) need_root && docker restart "$container" >/dev/null ;;
   firewall) need_root && load_config && firewall ;;
   tick) need_root && tick ;;
