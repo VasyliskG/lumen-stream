@@ -63,6 +63,7 @@ it('shows the sections, and those for work only to whom they belong', async () =
     'Короткі',
     'Каталог',
     'Підписки',
+    'Спільнота',
     'Історія',
     'Плейлисти',
     'Студія',

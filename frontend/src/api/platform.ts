@@ -421,6 +421,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/channels/{channelId}/posts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Posts of a channel, newest first
+     * @description The pinned post comes first on the first page. The owner also gets the posts that others do not see.
+     */
+    get: operations['listChannelPosts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/channels/{channelId}/subscription': {
     parameters: {
       query?: never;
@@ -451,6 +471,23 @@ export interface paths {
     };
     /** Channels the user follows */
     get: operations['listSubscriptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/subscriptions/posts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Posts of the channels the user follows, newest first */
+    get: operations['listSubscriptionPosts'];
     put?: never;
     post?: never;
     delete?: never;
@@ -746,6 +783,94 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/studio/posts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Write a post
+     * @description The post becomes visible to others after the content check. A channel can have 10 new posts a day. Requires the `author` role.
+     */
+    post: operations['createPost'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/posts/{postId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Edit a post and check it again
+     * @description Others see the published version until the new one is approved. 409 means that an image is not uploaded yet or that the options of a published poll are different. Requires the `author` role.
+     */
+    put: operations['updatePost'];
+    post?: never;
+    /**
+     * Delete a post with its comments and images
+     * @description Requires the `author` role.
+     */
+    delete: operations['deletePost'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/posts/{postId}/pin': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Show a post first on the channel
+     * @description Another pinned post of the channel is not pinned any more. 409 means that nobody sees the post. Requires the `author` role.
+     */
+    put: operations['pinPost'];
+    post?: never;
+    /**
+     * Return a post to its place
+     * @description Requires the `author` role.
+     */
+    delete: operations['unpinPost'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/studio/post-images': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Get a signed upload URL for an image of a post
+     * @description The identifier goes to `imageIds` after the upload. The server converts the image and removes its metadata, and an image without a post is deleted after a day. Requires the `author` role.
+     */
+    post: operations['startPostImage'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/videos/{videoId}/like': {
     parameters: {
       query?: never;
@@ -895,6 +1020,148 @@ export interface paths {
      * @description Authors also see their own unpublished replies.
      */
     get: operations['listReplies'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One post
+     * @description Everyone sees the published version. The owner gets the newest one with its check. A hidden post is 404 for everyone but the owner and moderators.
+     */
+    get: operations['getPost'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/like': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Like a post */
+    put: operations['likePost'];
+    post?: never;
+    /** Remove a like of a post */
+    delete: operations['unlikePost'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/vote': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Vote in a poll
+     * @description A user has one vote and cannot change it. A repeated request with the same option changes nothing, another option gets 409. The answer has the results.
+     */
+    put: operations['votePost'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/comments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Published comments of the first level, newest first
+     * @description The same as the comments of a video.
+     */
+    get: operations['listPostComments'];
+    put?: never;
+    /**
+     * Add a comment or a reply
+     * @description The comment becomes visible to others after the content check. Only a published comment of the same post can be answered, otherwise the answer is 404. A reply to a reply goes to the same thread.
+     */
+    post: operations['addPostComment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/comments/stream': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Signals about new comments and replies of a post
+     * @description Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected. The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in `/notifications/stream`. A user can have 3 such streams.
+     */
+    get: operations['streamPostComments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/comments/{commentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One comment of the first level
+     * @description The same as in the list of comments. For a reply the answer is 404.
+     */
+    get: operations['getPostComment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/posts/{postId}/comments/{commentId}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Published replies of a thread, oldest first
+     * @description Authors also see their own unpublished replies.
+     */
+    get: operations['listPostReplies'];
     put?: never;
     post?: never;
     delete?: never;
@@ -1212,6 +1479,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/notifications/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What the user wants to be notified about */
+    get: operations['getNotificationSettings'];
+    /** Change what the user is notified about */
+    put: operations['setNotificationSettings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/moderation/queue': {
     parameters: {
       query?: never;
@@ -1221,7 +1506,7 @@ export interface paths {
     };
     /**
      * Content waiting for a moderator
-     * @description The oldest first, only current versions of the content. An item is a check, a report or an appeal, and content is in the queue once. Without the moderation service the items have no findings and frames. Requires the `moderator` or `admin` role.
+     * @description The oldest first, only current versions of the content. An item is a check, a report or an appeal, and content is in the queue once. Only an edited post can have two items, a report about the published version and the check of the new one. Without the moderation service the items have no findings and frames. Requires the `moderator` or `admin` role.
      */
     get: operations['listQueue'];
     put?: never;
@@ -1543,7 +1828,7 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue: another moderator has to decide. 403 for a comment or a video: the email is not confirmed
+       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue: another moderator has to decide. 403 for a comment, a video or a post: the email is not confirmed. 409 for a post: an image is not in the storage, or the answers of a published poll cannot change
        * @enum {string}
        */
       code?:
@@ -1553,7 +1838,9 @@ export interface components {
         | 'own_key'
         | 'own_limit'
         | 'other_moderator'
-        | 'email_not_confirmed';
+        | 'email_not_confirmed'
+        | 'image_not_uploaded'
+        | 'poll_published';
     };
     /** @enum {string} */
     Role: 'viewer' | 'author' | 'moderator' | 'admin';
@@ -1652,7 +1939,12 @@ export interface components {
       | 'playlist_title'
       | 'playlist_not_checked'
       | 'subtitles_violation'
-      | 'subtitles_not_checked';
+      | 'subtitles_not_checked'
+      | 'post_violation'
+      | 'post_text'
+      | 'post_images'
+      | 'post_poll'
+      | 'post_not_checked';
     /** @description A code, or the words of a moderator, which are shown as they are written. */
     Reason: components['schemas']['ReasonCode'] | string;
     /** @description The check of the current name. Only the owner gets it, others get null. It is also null for a private playlist whose title was not checked. */
@@ -1915,6 +2207,99 @@ export interface components {
       /** Format: date-time */
       updatedAt: string;
     };
+    /**
+     * @description `processing` means that the images are being converted, `failed` that one of them is not a usable image.
+     * @enum {string}
+     */
+    PostStatus: 'processing' | 'failed' | 'moderation' | 'review' | 'published' | 'rejected';
+    /** @description A poll has options and no images or video. */
+    PostInput: {
+      body: string;
+      /** @description Uploaded images in the order of the page. An edited post can keep its images. */
+      imageIds: string[];
+      /**
+       * Format: uuid
+       * @description A video of the same channel. Others see it only while it is published.
+       */
+      videoId: string | null;
+      /** @description 2 to 5 different answers of a poll, or nothing. They cannot change after the first publication. */
+      options: string[];
+    };
+    PostImageRequest: {
+      /** @enum {string} */
+      contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+      sizeBytes: number;
+    };
+    PostImageTarget: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: uri
+       * @description Signed S3 URL for a single PUT request
+       */
+      url: string;
+      /** Format: date-time */
+      expiresAt: string;
+    };
+    Post: {
+      /** Format: uuid */
+      id: string;
+      channel: components['schemas']['ChannelRef'];
+      body: string;
+      images: {
+        /** Format: uuid */
+        id: string;
+        url: string | null;
+        width: number | null;
+        height: number | null;
+      }[];
+      /** @description Null without a video and while others cannot watch it. The owner always sees it. */
+      video: {
+        /** Format: uuid */
+        id: string;
+        title: string;
+        thumbnailUrl: string | null;
+        durationMs: number | null;
+      } | null;
+      poll: components['schemas']['Poll'] | null;
+      likeCount: number;
+      isLiked: boolean;
+      /** @description Number of published comments and replies */
+      commentCount: number;
+      isPinned: boolean;
+      /** @description The published version is not the first one */
+      isEdited: boolean;
+      /**
+       * Format: date-time
+       * @description Null if the post has never been published
+       */
+      publishedAt: string | null;
+      /** Format: date-time */
+      createdAt: string;
+      /** @description The check of the newest version. Only the owner gets it, others get null. */
+      check: {
+        status: components['schemas']['PostStatus'];
+        /** @description Why the version was rejected */
+        reason: components['schemas']['Reason'] | null;
+        /** @description Others see the post, maybe its earlier version */
+        isVisible: boolean;
+      } | null;
+    };
+    Poll: {
+      options: {
+        text: string;
+        /** @description Null until the user votes. The author of the poll sees the results at once. */
+        votes: number | null;
+      }[];
+      /** @description Number of people who have voted. Nobody learns who they are. */
+      voteCount: number;
+      /** @description Position of the option that the user has chosen, from 0 */
+      ownOption: number | null;
+    };
+    VoteInput: {
+      /** @description Position in the list of options, from 0 */
+      option: number;
+    };
     PlaylistInput: {
       title: string;
       isPublic: boolean;
@@ -1950,18 +2335,29 @@ export interface components {
         | 'channel_rejected'
         | 'playlist_rejected'
         | 'appeal_approved'
-        | 'appeal_rejected';
+        | 'appeal_rejected'
+        | 'new_post'
+        | 'post_rejected'
+        | 'post_failed';
       payload: components['schemas']['NotificationPayload'];
       /** Format: date-time */
       readAt: string | null;
       /** Format: date-time */
       createdAt: string;
     };
-    /** @description What the notification is about, as the user may see it now. The fields are null when they do not belong to this kind, or when the video or the comment is deleted or hidden from the user. */
+    NotificationSettings: {
+      /** @description New posts of the channels the user follows */
+      newPosts: boolean;
+    };
+    /** @description What the notification is about, as the user may see it now. The fields are null when they do not belong to this kind, or when the video, the post or the comment is deleted or hidden from the user. */
     NotificationPayload: {
       /** Format: uuid */
       videoId: string | null;
       videoTitle: string | null;
+      /** Format: uuid */
+      postId: string | null;
+      /** @description The first 200 characters */
+      postBody: string | null;
       channelTitle: string | null;
       /** Format: uuid */
       commentId: string | null;
@@ -1999,7 +2395,7 @@ export interface components {
       isExact: boolean | null;
     };
     /** @enum {string} */
-    ContentType: 'video' | 'comment' | 'channel' | 'playlist';
+    ContentType: 'video' | 'comment' | 'channel' | 'playlist' | 'post';
     /** @enum {string} */
     ReportReason: 'spam' | 'insult' | 'violence' | 'sexual' | 'dangerous' | 'copyright' | 'other';
     ReportInput: {
@@ -2057,9 +2453,14 @@ export interface components {
       contentVersion: number;
       /**
        * Format: uuid
-       * @description The video itself or the video of the comment or of the subtitles, null for channels and playlists
+       * @description The video itself or the video of the comment or of the subtitles, otherwise null
        */
       videoId: string | null;
+      /**
+       * Format: uuid
+       * @description The post itself or the post of the comment, otherwise null
+       */
+      postId: string | null;
       author: {
         /** Format: uuid */
         id: string;
@@ -2067,11 +2468,11 @@ export interface components {
       };
       /** @description The checked texts */
       texts: {
-        /** @description `title`, `description`, `tags`, `comment` or `subtitles` */
+        /** @description `title`, `description`, `tags`, `comment`, `subtitles`, `post` or `option` */
         label: string;
         text: string;
       }[];
-      /** @description Signed links that work for one hour; empty if the frames were approved earlier */
+      /** @description Signed links to the frames of a video or the images of a post. They work for one hour; empty if the frames were approved earlier */
       frameUrls: string[];
       findings: components['schemas']['Finding'][];
       /** @description Why there was no automatic check, or why a person has to look after it */
@@ -2366,6 +2767,10 @@ export interface components {
     };
     CommentPage: {
       items: components['schemas']['Comment'][];
+      nextCursor: string | null;
+    };
+    PostPage: {
+      items: components['schemas']['Post'][];
       nextCursor: string | null;
     };
     NotificationPage: {
@@ -3164,6 +3569,34 @@ export interface operations {
       429: components['responses']['TooManyRequests'];
     };
   };
+  listChannelPosts: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path: {
+        channelId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PostPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      404: components['responses']['NotFound'];
+    };
+  };
   subscribe: {
     parameters: {
       query?: never;
@@ -3229,6 +3662,32 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ChannelRefPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  listSubscriptionPosts: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PostPage'];
         };
       };
       400: components['responses']['BadRequest'];
@@ -3740,6 +4199,165 @@ export interface operations {
       404: components['responses']['NotFound'];
     };
   };
+  createPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PostInput'];
+      };
+    };
+    responses: {
+      /** @description Accepted for checking */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Post'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  updatePost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PostInput'];
+      };
+    };
+    responses: {
+      /** @description Accepted for checking */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Post'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  deletePost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  pinPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+    };
+  };
+  unpinPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  startPostImage: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PostImageRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PostImageTarget'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
   likeVideo: {
     parameters: {
       query?: never;
@@ -4000,6 +4618,244 @@ export interface operations {
       header?: never;
       path: {
         videoId: string;
+        commentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommentPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  getPost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Post'];
+        };
+      };
+      404: components['responses']['NotFound'];
+    };
+  };
+  likePost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  unlikePost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Done */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  votePost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VoteInput'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Poll'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      409: components['responses']['Conflict'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  listPostComments: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CommentPage'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      404: components['responses']['NotFound'];
+    };
+  };
+  addPostComment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NewCommentInput'];
+      };
+    };
+    responses: {
+      /** @description Accepted for checking */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Comment'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
+      403: components['responses']['Forbidden'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyRequests'];
+    };
+  };
+  streamPostComments: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Event stream */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/event-stream': string;
+        };
+      };
+      401: components['responses']['Unauthorized'];
+      404: components['responses']['NotFound'];
+      429: components['responses']['TooManyStreams'];
+      503: components['responses']['Stopping'];
+    };
+  };
+  getPostComment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        postId: string;
+        commentId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Comment'];
+        };
+      };
+      404: components['responses']['NotFound'];
+    };
+  };
+  listPostReplies: {
+    parameters: {
+      query?: {
+        /** @description Value of `nextCursor` from the previous page */
+        cursor?: components['parameters']['Cursor'];
+        limit?: components['parameters']['Limit'];
+      };
+      header?: never;
+      path: {
+        postId: string;
         commentId: string;
       };
       cookie?: never;
@@ -4364,7 +5220,7 @@ export interface operations {
       query?: never;
       header?: never;
       path: {
-        contentType: 'video' | 'comment';
+        contentType: 'video' | 'comment' | 'post';
         contentId: string;
       };
       cookie?: never;
@@ -4552,6 +5408,53 @@ export interface operations {
       401: components['responses']['Unauthorized'];
       429: components['responses']['TooManyStreams'];
       503: components['responses']['Stopping'];
+    };
+  };
+  getNotificationSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NotificationSettings'];
+        };
+      };
+      401: components['responses']['Unauthorized'];
+    };
+  };
+  setNotificationSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['NotificationSettings'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NotificationSettings'];
+        };
+      };
+      400: components['responses']['BadRequest'];
+      401: components['responses']['Unauthorized'];
     };
   };
   listQueue: {

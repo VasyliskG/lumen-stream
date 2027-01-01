@@ -1,0 +1,456 @@
+/* Posts of authors: lists, one post, and the form */
+
+.posts {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 44rem;
+  margin: var(--space-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.posts:empty {
+  display: none;
+}
+
+.channel-posts {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-5);
+}
+
+.channel-posts > * {
+  width: 100%;
+}
+
+.channel-posts > .button {
+  width: auto;
+}
+
+.channel-posts .posts {
+  margin-top: 0;
+}
+
+.post,
+.post-new {
+  max-width: 44rem;
+  padding: var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--screen);
+}
+
+.post {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.post:focus {
+  outline: none;
+}
+
+.page-head ~ .post {
+  margin-top: var(--space-4);
+}
+
+.post + .comments {
+  margin-top: var(--space-5);
+}
+
+.post .form,
+.post-new .form {
+  max-width: none;
+  margin-top: 0;
+}
+
+.post-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.post-head > div {
+  min-width: 0;
+}
+
+.post-head h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.post-head a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.post-head a:hover {
+  text-decoration: underline;
+}
+
+.post-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.post-pinned {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.post-pinned .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.post-body {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.post-actions,
+.post-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.post-actions .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  text-decoration: none;
+  color: inherit;
+}
+
+.post-actions .toggle .icon {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* The heart is filled, so it needs no other mark. */
+.post-actions .toggle[aria-pressed='true']::before {
+  content: none;
+}
+
+.post-actions .toggle[aria-pressed='true'] .icon {
+  fill: currentcolor;
+}
+
+.post-owner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
+  font-size: var(--text-sm);
+}
+
+/* On a phone only the icon fits in the row. The name stays for screen readers. */
+@media (width < 40rem) {
+  .post-actions .toggle-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Images */
+
+.post-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-s);
+  list-style: none;
+  overflow: hidden;
+}
+
+.post-images[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The first of three stands over the other two. */
+.post-images[data-count='3'] li:first-child {
+  grid-column: 1 / -1;
+}
+
+.post-images[data-count='3'] li:first-child img {
+  aspect-ratio: 16 / 9;
+}
+
+.post-image,
+.post-image-waiting {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--raised);
+}
+
+.post-image {
+  padding: 0;
+  border: 0;
+  cursor: zoom-in;
+}
+
+.post-image:focus-visible {
+  outline-offset: -3px;
+}
+
+.post-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+
+/* One image is shown whole, but a tall one must not take several screens. */
+.post-images[data-count='1'] img {
+  max-height: 36rem;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
+.post-image-waiting {
+  aspect-ratio: 4 / 3;
+  color: var(--muted);
+}
+
+.post-image-dialog {
+  width: min(70rem, calc(100vw - 2rem));
+  padding: var(--space-4);
+}
+
+.post-image-dialog > img {
+  display: block;
+  width: 100%;
+  max-height: calc(100dvh - 10rem);
+  margin-bottom: var(--space-3);
+  object-fit: contain;
+}
+
+/* The linked video: the whole card opens it */
+
+.post-video {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-s);
+}
+
+.post-video .thumbnail {
+  flex: none;
+  width: 9rem;
+}
+
+.post-video > :is(a, span) {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  color: inherit;
+}
+
+.post-video > a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.post-video:hover > a {
+  text-decoration: underline;
+}
+
+/* Polls */
+
+.poll ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.poll ul:focus {
+  outline: none;
+}
+
+.poll-option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  text-align: start;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+}
+
+button.poll-option {
+  cursor: pointer;
+}
+
+button.poll-option:hover {
+  border-color: var(--ink);
+  background: var(--raised);
+}
+
+.poll-own {
+  background: var(--chosen);
+}
+
+.poll-own .poll-text::before {
+  content: '✓ ';
+  content: '✓ ' / '';
+}
+
+.poll-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.poll-option meter {
+  flex: 1 0 100%;
+  height: 0.375rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--hairline);
+  appearance: none;
+  overflow: hidden;
+}
+
+/* Two rules: a browser skips a list with a selector that it does not know. */
+.poll-option meter::-webkit-meter-bar {
+  height: 100%;
+  border: 0;
+  background: var(--hairline);
+}
+
+.poll-option meter::-webkit-meter-optimum-value {
+  background: var(--action);
+}
+
+.poll-option meter::-moz-meter-bar {
+  background: var(--action);
+}
+
+/* The form */
+
+.image-drafts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.image-drafts progress {
+  width: 100%;
+}
+
+.image-draft {
+  display: grid;
+  position: relative;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: var(--radius-s);
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.image-draft :is(img, canvas) {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.image-draft-remove,
+.image-draft-remove:hover {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  background: var(--screen);
+}
+
+.poll-fields {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.poll-fields legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 550;
+}
+
+.poll-field {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.poll-field .field {
+  flex: 1;
+  min-width: 0;
+}
+
+.poll-frozen {
+  margin: 0;
+  padding-left: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.video-choice {
+  margin: var(--space-3) 0;
+  padding: 0;
+  list-style: none;
+}
+
+.video-choice button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  text-align: start;
+  color: inherit;
+  background: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.video-choice button:hover {
+  background: var(--raised);
+}
+
+.video-choice .thumbnail {
+  flex: none;
+  width: 7rem;
+}

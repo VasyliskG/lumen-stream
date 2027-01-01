@@ -99,7 +99,11 @@ function Watch({ video, isWide, onWide }: WatchProps) {
             <SubscribeButton channelId={video.channel.id} />
           </div>
           <div className="watch-actions" role="group" aria-label={t.watch.actions}>
-            <LikeButton video={video} />
+            <LikeButton
+              subject={{ kind: 'video', id: video.id }}
+              likeCount={video.likeCount}
+              isLiked={video.isLiked}
+            />
             <AddToPlaylist videoId={video.id} />
             {video.status === 'published' && !isOwner && (
               <ReportButton contentType="video" contentId={video.id} className="toggle" />
@@ -136,7 +140,7 @@ function Watch({ video, isWide, onWide }: WatchProps) {
         <SimilarVideos videoId={video.id} />
       </div>
       <div className="watch-comments">
-        <Comments videoId={video.id} />
+        <Comments subject={{ kind: 'video', id: video.id }} />
       </div>
     </>
   );

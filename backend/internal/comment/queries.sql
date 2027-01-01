@@ -1,16 +1,16 @@
 -- name: CreateComment :one
-INSERT INTO comments (video_id, author_id, body, parent_id, reply_to_id)
-VALUES (sqlc.arg(video_id), sqlc.arg(author_id), sqlc.arg(body), sqlc.narg(parent_id), sqlc.narg(reply_to_id))
+INSERT INTO comments (video_id, post_id, author_id, body, parent_id, reply_to_id)
+VALUES (sqlc.narg(video_id), sqlc.narg(post_id), sqlc.arg(author_id), sqlc.arg(body), sqlc.narg(parent_id), sqlc.narg(reply_to_id))
 RETURNING id, content_version;
 
 -- name: LockReplyTarget :one
 -- The lock keeps the comment published until the reply is stored.
 SELECT COALESCE(parent_id, id)::uuid AS thread_id FROM comments
-WHERE id = $1 AND video_id = $2 AND status = 'published'
+WHERE id = sqlc.arg(id) AND COALESCE(video_id, post_id) = sqlc.arg(target_id)::uuid AND status = 'published'
 FOR SHARE;
 
 -- name: LockOwnComment :one
-SELECT id, video_id, parent_id FROM comments
+SELECT id, video_id, post_id, parent_id FROM comments
 WHERE id = $1 AND author_id = $2 AND status <> 'deleted'
 FOR UPDATE;
 
@@ -68,7 +68,7 @@ SELECT c.id, c.author_id, u.display_name AS author_name, c.body, c.status, c.par
                  AND r.author_id = sqlc.narg(viewer_id)) AS has_own_hidden_replies
 FROM comments c
 JOIN users u ON u.id = c.author_id
-WHERE c.video_id = sqlc.arg(video_id) AND c.parent_id IS NULL
+WHERE COALESCE(c.video_id, c.post_id) = sqlc.arg(target_id)::uuid AND c.parent_id IS NULL
   AND (sqlc.narg(id)::uuid IS NULL OR c.id = sqlc.narg(id)::uuid)
   AND (c.status = 'published'
        OR (c.author_id = sqlc.narg(viewer_id) AND c.status <> 'deleted')

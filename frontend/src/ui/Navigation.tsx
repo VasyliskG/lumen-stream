@@ -38,6 +38,7 @@ export function Navigation() {
       <Section to="/shorts" icon="shorts" text={t.shorts.title} />
       <Section to="/videos" icon="catalog" text={t.catalog.allVideos} end />
       <Section to="/subscriptions" icon="subscriptions" text={t.common.subscriptions} />
+      <Section to="/community" icon="community" text={t.community.title} isExtra />
       <Section to="/history" icon="history" text={t.common.history} />
       <Section to="/playlists" icon="playlists" text={t.common.playlists} isExtra />
       {user && (

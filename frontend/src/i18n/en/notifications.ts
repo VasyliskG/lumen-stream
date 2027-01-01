@@ -6,9 +6,13 @@ export const notifications: Messages['notifications'] = {
   title: 'Notifications',
   linkWithUnread: (n) => `Notifications, unread: ${n}`,
   loading: 'Loading notifications…',
-  empty: 'News about your videos, channel, playlists, comments and subscriptions will appear here.',
+  empty:
+    'News about your videos, posts, channel, playlists, comments and subscriptions will appear here.',
   isNew: 'New:',
   unavailable: 'The video is not available',
+  postUnavailable: 'The post is not available',
+  aboutPosts: 'Tell me about new posts of the channels I follow',
+  aboutPostsHint: 'This does not change the news about new videos.',
 
   videoPublished: (title) => `Your video${quoted(title)} is published`,
   videoRejected: (title) => `Your video${quoted(title)} is rejected`,
@@ -16,7 +20,18 @@ export const notifications: Messages['notifications'] = {
   commentRejected: (title) => `Your comment on the video${quoted(title)} is rejected`,
   channelRejected: 'The new title or description of your channel is rejected',
   playlistRejected: (title) => `The title of your public playlist${quoted(title)} is rejected`,
+  newPost: (channel) =>
+    `New post on ${channel ? `the channel${quoted(channel)}` : 'a channel you follow'}`,
+  postRejected: 'Your post is rejected',
+  postFailed: 'The images of your post could not be processed',
+  postCommentRejected: 'Your comment on a post is rejected',
+  postComment: (author) =>
+    author ? `${author} commented on your post` : 'New comment on your post',
+  postCommentReply: (author) =>
+    author ? `${author} replied to your comment on a post` : 'New reply to your comment on a post',
   appealAbout: {
+    post: () => 'your post',
+    postComment: 'your comment on a post',
     video: (title) => `the video${quoted(title)}`,
     comment: (title) => `your comment on the video${quoted(title)}`,
     channel: () => 'the title or description of your channel',

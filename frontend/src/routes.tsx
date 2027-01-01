@@ -17,6 +17,8 @@ import { WelcomePage } from './auth/WelcomePage.tsx';
 import { CatalogPage } from './catalog/CatalogPage.tsx';
 import { ChannelVideosPage } from './catalog/ChannelVideosPage.tsx';
 import { movedCatalogUrl } from './catalog/filter.ts';
+import { CommunityPage } from './community/CommunityPage.tsx';
+import { PostPage } from './community/PostPage.tsx';
 import { FeedPage } from './feed/FeedPage.tsx';
 import { InterestsPage } from './feed/InterestsPage.tsx';
 import { HistoryPage } from './history/HistoryPage.tsx';
@@ -67,6 +69,12 @@ export function createRoutes(queryClient: QueryClient): RouteObject[] {
             { path: 'shorts/:videoId?', element: <ShortsPage /> },
             { path: 'channels/:channelId', element: <ChannelVideosPage format="regular" /> },
             { path: 'channels/:channelId/shorts', element: <ChannelVideosPage format="short" /> },
+            {
+              path: 'channels/:channelId/community',
+              element: <ChannelVideosPage format="community" />,
+            },
+            { path: 'posts/:postId', element: <PostPage /> },
+            { path: 'community', loader: requireUser(queryClient), element: <CommunityPage /> },
             {
               path: 'subscriptions',
               loader: requireUser(queryClient),

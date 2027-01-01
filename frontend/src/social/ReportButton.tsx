@@ -11,7 +11,7 @@ import { useSignInRedirect } from './signIn.ts';
 const maxDetailsLength = 500;
 
 type Props = {
-  contentType: 'video' | 'comment';
+  contentType: 'video' | 'comment' | 'post';
   contentId: string;
   className: string;
   /** The label with the name of the object, for screen readers. */
@@ -59,7 +59,7 @@ export function ReportButton({ contentType, contentId, className, fullLabel }: P
           dialog.current?.showModal();
         }}
       >
-        {contentType === 'video' && <Icon name="report" />}
+        {contentType !== 'comment' && <Icon name="report" />}
         <span className="toggle-label">{t.social.report}</span>
       </button>
       <dialog

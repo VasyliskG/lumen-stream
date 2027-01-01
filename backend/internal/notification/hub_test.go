@@ -42,8 +42,8 @@ func TestClosedStreamsFreeTheirPlaces(t *testing.T) {
 		s.Close()
 		s.Close() // a second call changes nothing
 	}
-	if len(hub.videos) != 0 || len(hub.commentStreams) != 0 {
-		t.Errorf("the hub still has %d videos and %d users", len(hub.videos), len(hub.commentStreams))
+	if len(hub.pages) != 0 || len(hub.commentStreams) != 0 {
+		t.Errorf("the hub still has %d pages and %d users", len(hub.pages), len(hub.commentStreams))
 	}
 
 	s, err := hub.OpenUser(user)

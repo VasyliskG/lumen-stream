@@ -3,6 +3,7 @@ import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from '@tansta
 import { Link, useParams } from 'react-router';
 import { ApiError, type VideoCard } from '../api/client.ts';
 import { channelQuery, channelVideosQuery, meQuery } from '../api/queries.ts';
+import { ChannelPosts } from '../community/ChannelPosts.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { NotFoundPage } from '../pages/ErrorPage.tsx';
 import { ShortCard } from '../shorts/ShortCard.tsx';
@@ -16,8 +17,8 @@ import { pageTitle } from '../ui/title.ts';
 import { from } from '../watch/origin.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
-/** The public page of an author, with ordinary or with short videos. */
-export function ChannelVideosPage({ format }: { format: 'regular' | 'short' }) {
+/** The public page of an author: ordinary videos, short ones or posts. */
+export function ChannelVideosPage({ format }: { format: 'regular' | 'short' | 'community' }) {
   const t = useMessages();
   const { channelId = '' } = useParams();
   const { data: channel, error } = useQuery(channelQuery(channelId));
@@ -27,10 +28,10 @@ export function ChannelVideosPage({ format }: { format: 'regular' | 'short' }) {
     ...channelVideosQuery(channelId, 'regular'),
     enabled: isKnown && format === 'regular',
   });
-  // The other page needs them too: without short videos the channel has no tabs.
+  // The other pages need them too: without short videos there is no tab for them.
   const shorts = useInfiniteQuery({ ...channelVideosQuery(channelId, 'short'), enabled: isKnown });
   const shortVideos = shorts.data?.pages.flatMap((page) => page.items) ?? [];
-  const hasTabs = format === 'short' || shortVideos.length > 0 || shorts.isError;
+  const hasShorts = format === 'short' || shortVideos.length > 0 || shorts.isError;
 
   const isOwner = Boolean(channel && user?.channelId === channel.id);
 
@@ -78,17 +79,20 @@ export function ChannelVideosPage({ format }: { format: 'regular' | 'short' }) {
           {channel.description && <p className="channel-description">{channel.description}</p>}
         </>
       )}
-      {channel && hasTabs && (
+      {channel && (
         <Tabs
-          label={t.catalog.channelVideos}
+          label={t.catalog.channelSections}
           tabs={[
             { to: `/channels/${channel.id}`, text: t.catalog.heading, end: true },
-            { to: `/channels/${channel.id}/shorts`, text: t.shorts.title },
+            ...(hasShorts ? [{ to: `/channels/${channel.id}/shorts`, text: t.shorts.title }] : []),
+            { to: `/channels/${channel.id}/community`, text: t.community.title },
           ]}
         />
       )}
       {(channel ?? !error) &&
-        (format === 'short' ? (
+        (format === 'community' ? (
+          channel && <ChannelPosts channelId={channel.id} isOwner={isOwner} />
+        ) : format === 'short' ? (
           <Shorts list={shorts} videos={shortVideos} empty={empty(t.shorts.emptyChannel)} />
         ) : (
           <VideoGrid

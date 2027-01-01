@@ -19,7 +19,7 @@ import (
 const (
 	// maxUnread is one more than the largest number that the client shows.
 	maxUnread = 100
-	// excerptLength is how much of a comment the list shows, in characters.
+	// excerptLength is how much of a comment or a post the list shows, in characters.
 	excerptLength = 200
 )
 
@@ -36,6 +36,10 @@ const (
 	KindNewComment      Kind = "new_comment"
 	KindCommentReply    Kind = "comment_reply"
 
+	KindNewPost      Kind = "new_post"
+	KindPostRejected Kind = "post_rejected"
+	KindPostFailed   Kind = "post_failed"
+
 	KindChannelRejected  Kind = "channel_rejected"
 	KindPlaylistRejected Kind = "playlist_rejected"
 
@@ -43,13 +47,15 @@ const (
 	KindAppealRejected Kind = "appeal_rejected"
 )
 
-// Notification is one piece of news. The texts are nil when the video or the
-// comment is deleted or hidden from the user.
+// Notification is one piece of news. The texts are nil when the video, the
+// post or the comment is deleted or hidden from the user.
 type Notification struct {
 	ID            uuid.UUID
 	Kind          Kind
 	VideoID       *uuid.UUID
 	VideoTitle    *string
+	PostID        *uuid.UUID
+	PostBody      *string // the beginning of the text
 	ChannelTitle  *string
 	CommentID     *uuid.UUID
 	ThreadID      *uuid.UUID // only for a reply: the first comment of its thread
@@ -92,7 +98,7 @@ func (s *Service) List(ctx context.Context, userID uuid.UUID, before *page.Posit
 	for _, r := range rows {
 		items = append(items, Notification{
 			ID: r.ID, Kind: Kind(r.Kind), VideoID: r.VideoID, VideoTitle: r.VideoTitle, ChannelTitle: r.ChannelTitle,
-			CommentID: r.CommentID, ThreadID: r.ThreadID,
+			PostID: r.PostID, PostBody: optional(r.PostBody), CommentID: r.CommentID, ThreadID: r.ThreadID,
 			CommentAuthor: r.CommentAuthor, CommentBody: optional(r.CommentBody),
 			PlaylistTitle: optional(r.PlaylistTitle), Reason: optional(r.Reason),
 			AppealAbout: optional(r.AppealAbout),

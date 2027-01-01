@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { meQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
+import { NewsSettings } from '../notifications/NewsSettings.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { ConfirmEmailNotice } from './ConfirmEmailNotice.tsx';
@@ -21,6 +22,10 @@ export function SettingsPage() {
           <ConfirmEmailNotice />
         </section>
       )}
+      <section aria-labelledby="news-heading">
+        <h2 id="news-heading">{t.notifications.title}</h2>
+        <NewsSettings />
+      </section>
       <section aria-labelledby="password-heading">
         <h2 id="password-heading">{t.account.changePassword}</h2>
         <PasswordForm email={user.email} />

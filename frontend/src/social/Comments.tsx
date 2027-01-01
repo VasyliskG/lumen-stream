@@ -1,32 +1,32 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { api, unwrap, type CommentInput } from '../api/client.ts';
-import { commentsQuery, threadQuery } from '../api/queries.ts';
+import type { CommentInput } from '../api/client.ts';
+import { commentsQuery, threadQuery, type Subject } from '../api/queries.ts';
 import { ConfirmEmailNotice } from '../auth/ConfirmEmailNotice.tsx';
 import { useMessages } from '../i18n/context.ts';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { TextAreaField } from '../ui/Field.tsx';
 import { Form, type FormFailure } from '../ui/Form.tsx';
 import type { Drafts } from './CommentItem.tsx';
-import { commentFailure, readComment, validateComment } from './commentForm.ts';
+import { commentFailure, readComment, sendComment, validateComment } from './commentForm.ts';
 import { useSignInRedirect } from './signIn.ts';
 import { Thread } from './Thread.tsx';
 import { useComments } from './useComments.ts';
 
 type Props = {
-  videoId: string;
+  subject: Subject;
   onAdded?: () => void;
 };
 
-export function Comments({ videoId, onAdded }: Props) {
+export function Comments({ subject, onAdded }: Props) {
   const t = useMessages();
   const { user, goToSignIn, recover401 } = useSignInRedirect();
   const queryClient = useQueryClient();
-  const { list, comments, newCount, showNew, isShowing } = useComments(videoId, user?.id);
+  const { list, comments, newCount, showNew, isShowing } = useComments(subject, user?.id);
   const listElement = useRef<HTMLUListElement>(null);
   const [formKey, setFormKey] = useState(0);
-  const key = commentsQuery(videoId).queryKey;
+  const key = commentsQuery(subject).queryKey;
   // The drafts of replies live here: a comment can leave the page when new ones
   // come, or its thread can be closed.
   const [drafts, setDrafts] = useState<Drafts>({});
@@ -39,16 +39,14 @@ export function Comments({ videoId, onAdded }: Props) {
   const linkedId = search.get('thread') ?? '';
   const linkedReplyId = search.get('reply') ?? undefined;
   const { data: linked } = useQuery({
-    ...threadQuery(videoId, linkedId),
+    ...threadQuery(subject, linkedId),
     enabled: linkedId !== '',
   });
   const others = linked ? comments.filter(({ id }) => id !== linked.id) : comments;
 
   async function add(body: CommentInput): Promise<FormFailure<CommentInput> | undefined> {
     try {
-      const created = await unwrap(
-        api.POST('/videos/{videoId}/comments', { params: { path: { videoId } }, body }),
-      );
+      const created = await sendComment(subject, body);
       queryClient.setQueryData(key, (old) => {
         const first = old?.pages[0];
         if (!old || !first) {
@@ -127,7 +125,7 @@ export function Comments({ videoId, onAdded }: Props) {
         {linked && (
           <Thread
             key={`linked ${linked.id} ${linkedReplyId}`}
-            videoId={videoId}
+            subject={subject}
             comment={linked}
             isLinked
             linkedReplyId={linkedReplyId}
@@ -138,7 +136,7 @@ export function Comments({ videoId, onAdded }: Props) {
         {others.map((comment) => (
           <Thread
             key={comment.id}
-            videoId={videoId}
+            subject={subject}
             comment={comment}
             drafts={drafts}
             onDraft={setDraft}

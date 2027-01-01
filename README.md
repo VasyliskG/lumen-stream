@@ -154,7 +154,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 With a mail server (`SMTP_ADDR`) accounts get more:
 
-- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment or upload videos. Accounts from before this feature count as confirmed.
+- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment, write posts or upload videos. Accounts from before this feature count as confirmed.
 - **Reset of a password.** The link works for one hour and once, a new one cancels the old one, and the change ends all sessions. The answer is the same for an unknown email.
 - **Letters about safety:** the password was changed, somebody signed in from a new device. A browser is known by its cookie `device`, an application by the name of its device.
 
@@ -560,6 +560,16 @@ The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and
 - **Day** starts at midnight in the time zone of the browser, which the page sends as `timezone`. Today is not over, so the previous period ends at the same time of the day.
 - **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author. The same rule hides small groups: a source, an hour, a day of the week, a video in the table. When the hidden groups together have fewer than 5 people, the next smallest group is hidden too, so nobody finds the number by subtraction. A text of the search is shown when at least 5 different people typed it. Comparing many own periods can still narrow a group down, because the number of views of a day is not hidden.
 - **Speed**: one query reads the views of the period, and the rest is counted in memory. With 150 000 events of one channel the answer takes about 0.3 s, so nothing is counted beforehand.
+
+### Community posts
+
+An author writes posts between videos: a text with up to 4 images and a card of an own video, or a poll with 2–5 answers. They are on the tab “Спільнота” of the channel (`/channels/:id/community`) and, for subscribers, on `/community`. Likes and comments with replies are the same ones as under a video: a row of `comments` belongs either to a video or to a post.
+
+- **Check before others see it.** Every saved text is a new version (`post_versions`). Others see the last approved one, the author sees the newest with its state. The worker sends the text, every answer and every image of a version in one check, so a post is approved or hidden as a whole. The moderation service did not change for this: a post is only another set of texts and images. Reasons, appeals, reports and the queue work as for a video.
+- **Images.** The browser sends a JPEG, PNG or WebP file up to 10 MiB straight to the storage. FFmpeg in the worker makes a JPEG of at most 1600 px and 1 MiB without metadata, so the place of a photo does not leak, and the original is deleted. The links are signed. A link that somebody has already received works for up to about an hour after a post is hidden; the files of a deleted post are deleted at once. The next upload of an author deletes their files that no post has used for a day.
+- **Polls.** One person has one vote, and the primary key of `post_votes` keeps it so for parallel requests. The numbers come after the vote; the API never tells who has voted. The answers cannot change after the first publication.
+- **Limits.** 10 posts a day for a channel, deleted ones count too; 30 edits and 60 images an hour.
+- **Notifications.** Subscribers get one about the first publication of a post. “Налаштування” has a switch for them, which does not touch the news about videos.
 
 ### Notifications and live updates
 

@@ -33,6 +33,8 @@ type notificationBody struct {
 type notificationPayloadBody struct {
 	VideoID       *uuid.UUID `json:"videoId"`
 	VideoTitle    *string    `json:"videoTitle"`
+	PostID        *uuid.UUID `json:"postId"`
+	PostBody      *string    `json:"postBody"`
 	ChannelTitle  *string    `json:"channelTitle"`
 	CommentID     *uuid.UUID `json:"commentId"`
 	ThreadID      *uuid.UUID `json:"threadId"`
@@ -48,7 +50,7 @@ func newNotificationBody(n notification.Notification) notificationBody {
 		ID: n.ID, Kind: n.Kind, ReadAt: n.ReadAt, CreatedAt: n.CreatedAt,
 		Payload: notificationPayloadBody{
 			VideoID: n.VideoID, VideoTitle: n.VideoTitle, ChannelTitle: n.ChannelTitle,
-			CommentID: n.CommentID, ThreadID: n.ThreadID,
+			PostID: n.PostID, PostBody: n.PostBody, CommentID: n.CommentID, ThreadID: n.ThreadID,
 			CommentAuthor: n.CommentAuthor, CommentBody: n.CommentBody, PlaylistTitle: n.PlaylistTitle,
 			Reason: n.Reason, AppealAbout: n.AppealAbout,
 		},
@@ -97,6 +99,38 @@ func (s *server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type notificationSettingsBody struct {
+	NewPosts bool `json:"newPosts"`
+}
+
+func (s *server) getNotificationSettings(w http.ResponseWriter, r *http.Request) {
+	found, err := s.Notifications.Settings(r.Context(), currentUser(r.Context()).ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, notificationSettingsBody(found))
+}
+
+func (s *server) setNotificationSettings(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		NewPosts *bool `json:"newPosts"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.NewPosts == nil {
+		s.fail(w, r, validation.Field("newPosts", "is required"))
+		return
+	}
+	settings := notification.Settings{NewPosts: *in.NewPosts}
+	if err := s.Notifications.SaveSettings(r.Context(), currentUser(r.Context()).ID, settings); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, notificationSettingsBody(settings))
+}
+
 func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) {
 	stream, err := s.Hub.OpenUser(currentUser(r.Context()).ID)
 	if err != nil {
@@ -108,18 +142,18 @@ func (s *server) streamNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) streamComments(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "videoId")
+	target, ok := commentTarget(w, r)
 	if !ok {
 		return
 	}
 	check := func(r *http.Request) error {
-		return s.Videos.CheckWatchable(r.Context(), currentViewer(r), id)
+		return s.Comments.CheckTarget(r.Context(), currentViewer(r), target)
 	}
 	if err := check(r); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	stream, err := s.Hub.OpenComments(currentUser(r.Context()).ID, id)
+	stream, err := s.Hub.OpenComments(currentUser(r.Context()).ID, target.ID())
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -193,10 +227,11 @@ func (s *server) mayContinue(r *http.Request, check func(*http.Request) error) b
 
 func formatEvent(e notification.Event) string {
 	data := []byte("{}")
-	if e.VideoID != uuid.Nil {
+	if e.VideoID != uuid.Nil || e.PostID != uuid.Nil {
 		data, _ = json.Marshal(struct { // a UUID is always encoded
-			VideoID uuid.UUID `json:"videoId"`
-		}{e.VideoID})
+			VideoID uuid.UUID `json:"videoId,omitzero"`
+			PostID  uuid.UUID `json:"postId,omitzero"`
+		}{e.VideoID, e.PostID})
 	}
 	return fmt.Sprintf("event: %s\ndata: %s\n\n", e.Name, data)
 }

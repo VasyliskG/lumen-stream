@@ -45,8 +45,19 @@ type commentInput struct {
 	Body string `json:"body"`
 }
 
-func (s *server) listComments(w http.ResponseWriter, r *http.Request) {
+// commentTarget reads what the comments are about: the same handlers serve the comments
+// of videos and posts.
+func commentTarget(w http.ResponseWriter, r *http.Request) (comment.Target, bool) {
+	if r.PathValue("postId") != "" {
+		id, ok := pathID(w, r, "postId")
+		return comment.Target{PostID: &id}, ok
+	}
 	id, ok := pathID(w, r, "videoId")
+	return comment.Target{VideoID: &id}, ok
+}
+
+func (s *server) listComments(w http.ResponseWriter, r *http.Request) {
+	target, ok := commentTarget(w, r)
 	if !ok {
 		return
 	}
@@ -54,7 +65,7 @@ func (s *server) listComments(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	comments, next, err := s.Comments.List(r.Context(), currentViewer(r), id, before, limit)
+	comments, next, err := s.Comments.List(r.Context(), currentViewer(r), target, before, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -63,7 +74,7 @@ func (s *server) listComments(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) getComment(w http.ResponseWriter, r *http.Request) {
-	videoID, ok := pathID(w, r, "videoId")
+	target, ok := commentTarget(w, r)
 	if !ok {
 		return
 	}
@@ -71,7 +82,7 @@ func (s *server) getComment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	found, err := s.Comments.Get(r.Context(), currentViewer(r), videoID, id)
+	found, err := s.Comments.Get(r.Context(), currentViewer(r), target, id)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -80,7 +91,7 @@ func (s *server) getComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) listReplies(w http.ResponseWriter, r *http.Request) {
-	videoID, ok := pathID(w, r, "videoId")
+	target, ok := commentTarget(w, r)
 	if !ok {
 		return
 	}
@@ -92,7 +103,7 @@ func (s *server) listReplies(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	replies, next, err := s.Comments.ListReplies(r.Context(), currentViewer(r), videoID, id, after, limit)
+	replies, next, err := s.Comments.ListReplies(r.Context(), currentViewer(r), target, id, after, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -101,7 +112,7 @@ func (s *server) listReplies(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) addComment(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r, "videoId")
+	target, ok := commentTarget(w, r)
 	if !ok {
 		return
 	}
@@ -112,7 +123,7 @@ func (s *server) addComment(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) || !s.allow(w, r, commentLimit, currentUser(r.Context()).ID.String()) {
 		return
 	}
-	created, err := s.Comments.Add(r.Context(), currentViewer(r), id, in.Body, in.ReplyToID)
+	created, err := s.Comments.Add(r.Context(), currentViewer(r), target, in.Body, in.ReplyToID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

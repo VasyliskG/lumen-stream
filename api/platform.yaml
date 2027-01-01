@@ -22,6 +22,8 @@ tags:
   description: Author tools
 - name: engagement
   description: Likes, comments and history
+- name: community
+  description: Posts of authors
 - name: playlists
   description: Playlists
 - name: recommendations
@@ -695,6 +697,37 @@ paths:
           $ref: '#/components/responses/NotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
+  /channels/{channelId}/posts:
+    get:
+      operationId: listChannelPosts
+      tags:
+      - community
+      summary: Posts of a channel, newest first
+      description: The pinned post comes first on the first page. The owner also gets the posts that others do not see.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: channelId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /channels/{channelId}/subscription:
     put:
       operationId: subscribe
@@ -753,6 +786,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ChannelRefPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /subscriptions/posts:
+    get:
+      operationId: listSubscriptionPosts
+      tags:
+      - community
+      summary: Posts of the channels the user follows, newest first
+      parameters:
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostPage'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1317,6 +1370,176 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+  /studio/posts:
+    post:
+      operationId: createPost
+      tags:
+      - community
+      summary: Write a post
+      description: The post becomes visible to others after the content check. A channel can have 10 new posts a day. Requires the
+        `author` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostInput'
+      responses:
+        '202':
+          description: Accepted for checking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /studio/posts/{postId}:
+    put:
+      operationId: updatePost
+      tags:
+      - community
+      summary: Edit a post and check it again
+      description: Others see the published version until the new one is approved. 409 means that an image is not uploaded yet or
+        that the options of a published poll are different. Requires the `author` role.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostInput'
+      responses:
+        '202':
+          description: Accepted for checking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: deletePost
+      tags:
+      - community
+      summary: Delete a post with its comments and images
+      description: Requires the `author` role.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /studio/posts/{postId}/pin:
+    put:
+      operationId: pinPost
+      tags:
+      - community
+      summary: Show a post first on the channel
+      description: Another pinned post of the channel is not pinned any more. 409 means that nobody sees the post. Requires the
+        `author` role.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      operationId: unpinPost
+      tags:
+      - community
+      summary: Return a post to its place
+      description: Requires the `author` role.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /studio/post-images:
+    post:
+      operationId: startPostImage
+      tags:
+      - community
+      summary: Get a signed upload URL for an image of a post
+      description: The identifier goes to `imageIds` after the upload. The server converts the image and removes its metadata, and
+        an image without a post is deleted after a day. Requires the `author` role.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostImageRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostImageTarget'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
   /videos/{videoId}/like:
     put:
       operationId: likeVideo
@@ -1591,6 +1814,284 @@ paths:
       - token: []
       parameters:
       - name: videoId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /posts/{postId}:
+    get:
+      operationId: getPost
+      tags:
+      - community
+      summary: One post
+      description: Everyone sees the published version. The owner gets the newest one with its check. A hidden post is 404 for
+        everyone but the owner and moderators.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Post'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /posts/{postId}/like:
+    put:
+      operationId: likePost
+      tags:
+      - community
+      summary: Like a post
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+    delete:
+      operationId: unlikePost
+      tags:
+      - community
+      summary: Remove a like of a post
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: Done
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /posts/{postId}/vote:
+    put:
+      operationId: votePost
+      tags:
+      - community
+      summary: Vote in a poll
+      description: A user has one vote and cannot change it. A repeated request with the same option changes nothing, another
+        option gets 409. The answer has the results.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VoteInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Poll'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /posts/{postId}/comments:
+    get:
+      operationId: listPostComments
+      tags:
+      - community
+      summary: Published comments of the first level, newest first
+      description: The same as the comments of a video.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: addPostComment
+      tags:
+      - community
+      summary: Add a comment or a reply
+      description: The comment becomes visible to others after the content check. Only a published comment of the same
+        post can be answered, otherwise the answer is 404. A reply to a reply goes to the same thread.
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewCommentInput'
+      responses:
+        '202':
+          description: Accepted for checking
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /posts/{postId}/comments/stream:
+    get:
+      operationId: streamPostComments
+      tags:
+      - community
+      summary: Signals about new comments and replies of a post
+      description: 'Server-Sent Events: `comment` when a comment is published, or when a comment of the user is rejected.
+        The page then reads the list of comments again. The events `sync` and `ping` and the rules are the same as in
+        `/notifications/stream`. A user can have 3 such streams.'
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyStreams'
+        '503':
+          $ref: '#/components/responses/Stopping'
+  /posts/{postId}/comments/{commentId}:
+    get:
+      operationId: getPostComment
+      tags:
+      - community
+      summary: One comment of the first level
+      description: The same as in the list of comments. For a reply the answer is 404.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: postId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: commentId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /posts/{postId}/comments/{commentId}/replies:
+    get:
+      operationId: listPostReplies
+      tags:
+      - community
+      summary: Published replies of a thread, oldest first
+      description: Authors also see their own unpublished replies.
+      security:
+      - {}
+      - session: []
+      - token: []
+      parameters:
+      - name: postId
         in: path
         required: true
         schema:
@@ -2028,6 +2529,7 @@ paths:
           enum:
           - video
           - comment
+          - post
       - name: contentId
         in: path
         required: true
@@ -2213,6 +2715,43 @@ paths:
           $ref: '#/components/responses/TooManyStreams'
         '503':
           $ref: '#/components/responses/Stopping'
+  /notifications/settings:
+    get:
+      operationId: getNotificationSettings
+      tags:
+      - notifications
+      summary: What the user wants to be notified about
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      operationId: setNotificationSettings
+      tags:
+      - notifications
+      summary: Change what the user is notified about
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotificationSettings'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
   /moderation/queue:
     get:
       operationId: listQueue
@@ -2220,7 +2759,8 @@ paths:
       - moderation
       summary: Content waiting for a moderator
       description: The oldest first, only current versions of the content. An item is a check, a report or an appeal,
-        and content is in the queue once. Without the moderation service the items have no findings and frames. Requires
+        and content is in the queue once. Only an edited post can have two items, a report about the published version
+        and the check of the new one. Without the moderation service the items have no findings and frames. Requires
         the `moderator` or `admin` role.
       parameters:
       - name: source
@@ -3039,10 +3579,13 @@ components:
           - own_limit
           - other_moderator
           - email_not_confirmed
+          - image_not_uploaded
+          - poll_published
           description: 'Tells apart the reasons that share a status. 502 in the management of moderation clients: the
             platform has no address of the service, the service does not accept the key of the platform, or the key has
             no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue:
-            another moderator has to decide. 403 for a comment or a video: the email is not confirmed'
+            another moderator has to decide. 403 for a comment, a video or a post: the email is not confirmed. 409 for
+            a post: an image is not in the storage, or the answers of a published poll cannot change'
       required:
       - error
     Role:
@@ -3225,6 +3768,11 @@ components:
       - playlist_not_checked
       - subtitles_violation
       - subtitles_not_checked
+      - post_violation
+      - post_text
+      - post_images
+      - post_poll
+      - post_not_checked
     Reason:
       description: A code, or the words of a moderator, which are shown as they are written.
       anyOf:
@@ -3859,6 +4407,243 @@ components:
       - hasOwnHiddenReplies
       - createdAt
       - updatedAt
+    PostStatus:
+      type: string
+      description: '`processing` means that the images are being converted, `failed` that one of them is not a usable image.'
+      enum:
+      - processing
+      - failed
+      - moderation
+      - review
+      - published
+      - rejected
+    PostInput:
+      type: object
+      description: A poll has options and no images or video.
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        imageIds:
+          type: array
+          description: Uploaded images in the order of the page. An edited post can keep its images.
+          maxItems: 4
+          items:
+            type: string
+            format: uuid
+        videoId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: A video of the same channel. Others see it only while it is published.
+        options:
+          type: array
+          description: 2 to 5 different answers of a poll, or nothing. They cannot change after the first publication.
+          maxItems: 5
+          items:
+            type: string
+            minLength: 1
+            maxLength: 100
+      required:
+      - body
+      - imageIds
+      - videoId
+      - options
+    PostImageRequest:
+      type: object
+      properties:
+        contentType:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+        sizeBytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+      required:
+      - contentType
+      - sizeBytes
+    PostImageTarget:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+          description: Signed S3 URL for a single PUT request
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+      - id
+      - url
+      - expiresAt
+    Post:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        channel:
+          $ref: '#/components/schemas/ChannelRef'
+        body:
+          type: string
+        images:
+          type: array
+          items:
+            type: object
+            description: The link and the size are null while the image is being converted. Only the owner sees it then.
+            properties:
+              id:
+                type: string
+                format: uuid
+              url:
+                type:
+                - string
+                - 'null'
+              width:
+                type:
+                - integer
+                - 'null'
+              height:
+                type:
+                - integer
+                - 'null'
+            required:
+            - id
+            - url
+            - width
+            - height
+        video:
+          type:
+          - object
+          - 'null'
+          description: Null without a video and while others cannot watch it. The owner always sees it.
+          properties:
+            id:
+              type: string
+              format: uuid
+            title:
+              type: string
+            thumbnailUrl:
+              type:
+              - string
+              - 'null'
+            durationMs:
+              type:
+              - integer
+              - 'null'
+          required:
+          - id
+          - title
+          - thumbnailUrl
+          - durationMs
+        poll:
+          oneOf:
+          - $ref: '#/components/schemas/Poll'
+          - type: 'null'
+        likeCount:
+          type: integer
+        isLiked:
+          type: boolean
+        commentCount:
+          type: integer
+          description: Number of published comments and replies
+        isPinned:
+          type: boolean
+        isEdited:
+          type: boolean
+          description: The published version is not the first one
+        publishedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: Null if the post has never been published
+        createdAt:
+          type: string
+          format: date-time
+        check:
+          type:
+          - object
+          - 'null'
+          description: The check of the newest version. Only the owner gets it, others get null.
+          properties:
+            status:
+              $ref: '#/components/schemas/PostStatus'
+            reason:
+              description: Why the version was rejected
+              anyOf:
+              - $ref: '#/components/schemas/Reason'
+              - type: 'null'
+            isVisible:
+              type: boolean
+              description: Others see the post, maybe its earlier version
+          required:
+          - status
+          - reason
+          - isVisible
+      required:
+      - id
+      - channel
+      - body
+      - images
+      - video
+      - poll
+      - likeCount
+      - isLiked
+      - commentCount
+      - isPinned
+      - isEdited
+      - publishedAt
+      - createdAt
+      - check
+    Poll:
+      type: object
+      properties:
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              text:
+                type: string
+              votes:
+                type:
+                - integer
+                - 'null'
+                description: Null until the user votes. The author of the poll sees the results at once.
+            required:
+            - text
+            - votes
+        voteCount:
+          type: integer
+          description: Number of people who have voted. Nobody learns who they are.
+        ownOption:
+          type:
+          - integer
+          - 'null'
+          description: Position of the option that the user has chosen, from 0
+      required:
+      - options
+      - voteCount
+      - ownOption
+    VoteInput:
+      type: object
+      properties:
+        option:
+          type: integer
+          minimum: 0
+          maximum: 4
+          description: Position in the list of options, from 0
+      required:
+      - option
     PlaylistInput:
       type: object
       properties:
@@ -3930,6 +4715,9 @@ components:
           - playlist_rejected
           - appeal_approved
           - appeal_rejected
+          - new_post
+          - post_rejected
+          - post_failed
         payload:
           $ref: '#/components/schemas/NotificationPayload'
         readAt:
@@ -3946,10 +4734,18 @@ components:
       - payload
       - readAt
       - createdAt
+    NotificationSettings:
+      type: object
+      properties:
+        newPosts:
+          type: boolean
+          description: New posts of the channels the user follows
+      required:
+      - newPosts
     NotificationPayload:
       type: object
       description: What the notification is about, as the user may see it now. The fields are null when they do not belong
-        to this kind, or when the video or the comment is deleted or hidden from the user.
+        to this kind, or when the video, the post or the comment is deleted or hidden from the user.
       properties:
         videoId:
           type:
@@ -3960,6 +4756,16 @@ components:
           type:
           - string
           - 'null'
+        postId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        postBody:
+          type:
+          - string
+          - 'null'
+          description: The first 200 characters
         channelTitle:
           type:
           - string
@@ -4003,6 +4809,8 @@ components:
       required:
       - videoId
       - videoTitle
+      - postId
+      - postBody
       - channelTitle
       - commentId
       - threadId
@@ -4068,6 +4876,7 @@ components:
       - comment
       - channel
       - playlist
+      - post
     ReportReason:
       type: string
       enum:
@@ -4215,7 +5024,13 @@ components:
           - string
           - 'null'
           format: uuid
-          description: The video itself or the video of the comment or of the subtitles, null for channels and playlists
+          description: The video itself or the video of the comment or of the subtitles, otherwise null
+        postId:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: The post itself or the post of the comment, otherwise null
         author:
           type: object
           properties:
@@ -4235,7 +5050,7 @@ components:
             properties:
               label:
                 type: string
-                description: '`title`, `description`, `tags`, `comment` or `subtitles`'
+                description: '`title`, `description`, `tags`, `comment`, `subtitles`, `post` or `option`'
               text:
                 type: string
             required:
@@ -4245,7 +5060,8 @@ components:
           type: array
           items:
             type: string
-          description: Signed links that work for one hour; empty if the frames were approved earlier
+          description: Signed links to the frames of a video or the images of a post. They work for one hour; empty if the
+            frames were approved earlier
         findings:
           type: array
           items:
@@ -4280,6 +5096,7 @@ components:
       - contentId
       - contentVersion
       - videoId
+      - postId
       - author
       - texts
       - frameUrls
@@ -5029,6 +5846,20 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Comment'
+        nextCursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - items
+      - nextCursor
+    PostPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Post'
         nextCursor:
           type:
           - string

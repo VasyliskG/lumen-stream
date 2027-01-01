@@ -20,6 +20,8 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation/moderationdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
+	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 	"github.com/VasyliskG/lumen-stream/backend/internal/validation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
@@ -30,6 +32,8 @@ const (
 	queueTimeout = 10 * time.Second
 	// applyTimeout bounds the work that goes on after the moderator has left.
 	applyTimeout = 10 * time.Second
+	// postImageTTL is as long as the links of the service to the frames live.
+	postImageTTL = time.Hour
 )
 
 // Errors that callers are expected to handle.
@@ -50,6 +54,7 @@ const (
 	ContentPlaylist ContentType = "playlist"
 	// ContentSubtitles has the identifier of its video.
 	ContentSubtitles ContentType = "subtitles"
+	ContentPost      ContentType = "post"
 )
 
 // Author is the user who published the content.
@@ -83,7 +88,8 @@ type QueueItem struct {
 	ContentID   uuid.UUID
 	// ContentVersion is the version that the item shows.
 	ContentVersion int32
-	VideoID        *uuid.UUID // for a comment, the video above it, for subtitles, their video; nil for names
+	VideoID        *uuid.UUID // for a comment, the video above it, for subtitles, their video; otherwise nil
+	PostID         *uuid.UUID // the post itself or the post above the comment
 	Author         Author
 	Texts          []LabeledText
 	FrameURLs      []string
@@ -110,14 +116,15 @@ type QueueFilter struct {
 type Queue struct {
 	pool   *pgxpool.Pool
 	q      *moderationdb.Queries
+	files  *storage.Storage
 	client *Client
 	logger *slog.Logger
 }
 
 // NewQueue returns the queue of the platform. Without a client the items have no
 // findings, and only reports and appeals can be decided.
-func NewQueue(pool *pgxpool.Pool, client *Client, logger *slog.Logger) *Queue {
-	return &Queue{pool: pool, q: moderationdb.New(pool), client: client, logger: logger}
+func NewQueue(pool *pgxpool.Pool, files *storage.Storage, client *Client, logger *slog.Logger) *Queue {
+	return &Queue{pool: pool, q: moderationdb.New(pool), files: files, client: client, logger: logger}
 }
 
 // List returns the content that waits for a decision, the oldest first, and the
@@ -177,12 +184,31 @@ func (s *Queue) List(
 				item.addAudio(check, int64(excerpt.StartMs))
 			}
 		}
+		if item.ContentType == ContentPost {
+			if item.FrameURLs, err = s.postImages(ctx, r.ImageIds); err != nil {
+				return nil, nil, err
+			}
+		}
 		items = append(items, item)
 	}
 	if err := s.addCases(ctx, moderatorID, rows, items); err != nil {
 		return nil, nil, err
 	}
 	return items, next, nil
+}
+
+// postImages returns links to the images of a post. The service forgets the images that it
+// has allowed, and a moderator needs them for a report too.
+func (s *Queue) postImages(ctx context.Context, ids []uuid.UUID) ([]string, error) {
+	urls := make([]string, 0, len(ids))
+	for _, id := range ids {
+		url, err := s.files.DownloadURL(ctx, post.ImageKey(id), postImageTTL)
+		if err != nil {
+			return nil, err
+		}
+		urls = append(urls, url)
+	}
+	return urls, nil
 }
 
 // maxShownExcerpts bounds the requests for one page. A video that swears for hours
@@ -265,8 +291,17 @@ func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 	if item.Source == SourceCheck {
 		item.Note = r.Reason
 	}
-	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID, r.SubtitlesID)
+	item.ContentType, item.ContentID = contentOf(r.VideoID, r.CommentID, r.ChannelID, r.PlaylistID, r.SubtitlesID, r.PostID)
+	if item.ContentType == ContentPost {
+		item.PostID = r.PostID
+		item.Texts = []LabeledText{{labelPost, r.Body}}
+		for _, option := range r.Options {
+			item.Texts = append(item.Texts, LabeledText{labelOption, option})
+		}
+		return item
+	}
 	if item.ContentType == ContentComment {
+		item.PostID = r.CommentPostID
 		item.Texts = []LabeledText{{labelComment, r.Body}}
 		return item
 	}
@@ -286,7 +321,7 @@ func toQueueItem(r moderationdb.ListQueueRow) QueueItem {
 
 // contentOf tells what a check is about. The row of a comment or of subtitles may have
 // its video too, otherwise only one identifier is set.
-func contentOf(videoID, commentID, channelID, playlistID, subtitlesID *uuid.UUID) (ContentType, uuid.UUID) {
+func contentOf(videoID, commentID, channelID, playlistID, subtitlesID, postID *uuid.UUID) (ContentType, uuid.UUID) {
 	switch {
 	case commentID != nil:
 		return ContentComment, *commentID
@@ -296,6 +331,8 @@ func contentOf(videoID, commentID, channelID, playlistID, subtitlesID *uuid.UUID
 		return ContentPlaylist, *playlistID
 	case subtitlesID != nil:
 		return ContentSubtitles, *subtitlesID
+	case postID != nil:
+		return ContentPost, *postID
 	default:
 		return ContentVideo, *videoID
 	}
@@ -483,7 +520,7 @@ type lockedContent struct {
 func lockWaiting(
 	ctx context.Context, q *moderationdb.Queries, id uuid.UUID, check moderationdb.GetCheckRow,
 ) (setVerdict, error) {
-	content, err := lockContent(ctx, q, checkTarget(check))
+	content, err := lockContent(ctx, q, checkTarget(check), SourceCheck)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrCheckNotFound
 	}
@@ -501,11 +538,12 @@ func lockWaiting(
 }
 
 func checkTarget(check moderationdb.GetCheckRow) target {
-	return target{check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID, check.SubtitlesID}
+	return target{check.VideoID, check.CommentID, check.ChannelID, check.PlaylistID, check.SubtitlesID, check.PostID}
 }
 
-// lockContent locks what a check or a case is about.
-func lockContent(ctx context.Context, q *moderationdb.Queries, about target) (lockedContent, error) {
+// lockContent locks what a check or a case is about. A report about a post needs the
+// version that others see, everything else needs the newest one.
+func lockContent(ctx context.Context, q *moderationdb.Queries, about target, source Source) (lockedContent, error) {
 	kind, id := about.content()
 	switch kind {
 	case ContentComment:
@@ -532,6 +570,19 @@ func lockContent(ctx context.Context, q *moderationdb.Queries, about target) (lo
 			return setPlaylistVerdict(ctx, tx, q, event, verdict)
 		}
 		return lockedContent{found.Status, found.ContentVersion, set}, err
+	case ContentPost:
+		found, err := q.LockPost(ctx, id)
+		status, version := found.Status, found.ContentVersion
+		if source == SourceReport {
+			status, version = contentHidden, 0
+			if found.PublishedVersion != nil {
+				status, version = contentPublished, *found.PublishedVersion
+			}
+		}
+		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, isAppeal bool) error {
+			return setPostVerdict(ctx, tx, q, id, found, version, verdict, isAppeal)
+		}
+		return lockedContent{status, version, set}, err
 	case ContentSubtitles:
 		found, err := q.LockSubtitles(ctx, id)
 		set := func(ctx context.Context, tx pgx.Tx, q *moderationdb.Queries, verdict Verdict, _ bool) error {

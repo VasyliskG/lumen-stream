@@ -150,7 +150,7 @@ export function useUpload(videoId: string): Upload | undefined {
 class StorageError extends Error {}
 
 /** fetch cannot report the progress of an upload, XMLHttpRequest can. */
-function put(
+export function put(
   url: string,
   file: File,
   contentType: string,
@@ -174,7 +174,7 @@ function put(
   });
 }
 
-function uploadError(error: unknown): Text {
+export function uploadError(error: unknown): Text {
   if (error instanceof StorageError) {
     return (t) => t.studio.storageRefused;
   }

@@ -21,6 +21,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/page"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
 	"github.com/VasyliskG/lumen-stream/backend/internal/stats"
 	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
@@ -107,6 +108,10 @@ var errorStatuses = []struct {
 	{moderation.ErrKeyNotFound, http.StatusNotFound},
 	{notification.ErrTooManyStreams, http.StatusTooManyRequests},
 	{notification.ErrStopped, http.StatusServiceUnavailable},
+	{post.ErrNotFound, http.StatusNotFound},
+	{post.ErrNoChannel, http.StatusForbidden},
+	{post.ErrHidden, http.StatusConflict},
+	{post.ErrVoted, http.StatusConflict},
 	{playlist.ErrNotFound, http.StatusNotFound},
 	{playlist.ErrTooMany, http.StatusConflict},
 	{playlist.ErrFull, http.StatusConflict},
@@ -134,6 +139,8 @@ var errorCodes = []struct {
 	code   string
 }{
 	{identity.ErrEmailNotConfirmed, http.StatusForbidden, "email_not_confirmed"},
+	{post.ErrNotUploaded, http.StatusConflict, "image_not_uploaded"},
+	{post.ErrPollPublished, http.StatusConflict, "poll_published"},
 	{moderation.ErrNotConnected, http.StatusBadGateway, "not_connected"},
 	{moderation.ErrWrongKey, http.StatusBadGateway, "wrong_key"},
 	{moderation.ErrNoAdminScope, http.StatusBadGateway, "no_admin_scope"},

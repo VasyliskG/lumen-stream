@@ -274,7 +274,7 @@ export function ShortsFeed({ start, origin, onShow, onExpired }: Props) {
           </button>
           <Comments
             key={videoId}
-            videoId={videoId}
+            subject={{ kind: 'video', id: videoId }}
             onAdded={() =>
               changeShorts(queryClient, (short) =>
                 short.video.id === videoId

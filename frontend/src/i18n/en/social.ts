@@ -43,7 +43,11 @@ export const social: Messages['social'] = {
   // Reports of viewers
   report: 'Report',
   reportComment: (author) => `Report a comment by ${author}`,
-  reportTitles: { video: 'Report the video', comment: 'Report the comment' },
+  reportTitles: {
+    post: 'Report the post',
+    video: 'Report the video',
+    comment: 'Report the comment',
+  },
   reportReason: 'What is wrong',
   chooseReason: 'Choose a reason',
   reportReasons: {

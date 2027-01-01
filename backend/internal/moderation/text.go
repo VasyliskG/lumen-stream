@@ -8,8 +8,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// submission is one version of content that has only texts: a comment, or the
-// name of a channel or a playlist.
+// submission is one version of content that is checked as a whole: a comment, a post, or
+// the name of a channel or a playlist.
 type submission struct {
 	kind    ContentType
 	id      uuid.UUID

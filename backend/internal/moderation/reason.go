@@ -60,10 +60,20 @@ var subtitlesReasons = reasons{
 	notChecked: "subtitles_not_checked",
 }
 
+var postReasons = reasons{
+	general: "post_violation",
+	byLabel: map[string]string{
+		labelPost:   "post_text",
+		labelImage:  "post_images",
+		labelOption: "post_poll",
+	},
+	notChecked: "post_not_checked",
+}
+
 // reasonCodes returns every code that the platform can store as a reason.
 func reasonCodes() []string {
 	codes := []string{reasonAllowed, noteReported}
-	for _, r := range []reasons{videoReasons, commentReasons, channelReasons, playlistReasons, subtitlesReasons} {
+	for _, r := range []reasons{videoReasons, commentReasons, channelReasons, playlistReasons, subtitlesReasons, postReasons} {
 		codes = append(codes, r.general, r.notChecked)
 		codes = slices.AppendSeq(codes, maps.Values(r.byLabel))
 	}

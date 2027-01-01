@@ -45,7 +45,11 @@ export const social = {
   // Reports of viewers
   report: 'Поскаржитися',
   reportComment: (author: string) => `Поскаржитися на коментар, автор ${author}`,
-  reportTitles: { video: 'Поскаржитися на відео', comment: 'Поскаржитися на коментар' },
+  reportTitles: {
+    post: 'Поскаржитися на допис',
+    video: 'Поскаржитися на відео',
+    comment: 'Поскаржитися на коментар',
+  },
   reportReason: 'Що порушено',
   chooseReason: 'Виберіть причину',
   reportReasons: {

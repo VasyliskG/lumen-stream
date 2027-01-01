@@ -39,6 +39,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
+	"github.com/VasyliskG/lumen-stream/backend/internal/post"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
 	"github.com/VasyliskG/lumen-stream/backend/internal/social"
@@ -160,9 +161,10 @@ func serve(ctx context.Context, cfg config.Config) error {
 			Comments:       comment.NewService(pool),
 			History:        history.NewService(pool, files),
 			Playlists:      playlist.NewService(pool, files),
+			Posts:          post.NewService(pool, files),
 			Stats:          stats.NewService(pool),
 			Recommender:    recommendation.NewService(pool, files, rdb),
-			Moderation:     moderation.NewQueue(pool, moderationClient, logger),
+			Moderation:     moderation.NewQueue(pool, files, moderationClient, logger),
 			Rules:          moderation.NewSettings(pool, moderationClient, logger),
 			Clients:        moderation.NewClients(pool, moderationClient, logger),
 			Complaints:     complaint.NewService(pool),

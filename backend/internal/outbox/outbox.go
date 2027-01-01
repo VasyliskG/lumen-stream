@@ -77,6 +77,42 @@ type PlaylistEvent struct {
 // with the version of the subtitles.
 const SubtitlesSubmitted Topic = "subtitles.submitted"
 
+// The events of the community posts.
+const (
+	// PostSubmitted asks to convert the images of a new or edited post.
+	PostSubmitted Topic = "post.submitted"
+	// PostReady asks to check the texts and the images of a post.
+	PostReady Topic = "post.ready"
+	// PostChecked says that a version of a post is published, rejected or has a broken
+	// image.
+	PostChecked Topic = "post.checked"
+	// PostImagesRemoved asks to delete the files of images that are not in the database
+	// any more.
+	PostImagesRemoved Topic = "post.images_removed"
+)
+
+// PostEvent is the payload of PostSubmitted and PostReady.
+type PostEvent struct {
+	PostID         uuid.UUID `json:"postId"`
+	ContentVersion int32     `json:"contentVersion"`
+}
+
+// PostCheckedEvent is the payload of PostChecked.
+type PostCheckedEvent struct {
+	PostID         uuid.UUID `json:"postId"`
+	ContentVersion int32     `json:"contentVersion"`
+	Status         string    `json:"status"`
+	// IsFirstPublication separates a new post from an edited one.
+	IsFirstPublication bool `json:"isFirstPublication,omitempty"`
+	// IsAppeal says that the author gets AppealDecided about the same change.
+	IsAppeal bool `json:"isAppeal,omitempty"`
+}
+
+// PostImagesEvent is the payload of PostImagesRemoved.
+type PostImagesEvent struct {
+	ImageIDs []uuid.UUID `json:"imageIds"`
+}
+
 // The events about results. The notification module tells the users about them.
 const (
 	// VideoStatusChanged says that a video has moved to another status.

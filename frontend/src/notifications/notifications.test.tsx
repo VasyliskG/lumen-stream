@@ -9,6 +9,8 @@ const me = { 'GET /me': { status: 200, body: user } };
 const nothing: Notification['payload'] = {
   videoId: null,
   videoTitle: null,
+  postId: null,
+  postBody: null,
   channelTitle: null,
   commentId: null,
   threadId: null,
@@ -131,6 +133,28 @@ it('leads to the rejected names', async () => {
   }
   expect(screen.getByText('Образа')).toBeVisible();
   expect(screen.queryByText('Відео недоступне')).not.toBeInTheDocument();
+});
+
+it('leads to posts and to comments under them', async () => {
+  const about = { postId: 'p1', commentId: 'r1', threadId: 'c1' };
+  server([
+    news('5', 'new_post', { postId: 'p1', postBody: 'Завтра йдемо', channelTitle: 'Гори' }),
+    news('4', 'post_rejected', { postId: 'p2', reason: 'post_text' }),
+    news('3', 'new_comment', { ...about, commentAuthor: 'Тарас', commentBody: 'Так!' }),
+    news('2', 'appeal_approved', { ...about, appealAbout: 'comment' }),
+    news('1', 'new_post', {}), // hidden or deleted
+  ]);
+  openPage('/notifications');
+  for (const [name, href] of [
+    ['Новий допис на каналі «Гори»', '/posts/p1'],
+    ['Ваш допис відхилено', '/posts/p2'],
+    ['Тарас коментує ваш допис', '/posts/p1?thread=c1&reply=r1'],
+    ['Апеляцію на коментар під дописом схвалено', '/posts/p1?thread=c1&reply=r1'],
+  ] as const) {
+    expect(await screen.findByRole('link', { name })).toHaveAttribute('href', href);
+  }
+  expect(screen.getByText('Завтра йдемо')).toBeVisible();
+  expect(screen.getByText('Допис недоступний')).toBeVisible();
 });
 
 it('explains automatic reasons in English and keeps the words of a moderator', async () => {

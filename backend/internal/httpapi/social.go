@@ -17,15 +17,25 @@ import (
 var likeLimit = ratelimit.Rule{Name: "like", Max: 120, Window: time.Minute}
 
 func (s *server) likeVideo(w http.ResponseWriter, r *http.Request) {
-	s.changeLike(w, r, s.Social.Like)
+	s.changeLike(w, r, "videoId", s.Social.Like)
 }
 
 func (s *server) unlikeVideo(w http.ResponseWriter, r *http.Request) {
-	s.changeLike(w, r, s.Social.Unlike)
+	s.changeLike(w, r, "videoId", s.Social.Unlike)
 }
 
-func (s *server) changeLike(w http.ResponseWriter, r *http.Request, change func(context.Context, video.Viewer, uuid.UUID) error) {
-	id, ok := pathID(w, r, "videoId")
+func (s *server) likePost(w http.ResponseWriter, r *http.Request) {
+	s.changeLike(w, r, "postId", s.Social.LikePost)
+}
+
+func (s *server) unlikePost(w http.ResponseWriter, r *http.Request) {
+	s.changeLike(w, r, "postId", s.Social.UnlikePost)
+}
+
+func (s *server) changeLike(
+	w http.ResponseWriter, r *http.Request, name string, change func(context.Context, video.Viewer, uuid.UUID) error,
+) {
+	id, ok := pathID(w, r, name)
 	if !ok || !s.allow(w, r, likeLimit, currentUser(r.Context()).ID.String()) {
 		return
 	}
