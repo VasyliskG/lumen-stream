@@ -24,7 +24,7 @@ published() {
 }
 
 # The video is published with its first quality, and AV1 is the last one.
-complete() { [[ $(as author GET "$site/api/v1/videos/$video/hls/master.m3u8") == *-av1.m3u8* ]]; }
+complete() { [[ $(as author GET "/videos/$video/hls/master.m3u8") == *-av1.m3u8* ]]; }
 
 for what in "$@"; do
   case $what in
