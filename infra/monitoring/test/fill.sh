@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the panels show on a real site and the other tests do not leave: a bot, a file through
-# the cache, errors of the server, a long conversion. The numbers of the moderation models and
-# the time of a copy are written by hand, because neither the models nor the timer are here.
+# the cache, errors of the server, a long conversion. The numbers of the moderation models are
+# written by hand, because the models are not here.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -13,9 +13,6 @@ curl -ks -o /dev/null --resolve "edge.test:443:$address" "https://edge.test$path
 # An own address for the bot: the gateway blocks it for an hour.
 docker run --rm --network "${node%-server-0}" --add-host "edge.test:$address" alpine:3.23 sh -c \
   'for i in $(seq 45); do wget -q -T 2 --no-check-certificate -O /dev/null https://edge.test/wp-login.php; done' >/dev/null 2>&1 || true
-
-docker exec "$node" sh -c 'mkdir -p /srv/lumen-stream/metrics &&
-  echo "lumen_backup_last_success_timestamp_seconds $(date +%s)" >/srv/lumen-stream/metrics/backup.prom'
 
 # Without the database the api answers with an error of the server.
 k scale statefulset/postgres --replicas=0 >/dev/null

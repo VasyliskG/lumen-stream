@@ -444,10 +444,11 @@ look() {
     write_file "$data/home-silent" "$now no"
   elif [[ $said == no ]] && ((now - since >= silence)); then
     write_file "$data/home-silent" "$since yes"
-    if ((now - ${handshake:-0} > 180)); then
-      notify "home does not answer: its computer is off or the tunnel is broken"
-    else
+    # The last handshake does not tell: it can be two minutes old in a tunnel that works.
+    if ping -c 1 -W 2 "$home_address" >/dev/null 2>&1; then
       notify "home does not answer: the tunnel works, but the site or its monitoring does not"
+    else
+      notify "home does not answer: its computer is off or the tunnel is broken"
     fi
   fi
   [[ -d $metrics ]] || return 0
@@ -667,7 +668,7 @@ can_sign_in_with_key() {
 }
 
 install_all() {
-  local here packages=(nftables iproute2 curl unattended-upgrades tzdata openssl certbot wireguard-tools)
+  local here packages=(nftables iproute2 iputils-ping curl unattended-upgrades tzdata openssl certbot wireguard-tools)
   here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
   [[ -r /etc/debian_version ]] || fail "only Debian is supported"
   can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"

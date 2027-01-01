@@ -38,6 +38,9 @@ left=$(k get clusterroles,clusterrolebindings,priorityclasses,namespaces,roles,r
 curl -fsS -o /dev/null "$site/api/v1/videos" || fail "the site does not work"
 echo "An update keeps the password, the removal leaves nothing, the platform is not touched."
 
+# There is no timer for copies here, and without a copy an alert would come after some minutes.
+docker exec "$node" sh -c 'mkdir -p /srv/lumen-stream/metrics &&
+  echo "lumen_backup_last_success_timestamp_seconds $(date +%s)" >/srv/lumen-stream/metrics/backup.prom'
 bot
 install
 echo "Installed again."

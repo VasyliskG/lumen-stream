@@ -33,7 +33,7 @@ once() {
 # WORD is in the text of the message
 stop() {
   local name=${1#*/} text
-  is "$3" 1 || fail "$name does not work before the test"
+  until_ok 60 is "$3" 1 # all is well before the test
   start_clock
   k scale "$1" --replicas=0 >/dev/null
   until_ok 90 is "$3" 0
@@ -64,12 +64,12 @@ for what in "$@"; do
       echo "video: on the panel with its reason after $(since "$start") s"
       ;;
     tunnel)
-      is 'max(up{job="edge"})' 1 || fail "the tunnel does not work before the test"
+      until_ok 60 is 'max(up{job="edge"})' 1
       start_clock
       docker exec lumen-vps-home wg-quick down lumen-edge 2>/dev/null
       until_ok 90 is 'max(up{job="edge"})' 0
       echo "tunnel: red on the panel after $(since "$start") s"
-      until_ok 200 noticed 'home does not answer'
+      until_ok 200 noticed 'home does not answer: its computer is off or the tunnel is broken'
       echo "tunnel: the VPS reports after $(since "$start") s"
       sleep 100 # longer than the alert about a VPS that is off
       [[ -z $(messages firing) ]] || fail "home has sent the same: $(messages firing)"
