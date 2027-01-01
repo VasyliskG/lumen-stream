@@ -28,6 +28,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/database"
 	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/recommendation"
@@ -146,7 +147,9 @@ func run() error {
 	}
 	processor := video.NewProcessor(pool, files, logger)
 	name := uuid.NewString()
+	streams := []string{outbox.LetterQueued.Stream()} // the api reads this one
 	consumer := func(topic outbox.Topic, group string, handler stream.Handler) *stream.Consumer {
+		streams = append(streams, topic.Stream())
 		return &stream.Consumer{Redis: rdb, Logger: logger, Stream: topic.Stream(), Group: group, Name: name, Handler: handler}
 	}
 
@@ -192,6 +195,9 @@ func run() error {
 		sources = append(sources, moderation.Sources()...)
 	}
 	jobs = append(jobs, outbox.NewRecovery(pool, rdb, logger, sources...).Run)
+	jobs = append(jobs, func(ctx context.Context) {
+		monitor.Serve(ctx, cfg.MetricsAddr, logger, monitor.Queues(pool, rdb, streams))
+	})
 	logger.Info("worker started", "name", name)
 	var wg sync.WaitGroup
 	for _, job := range jobs {

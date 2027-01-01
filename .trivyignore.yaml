@@ -1,0 +1,8 @@
+# Findings that are accepted on purpose, each only in its own file.
+misconfigurations:
+  - id: KSV-0024
+    paths: [infra/monitoring/base/grafana.yaml]
+    statement: the panels must open from the home network, and a NodePort of k3s does not
+  - id: KSV-0121
+    paths: [infra/monitoring/base/node-exporter.yaml]
+    statement: free space is visible only through the folders of the node, and they are read-only

@@ -1,0 +1,118 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: vlagent
+spec:
+  selector:
+    app: vlagent
+  ports:
+    - port: 9429
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: vlagent
+  labels:
+    app: vlagent
+spec:
+  selector:
+    matchLabels:
+      app: vlagent
+  template:
+    metadata:
+      labels:
+        app: vlagent
+    spec:
+      priorityClassName: monitoring
+      serviceAccountName: vlagent
+      enableServiceLinks: false
+      securityContext:
+        # The files of the logs belong to root and its group. The group is enough to read them.
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 0
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: vlagent
+          image: victoriametrics/vlagent:v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1
+          args:
+            - -kubernetesCollector
+            - -kubernetesCollector.includePodLabels=false
+            - -kubernetesCollector.extraFields={"server":"home"}
+            - -remoteWrite.url=http://victoria-logs:9428/insert/native
+            # While VictoriaLogs is away, the lines wait here and the oldest go first.
+            - -tmpDataPath=/queue
+            - -remoteWrite.maxDiskUsagePerURL=1GB
+            - -remoteWrite.queues=1
+            - -remoteWrite.maxBlockSize=1MB
+            - -memory.allowedBytes=20MB
+            - -loggerLevel=WARN
+          env:
+            - { name: GOMEMLIMIT, value: 75MiB }
+          ports:
+            - containerPort: 9429
+          startupProbe:
+            httpGet: &health
+              path: /health
+              port: 9429
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 20m, memory: 40Mi }
+            limits: { cpu: 500m, memory: 100Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: containers, mountPath: /var/log/containers, readOnly: true }
+            - { name: pods, mountPath: /var/log/pods, readOnly: true }
+            - { name: queue, mountPath: /queue }
+      volumes:
+        - name: containers
+          hostPath: { path: /var/log/containers, type: Directory }
+        - name: pods
+          hostPath: { path: /var/log/pods, type: Directory }
+        - name: queue
+          persistentVolumeClaim: { claimName: log-queue }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: log-queue
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vlagent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lumen-monitoring-logs
+rules:
+  - { apiGroups: [""], resources: [pods, namespaces, nodes], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lumen-monitoring-logs
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lumen-monitoring-logs }
+subjects:
+  - { kind: ServiceAccount, name: vlagent, namespace: monitoring }

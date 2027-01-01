@@ -2,8 +2,10 @@
 package httpapi
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/audit"
@@ -13,7 +15,9 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/complaint"
 	"github.com/VasyliskG/lumen-stream/backend/internal/history"
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
+	"github.com/VasyliskG/lumen-stream/backend/internal/logs"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
 	"github.com/VasyliskG/lumen-stream/backend/internal/ratelimit"
@@ -204,7 +208,7 @@ func NewRouter(deps Deps) http.Handler {
 	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusForbidden, "cross-origin request rejected")
 	}))
-	return recoverer(s.Logger, logRequests(s.Logger, csrf.Handler(mux)))
+	return logRequests(s.Logger, recoverer(s.Logger, csrf.Handler(mux)))
 }
 
 // statusRecorder captures the status code written by the wrapped handler.
@@ -223,16 +227,22 @@ func (r *statusRecorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
 }
 
+// logRequests also gives every request its number and counts the answers. It stands outside
+// of recoverer, so a panic is counted too.
 func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		r = r.WithContext(logs.WithRequest(r.Context(), r.Header.Get(logs.Header)))
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		logger.Info("request",
+		took := time.Since(start)
+		// The mux has written the pattern into the request. Without one nothing was found.
+		monitor.Request(cmp.Or(r.Pattern, "other"), rec.status, took, strings.HasSuffix(r.Pattern, "/stream"))
+		logger.InfoContext(r.Context(), "request",
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", rec.status,
-			"duration", time.Since(start),
+			"duration", took,
 		)
 	})
 }
@@ -241,7 +251,7 @@ func recoverer(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
-				logger.Error("panic while serving request", "path", r.URL.Path, "panic", v)
+				logger.ErrorContext(r.Context(), "panic while serving request", "path", r.URL.Path, "panic", v)
 				writeError(w, http.StatusInternalServerError, "internal server error")
 			}
 		}()

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/VasyliskG/lumen-stream/moderation/internal/monitor"
 )
 
 // Word is a recognized word and its place in the sound.
@@ -92,7 +94,9 @@ func (d *Dispatcher) listen(ctx context.Context, items []Item) (map[int]Transcri
 				}
 				done <- a
 			}()
+			started := time.Now()
 			a.transcript, a.err = d.transcriber.Transcribe(ctx, item.Audio)
+			monitor.Analysis(d.transcriber.Name(), started, a.err)
 		}()
 		select {
 		case a := <-done:

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"time"
 	"unicode/utf8"
+
+	"github.com/VasyliskG/lumen-stream/moderation/internal/monitor"
 )
 
 // ErrFailed means that at least one analyzer gave no answer, so nothing can be
@@ -214,7 +216,9 @@ func (d *Dispatcher) run(
 		}
 	}()
 
+	started := time.Now()
 	findings, err := analyzer.Analyze(ctx, p.Item)
+	monitor.Analysis(analyzer.Name(), started, err)
 	if err == nil {
 		// An analyzer that gave up on time may forget to say so.
 		err = ctx.Err()

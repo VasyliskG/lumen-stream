@@ -1,0 +1,17 @@
+# Without a bot: the same alerts, but only on the panels.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: owner
+    receivers:
+      - { uid: owner, type: webhook, settings: { url: "http://localhost:1/nobody" } }
+muteTimes:
+  - orgId: 1
+    name: always
+    time_intervals: [{ times: [{ start_time: "00:00", end_time: "24:00" }] }]
+policies:
+  - orgId: 1
+    receiver: owner
+    group_by: [alertname]
+    routes:
+      - { receiver: owner, object_matchers: [[alertname, "=~", ".+"]], mute_time_intervals: [always] }

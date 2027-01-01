@@ -28,6 +28,7 @@ case ${1:-} in
     .tools/k3d cluster delete $name
     .tools/k3d cluster create $name --image "$k3s" --no-lb --wait --timeout 180s \
       --kubeconfig-update-default=false --port 127.0.0.1:30081:30080@server:0:direct \
+      --port 127.0.0.1:30301:3300@server:0:direct \
       --k3s-arg '--disable=traefik,servicelb,metrics-server@server:0'
     (umask 077 && .tools/k3d kubeconfig get $name >"$KUBECONFIG")
     infra/k8s/test/import.sh $images-{backend,worker,moderation,frontend}:ci

@@ -1,0 +1,150 @@
+# Nothing is allowed by default, as in the namespace "lumen".
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress: # names of the services
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: victoria-metrics
+spec:
+  podSelector: { matchLabels: { app: victoria-metrics } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: grafana } } }]
+      ports: [{ port: 8428 }]
+  egress:
+    - to: [{ podSelector: {} }]
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: lumen } }
+      ports: [{ port: 9091 }]
+    # The list of pods from the cluster and the memory of every pod from the node.
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }
+        - ipBlock: { cidr: 172.16.0.0/12 }
+        - ipBlock: { cidr: 192.168.0.0/16 }
+      ports: [{ port: 6443 }, { port: 10250 }]
+    - to: [{ ipBlock: { cidr: 10.8.0.1/32 } }] # the VPS
+      ports: [{ port: 9100 }]
+    - to: # the public address of the site
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{ port: 443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: victoria-logs
+spec:
+  podSelector: { matchLabels: { app: victoria-logs } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: grafana } }
+        - podSelector: { matchLabels: { app: victoria-metrics } }
+        - podSelector: { matchLabels: { app: vlagent } }
+        - podSelector: { matchLabels: { app: log-door } }
+      ports: [{ port: 9428 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vlagent
+spec:
+  podSelector: { matchLabels: { app: vlagent } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: victoria-metrics } } }]
+      ports: [{ port: 9429 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: victoria-logs } } }]
+      ports: [{ port: 9428 }]
+    - to: # the names of the pods
+        - ipBlock: { cidr: 10.0.0.0/8 }
+        - ipBlock: { cidr: 172.16.0.0/12 }
+        - ipBlock: { cidr: 192.168.0.0/16 }
+      ports: [{ port: 6443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kube-state-metrics
+spec:
+  podSelector: { matchLabels: { app: kube-state-metrics } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: victoria-metrics } } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/8 }
+        - ipBlock: { cidr: 172.16.0.0/12 }
+        - ipBlock: { cidr: 192.168.0.0/16 }
+      ports: [{ port: 6443 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: node-exporter
+spec:
+  podSelector: { matchLabels: { app: node-exporter } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: victoria-metrics } } }]
+      ports: [{ port: 9100 }]
+---
+# Only the gateway on the VPS sends here. Its address is the one in the tunnel.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: log-door
+spec:
+  podSelector: { matchLabels: { app: log-door } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ ipBlock: { cidr: 10.8.0.1/32 } }]
+      ports: [{ port: 8080 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: victoria-logs } } }]
+      ports: [{ port: 9428 }]
+    - to: [{ podSelector: { matchLabels: { app: grafana } } }]
+      ports: [{ port: 3000 }]
+---
+# The panels open from the home network, not for pods and not from the tunnel.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana
+spec:
+  podSelector: { matchLabels: { app: grafana } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock: { cidr: 10.0.0.0/8, except: [10.8.0.0/24, 10.42.0.0/16, 10.43.0.0/16] }
+        - ipBlock: { cidr: 172.16.0.0/12 }
+        - ipBlock: { cidr: 192.168.0.0/16 }
+      ports: [{ port: 3000 }]
+    - from:
+        - podSelector: { matchLabels: { app: log-door } } # only asks whether it is alive
+        - podSelector: { matchLabels: { app: victoria-metrics } }
+      ports: [{ port: 3000 }]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app: victoria-metrics } } }]
+      ports: [{ port: 8428 }]
+    - to: [{ podSelector: { matchLabels: { app: victoria-logs } } }]
+      ports: [{ port: 9428 }]
+    - to: # Telegram, and the plugin at the first start
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{ port: 443 }]

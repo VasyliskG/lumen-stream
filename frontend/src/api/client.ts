@@ -45,6 +45,10 @@ export type VideoCard = components['schemas']['VideoCard'];
 export type VideoInput = components['schemas']['VideoInput'];
 export type VideoStatus = components['schemas']['VideoStatus'];
 export type VideoStats = components['schemas']['VideoStats'];
+export type ChannelStats = components['schemas']['ChannelStats'];
+/** The last days, everything, or the days between two dates. */
+export type StatsPeriod = { days: StatsDays } | { allTime: true } | { from: string; to: string };
+export type ViewSource = components['schemas']['ViewSource'];
 export type StatsDays = components['parameters']['StatsDays'];
 export type WatchEvent = components['schemas']['WatchEventInput'];
 export type Short = components['schemas']['Short'];

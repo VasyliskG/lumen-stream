@@ -30,6 +30,8 @@ spec:
       containers:
         - name: worker
           image: ghcr.io/vasyliskg/lumen-stream-worker
+          ports:
+            - { name: metrics, containerPort: 9091 }
           envFrom:
             - configMapRef:
                 name: platform

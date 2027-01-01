@@ -294,6 +294,7 @@ it('reports the start, every ten seconds, pauses and the end of a view', async (
   const ids = events().map(({ viewId }) => viewId);
   expect(new Set(ids.slice(0, 4)).size).toBe(1);
   expect(ids[4]).not.toBe(ids[0]);
+  expect(events()[0]).toMatchObject({ source: 'external' });
 });
 
 it('reports the last position when the tab closes and when the user leaves the page', async () => {
@@ -343,4 +344,27 @@ it.each([
   [11, '11 переглядів'],
 ])('count(%d) is %s', (n, want) => {
   expect(count(n, { one: 'перегляд', few: 'перегляди', many: 'переглядів' })).toBe(want);
+});
+
+it('tells that the viewer has found the video in the search', async () => {
+  const card = { ...video, durationMs: 20_000, isShort: false, moment: null };
+  const calls = mockServer({
+    'GET /me': { status: 200, body: user },
+    'GET /categories': { status: 200, body: [] },
+    'GET /videos': { status: 200, body: { items: [card], nextCursor: null } },
+    [`GET ${path}`]: { status: 200, body: video },
+    [`GET ${path}/similar`]: { status: 200, body: [] },
+    'GET /channels/c1': { status: 200, body: { ...video.channel, subscriberCount: 0 } },
+    [`GET ${path}/comments`]: { status: 200, body: { items: [], nextCursor: null } },
+    [`POST ${path}/watch-events`]: { status: 204 },
+  });
+  const { actions, location } = openPage('/videos?q=Говерла');
+  await actions.click(await screen.findByRole('link', { name: video.title }));
+  expect(location()).toBe(path); // a shared address must not tell how it was found
+  await screen.findByRole('heading', { name: video.title });
+  const move = screenOf(screen.getByLabelText<HTMLVideoElement>(video.title));
+  move('playing', { currentTime: 0, paused: false });
+  await waitFor(() =>
+    expect(calls.at(-1)?.body).toMatchObject({ source: 'search', searchQuery: 'Говерла' }),
+  );
 });

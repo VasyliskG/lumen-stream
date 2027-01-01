@@ -1,0 +1,144 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: victoria-metrics
+spec:
+  selector:
+    app: victoria-metrics
+  ports:
+    - port: 8428
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: numbers
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 3Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: victoria-metrics
+  labels:
+    app: victoria-metrics
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies cannot use one volume
+  selector:
+    matchLabels:
+      app: victoria-metrics
+  template:
+    metadata:
+      labels:
+        app: victoria-metrics
+    spec:
+      priorityClassName: monitoring
+      serviceAccountName: victoria-metrics
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: victoria-metrics
+          image: victoriametrics/victoria-metrics:v1.159.0@sha256:96d3d5b7f49e031b9fab57f4972ac792486fa0efa562bcc3b3113dffb6e1ea14
+          args:
+            - -storageDataPath=/data
+            - -retentionPeriod=30d
+            # It has no limit by size. The number of series sets it: 8000 of them for 30 days
+            # every 15 seconds take about 1.5 GB. New ones above that are dropped, and with
+            # 2 GB left on the disk it accepts nothing, so the site keeps its place.
+            - -storage.maxHourlySeries=8000
+            - -storage.maxDailySeries=16000
+            - -storage.minFreeDiskSpaceBytes=2GB
+            - -memory.allowedBytes=120MB
+            - -search.maxMemoryPerQuery=40MB
+            - -search.maxConcurrentRequests=4
+            - -search.latencyOffset=5s
+            - -promscrape.config=/etc/scrape/scrape.yaml
+            - -promscrape.configCheckInterval=30s
+            - -promscrape.maxScrapeSize=8MB
+            - -promscrape.suppressScrapeErrors
+            - -loggerLevel=WARN
+          env:
+            - { name: GOMEMLIMIT, value: 270MiB }
+          ports:
+            - containerPort: 8428
+          startupProbe:
+            httpGet: &health
+              path: /health
+              port: 8428
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 150Mi }
+            limits: { cpu: "1", memory: 320Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: scrape, mountPath: /etc/scrape }
+            - { name: edge, mountPath: /etc/edge }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: numbers }
+        - name: scrape
+          configMap: { name: scrape }
+        - name: edge # the VPS, "lumen-monitor install" writes it
+          configMap: { name: edge, optional: true }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victoria-metrics
+---
+# It sees where the pods are and how much the node and the pods take, nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lumen-monitoring-node
+rules:
+  - { apiGroups: [""], resources: [nodes], verbs: [get, list, watch] }
+  - { apiGroups: [""], resources: [nodes/metrics], verbs: [get] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lumen-monitoring-node
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: lumen-monitoring-node }
+subjects:
+  - { kind: ServiceAccount, name: victoria-metrics, namespace: monitoring }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lumen-monitoring-pods
+  namespace: lumen
+rules:
+  - { apiGroups: [""], resources: [pods], verbs: [get, list, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lumen-monitoring-pods
+  namespace: lumen
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: lumen-monitoring-pods }
+subjects:
+  - { kind: ServiceAccount, name: victoria-metrics, namespace: monitoring }

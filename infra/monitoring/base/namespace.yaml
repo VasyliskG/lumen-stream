@@ -1,0 +1,27 @@
+# The pod that reads the logs of the node needs a folder of the node, and the strict rules of
+# the namespace "lumen" forbid that. So the monitoring lives apart, and those rules stay.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+---
+# When the computer has too little, the monitoring gives way to the site.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: monitoring
+value: -10
+preemptionPolicy: Never
+description: Monitoring, less important than the site
+---
+# A mistake in a limit must not take more than the whole monitoring may have: 1.4 GiB.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: memory
+  namespace: monitoring # without it kubectl could stop the site with this limit
+spec:
+  hard:
+    limits.memory: 1430Mi

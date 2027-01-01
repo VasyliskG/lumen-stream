@@ -9,11 +9,12 @@
 #   lumen-edge apply                use the changed settings from /etc/lumen-edge/edge.conf
 #   lumen-edge update               the same with a fresh image of nginx
 #   lumen-edge tunnel KEY ADDRESS   connect home: its public key, the static IP of this server
+#   lumen-edge monitoring on|off    send numbers and the log of this server home, docs/monitoring.md
 #   lumen-edge certificate          ask for a certificate now, not in an hour
 #   lumen-edge unblock              forget all blocked addresses
 #   lumen-edge uninstall            remove everything except the settings and the counter
 #
-# The services use: firewall, tick, watch. The tests use prepare-certificate.
+# The services use: firewall, tick, look, watch. The tests use prepare-certificate.
 set -euo pipefail
 export LC_ALL=C
 
@@ -31,9 +32,19 @@ readonly tunnel=lumen-home # the network interface on this server, at home it is
 readonly tunnel_config=/etc/wireguard/$tunnel.conf
 readonly tunnel_key=/etc/lumen-edge/wireguard.key
 readonly edge_address=10.8.0.1 home_address=10.8.0.2
+# The monitoring at home takes the numbers of this server and accepts its log.
+readonly numbers_port=9100 log_port=30090
+readonly metrics=$data/metrics # the folder exists while the monitoring is on
+readonly log_queue=$data/log-queue
+readonly numbers=lumen-edge-numbers shipper=lumen-edge-log # containers
+readonly numbers_image=prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+readonly shipper_image=victoriametrics/vlagent:v1.57.0@sha256:70f755c897146c4903b7237cf1303d9309b8aff478aa4e199a6c1dfe7a66f3f1
+readonly journal_upload=/etc/systemd/system/systemd-journal-upload.service.d/lumen-edge.conf
+readonly nobody=65534
 readonly GB=1000000000
 readonly period=10     # seconds between two looks at the counter
 readonly permission=45 # seconds that videos stay open after a look
+readonly silence=60    # seconds without an answer from home before a notice
 
 fail() {
   echo "lumen-edge: $*" >&2
@@ -48,6 +59,7 @@ load_config() {
   EDGE_RATE_MBIT=200 EDGE_RATE_AFTER_LIMIT_MBIT=10 EDGE_CACHE_SIZE=33g
   EDGE_SSH_PORT=22 EDGE_WIREGUARD_PORT=51820 EDGE_INTERFACE='' EDGE_TIMEZONE=Europe/Kyiv
   EDGE_SERVER_SINCE='' EDGE_NOTIFY_URL='' EDGE_HOSTS='' EDGE_KEY='' EDGE_ACCESS_CODE='' HOME_UPSTREAM=''
+  EDGE_TELEGRAM_TOKEN='' EDGE_TELEGRAM_CHAT='' EDGE_TELEGRAM_URL=https://api.telegram.org
   EDGE_TUNNEL_MTU=1420 EDGE_ACME_URL=https://acme-v02.api.letsencrypt.org/directory EDGE_HOME_KEY=''
   local line name
   while IFS= read -r line || [[ -n $line ]]; do
@@ -170,6 +182,7 @@ table inet lumen_edge {
     ip6 saddr fe80::/10 udp dport 546 accept
     tcp dport $EDGE_SSH_PORT accept
     udp dport $EDGE_WIREGUARD_PORT accept
+    iifname "$tunnel" ip saddr $home_address tcp dport $numbers_port accept
     meta l4proto { tcp, udp } th dport { 80, 443 } ct state new add @conn4 { ip saddr ct count over 500 } drop
     meta l4proto { tcp, udp } th dport { 80, 443 } ct state new add @conn6 { ip6 saddr and ffff:ffff:ffff:ffff:: ct count over 500 } drop
     tcp dport { 80, 443 } accept
@@ -236,8 +249,10 @@ print_home_config() { # address of this server
 [Interface]
 Address = $home_address/32
 MTU = $EDGE_TUNNEL_MTU
-# The gateway reaches only the port of the site, and only the gateway reaches this address.
-PreUp = nft 'add table inet lumen_tunnel; delete table inet lumen_tunnel; table inet lumen_tunnel { chain prerouting { type filter hook prerouting priority raw; policy accept; iifname != { "lo", "%i" } ip daddr $home_address drop; iifname != "%i" accept; ip daddr $home_address tcp dport $port accept; ip daddr $home_address icmp type { echo-request, echo-reply, destination-unreachable } accept; drop; }; }'
+# The gateway reaches only the port of the site and the one that accepts its log, and only the
+# gateway reaches this address. Home asks it for its numbers: the answers come from port $numbers_port and
+# never begin a connection.
+PreUp = nft 'add table inet lumen_tunnel; delete table inet lumen_tunnel; table inet lumen_tunnel { chain prerouting { type filter hook prerouting priority raw; policy accept; iifname != { "lo", "%i" } ip daddr $home_address drop; iifname != "%i" accept; ip daddr $home_address tcp dport { $port, $log_port } accept; ip saddr $edge_address ip daddr $home_address tcp sport $numbers_port tcp flags & (syn | ack) != syn accept; ip daddr $home_address icmp type { echo-request, echo-reply, destination-unreachable } accept; drop; }; }'
 PostUp = wg set %i private-key /etc/wireguard/lumen-edge.key
 PostDown = nft delete table inet lumen_tunnel
 
@@ -324,9 +339,12 @@ certificate() {
     docker kill -s HUP "$container" >/dev/null || echo "the gateway does not run" >&2
   fi
   days=$(days_of_certificate)
-  if ((days < 10)) && [[ $(cat "$data/certificate-warned" 2>/dev/null) != "$(date -u +%F)" ]]; then
-    write_file "$data/certificate-warned" "$(date -u +%F)"
+  if ((days < 10)) && [[ ! -e $data/certificate-warned ]]; then
+    touch "$data/certificate-warned"
     notify "the certificate of the site ends in $days days, see journalctl -u lumen-edge-certificate"
+  elif ((days >= 10)) && [[ -e $data/certificate-warned ]]; then
+    rm "$data/certificate-warned"
+    notify "the certificate of the site is new again, $days days"
   fi
   [[ -z $failed ]] || fail "no new certificate"
 }
@@ -337,6 +355,11 @@ notify() {
   echo "$*" >&2
   if [[ -n ${EDGE_NOTIFY_URL:-} ]]; then
     curl -fsS -m 5 -o /dev/null -d "lumen-edge: $*" "$EDGE_NOTIFY_URL" || echo "the notice was not sent" >&2
+  fi
+  if [[ -n ${EDGE_TELEGRAM_TOKEN:-} && -n ${EDGE_TELEGRAM_CHAT:-} ]]; then
+    # The token is a part of the address, and arguments are visible in the list of processes.
+    curl -fs -m 5 -o /dev/null --data-urlencode "chat_id=$EDGE_TELEGRAM_CHAT" --data-urlencode "text=lumen-edge: $*" \
+      -K - <<<"url = \"$EDGE_TELEGRAM_URL/bot$EDGE_TELEGRAM_TOKEN/sendMessage\"" || echo "the notice was not sent to Telegram" >&2
   fi
 }
 
@@ -392,6 +415,128 @@ tick() {
   fi
 }
 
+# --- The monitoring ------------------------------------------------------------------
+
+answers() { curl -fs -m 2 -o /dev/null "$1"; }
+is_running() { [[ $(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null) == true ]]; }
+yes_or_no() { if "$@"; then echo 1; else echo 0; fi; }
+
+# Home watches this server, and this server watches home: a computer that is off says
+# nothing. While the monitoring at home works, it reports everything else itself.
+look() {
+  local site monitor=0 handshake now since said
+  load_config
+  [[ -n $EDGE_HOME_KEY ]] || return 0
+  now=$(date +%s)
+  site=$(yes_or_no answers "http://$HOME_UPSTREAM/api/v1/version")
+  if [[ -d $metrics ]]; then
+    monitor=$(yes_or_no answers "http://$home_address:$log_port/alive")
+  else
+    monitor=$site
+  fi
+  handshake=$(wg show "$tunnel" latest-handshakes 2>/dev/null | cut -f 2 | head -n 1 || true)
+
+  read -r since said <<<"$(cat "$data/home-silent" 2>/dev/null || true)"
+  if [[ $monitor == 1 ]]; then
+    [[ ${said:-} != yes ]] || notify "home answers again after $(((now - since) / 60)) min"
+    rm -f "$data/home-silent"
+  elif [[ -z ${since:-} ]]; then
+    write_file "$data/home-silent" "$now no"
+  elif [[ $said == no ]] && ((now - since >= silence)); then
+    write_file "$data/home-silent" "$since yes"
+    # The last handshake does not tell: it can be two minutes old in a tunnel that works.
+    if ping -c 1 -W 2 "$home_address" >/dev/null 2>&1; then
+      notify "home does not answer: the tunnel works, but the site or its monitoring does not"
+    else
+      notify "home does not answer: its computer is off or the tunnel is broken"
+    fi
+  fi
+  [[ -d $metrics ]] || return 0
+
+  load_usage
+  month_limits
+  write_file "$metrics/edge.prom" "lumen_edge_day_bytes $day_bytes
+lumen_edge_day_limit_bytes $((EDGE_DAY_LIMIT_GB * GB))
+lumen_edge_month_bytes $month_bytes
+lumen_edge_month_limit_bytes $month_limit
+lumen_edge_certificate_days $(days_of_certificate)
+lumen_edge_handshake_seconds ${handshake:-0}
+lumen_edge_site_answers $site
+lumen_edge_videos_open $(yes_or_no grep -qs '^open ' "$gate/video")
+lumen_edge_service_up{name=\"gateway\"} $(yes_or_no is_running "$container")
+lumen_edge_service_up{name=\"log\"} $(yes_or_no is_running "$shipper")
+lumen_edge_service_up{name=\"journal\"} $(yes_or_no systemctl is-active -q systemd-journal-upload)"
+}
+
+start_monitoring() {
+  [[ -n $EDGE_HOME_KEY ]] || fail "connect home first, see docs/edge.md"
+  DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends systemd-journal-remote
+  # The package can also receive and show journals. Nobody needs that here.
+  systemctl disable -q --now systemd-journal-remote.socket systemd-journal-gatewayd.socket 2>/dev/null || true
+  install -d -m 755 "$metrics"
+  install -d -m 700 -o "$nobody" -g "$nobody" "$log_queue"
+  docker rm -f "$numbers" "$shipper" >/dev/null 2>&1 || true
+  # Only the address in the tunnel. Until the tunnel is up Docker tries again.
+  docker run -d --name "$numbers" --restart unless-stopped --log-driver journald --network host --pid host \
+    --user "$nobody" --read-only --cap-drop ALL --security-opt no-new-privileges --memory 40m --memory-swap 40m \
+    -e GOMEMLIMIT=30MiB -v /:/host:ro,rslave "$numbers_image" --path.rootfs=/host \
+    --web.listen-address="$edge_address:$numbers_port" --web.max-requests=2 --collector.disable-defaults \
+    --collector.cpu --collector.diskstats --collector.filesystem --collector.loadavg --collector.meminfo \
+    --collector.netdev --collector.stat --collector.time --collector.uname \
+    --collector.textfile --collector.textfile.directory="/host$metrics" \
+    --collector.filesystem.mount-points-exclude='^/(dev|proc|sys|run|var/lib/docker)($|/)' \
+    --collector.netdev.device-exclude='^(lo|veth.*|docker.*|br-.*)$' >/dev/null
+  # It takes the journal from the program below and keeps it on the disk while home is away.
+  docker run -d --name "$shipper" --restart unless-stopped --log-driver journald --network host \
+    --user "$nobody" --read-only --cap-drop ALL --security-opt no-new-privileges --memory 72m --memory-swap 72m \
+    -e GOMEMLIMIT=56MiB -v "$log_queue:/queue" "$shipper_image" -httpListenAddr=127.0.0.1:9429 \
+    -tmpDataPath=/queue -remoteWrite.url="http://$home_address:$log_port/insert/native" \
+    -remoteWrite.maxDiskUsagePerURL=1GB -remoteWrite.queues=1 -remoteWrite.maxBlockSize=1MB \
+    -memory.allowedBytes=16MB -loggerLevel=ERROR -journald.streamFields=_SYSTEMD_UNIT,CONTAINER_NAME \
+    -journald.ignoreFields=_MACHINE_ID,_BOOT_ID,_CAP_EFFECTIVE,_SELINUX_CONTEXT,_AUDIT_SESSION,_AUDIT_LOGINUID,_SYSTEMD_CGROUP,_SYSTEMD_INVOCATION_ID,_SYSTEMD_SLICE,_SYSTEMD_OWNER_UID,_SYSTEMD_USER_SLICE,_STREAM_ID,_SOURCE_REALTIME_TIMESTAMP,_RUNTIME_SCOPE,_CMDLINE,CONTAINER_ID,CONTAINER_ID_FULL,CONTAINER_LOG_EPOCH,CONTAINER_LOG_ORDINAL,CONTAINER_TAG,SYSLOG_TIMESTAMP,SYSLOG_RAW >/dev/null
+  install -D -m 644 /dev/stdin /etc/systemd/journal-upload.conf.d/lumen-edge.conf <<'END'
+[Upload]
+URL=http://127.0.0.1:9429/insert/journald
+END
+  # It ends after every failure and goes on from the last line that was taken.
+  install -D -m 644 /dev/stdin "$journal_upload" <<'END'
+[Unit]
+After=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=10
+MemoryMax=30M
+END
+  systemctl daemon-reload
+  systemctl enable -q systemd-journal-upload
+  systemctl restart systemd-journal-upload
+}
+
+stop_monitoring() {
+  systemctl disable -q --now systemd-journal-upload 2>/dev/null || true
+  docker rm -f "$numbers" "$shipper" >/dev/null 2>&1 || true
+  rm -rf "$metrics" "$log_queue" "${journal_upload%/*}" /etc/systemd/journal-upload.conf.d/lumen-edge.conf
+  systemctl daemon-reload
+}
+
+monitoring() {
+  load_config
+  case ${1:-} in
+    on)
+      start_monitoring
+      "$0" look
+      echo "This server sends its log home and shows its numbers there. The other half: docs/monitoring.md"
+      ;;
+    off)
+      stop_monitoring
+      echo "Nothing is sent home any more."
+      ;;
+    *) fail "say on or off" ;;
+  esac
+}
+
 watch() {
   local failed=''
   while true; do
@@ -401,6 +546,7 @@ watch() {
       failed=yes
       (load_config && notify "the counter of traffic does not work, videos are closed") || true
     fi
+    "$0" look || true
     sleep "$period"
   done
 }
@@ -522,7 +668,7 @@ can_sign_in_with_key() {
 }
 
 install_all() {
-  local here packages=(nftables iproute2 curl unattended-upgrades tzdata openssl certbot wireguard-tools)
+  local here packages=(nftables iproute2 iputils-ping curl unattended-upgrades tzdata openssl certbot wireguard-tools)
   here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
   [[ -r /etc/debian_version ]] || fail "only Debian is supported"
   can_sign_in_with_key || fail "no user has a key for SSH: add one, or you will not be able to sign in"
@@ -644,11 +790,13 @@ END
     return
   fi
   apply
+  [[ ! -d $metrics ]] || start_monitoring
   echo "The access code: sudo grep EDGE_ACCESS_CODE $config"
 }
 
 uninstall_all() {
   load_config
+  stop_monitoring
   systemctl disable -q --now lumen-edge lumen-edge-firewall lumen-edge-certificate.timer "wg-quick@$tunnel" || true
   docker rm -f "$container" >/dev/null 2>&1 || true
   docker volume rm -f lumen-edge-cache >/dev/null || true
@@ -686,6 +834,8 @@ case $command in
   unblock) need_root && docker restart "$container" >/dev/null ;;
   firewall) need_root && load_config && firewall ;;
   tick) need_root && tick ;;
+  look) need_root && look ;;
+  monitoring) need_root && monitoring "$@" ;;
   watch) need_root && watch ;;
   *)
     sed -n 's/^#   //p' "$0" >&2

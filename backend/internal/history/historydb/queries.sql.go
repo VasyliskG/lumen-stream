@@ -52,18 +52,19 @@ func (q *Queries) Clear(ctx context.Context, userID uuid.UUID) error {
 
 const countView = `-- name: CountView :exec
 WITH counted AS (
-    UPDATE watch_events e SET is_counted = true
+    UPDATE watch_events e
+    SET is_counted = true, source = $1, search_query = $2
     FROM (SELECT f.created_at, f.position_ms FROM watch_events f
-          WHERE f.user_id = $1 AND f.video_id = $2
-            AND f.view_id = $3
+          WHERE f.user_id = $3 AND f.video_id = $4
+            AND f.view_id = $5
           ORDER BY f.id LIMIT 1) first
-    WHERE e.id = $4
+    WHERE e.id = $6
       AND (e.kind = 'finish'
-           OR (e.created_at >= first.created_at + make_interval(secs => $5::integer / 1000.0)
-               AND abs(e.position_ms - first.position_ms) >= $5::integer))
+           OR (e.created_at >= first.created_at + make_interval(secs => $7::integer / 1000.0)
+               AND abs(e.position_ms - first.position_ms) >= $7::integer))
       AND NOT EXISTS (
           SELECT 1 FROM watch_events p
-          WHERE p.user_id = $1 AND p.video_id = $2
+          WHERE p.user_id = $3 AND p.video_id = $4
             AND p.is_counted AND p.created_at > now() - interval '1 day')
     RETURNING e.video_id
 )
@@ -71,17 +72,22 @@ UPDATE videos v SET view_count = v.view_count + 1 FROM counted WHERE v.id = coun
 `
 
 type CountViewParams struct {
-	UserID     uuid.UUID
-	VideoID    uuid.UUID
-	ViewID     uuid.UUID
-	EventID    int64
-	MinWatchMs int32
+	Source      *string
+	SearchQuery *string
+	UserID      uuid.UUID
+	VideoID     uuid.UUID
+	ViewID      uuid.UUID
+	EventID     int64
+	MinWatchMs  int32
 }
 
 // The view counts when it is finished, or when both the clock and the position
 // have moved far enough from its first event: a pause or a jump is not watching.
+// Only a counted event keeps where the viewer came from: nothing else needs it.
 func (q *Queries) CountView(ctx context.Context, arg CountViewParams) error {
 	_, err := q.db.Exec(ctx, countView,
+		arg.Source,
+		arg.SearchQuery,
 		arg.UserID,
 		arg.VideoID,
 		arg.ViewID,

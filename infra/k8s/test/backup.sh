@@ -3,7 +3,7 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-export LUMEN_BACKUP_DIR=$work/backups KUBECTL="$PWD/infra/k8s/test/cluster.sh kubectl"
+export LUMEN_BACKUP_DIR=$work/backups LUMEN_METRICS_DIR=$work/metrics KUBECTL="$PWD/infra/k8s/test/cluster.sh kubectl"
 backup() { infra/k8s/lumen-backup "$@"; }
 query() { k exec postgres-0 -- psql -U lumen -d "$1" -qAtX -c "$2"; }
 copies() { find "$LUMEN_BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort; }
@@ -21,6 +21,8 @@ backup daily
 daily=$(copies)
 backup status
 [[ -z $(find "$LUMEN_BACKUP_DIR" -perm /077) ]] || fail "others can read the copies"
+written=$(awk '/^lumen_backup_last_success/ { print $2 }' "$LUMEN_METRICS_DIR/backup.prom")
+[[ $(($(date +%s) - written)) -lt 300 ]] || fail "the monitoring does not know about the copy"
 
 # A copy for every day of the last 70, one of them twice.
 for ((i = 1; i <= 70; i++)); do mkdir "$LUMEN_BACKUP_DIR/$(date -u -d "$i days ago" +%F)_03-30-00-daily"; done

@@ -122,8 +122,10 @@ func (p *Processor) HandleUploaded(ctx context.Context, _ json.RawMessage) error
 			}
 			return err
 		}
+		// The event may be about another video, and the log must lead to this one.
+		ctx := outbox.WithRequestOf(ctx, p.pool, outbox.VideoUploaded, id)
 		if err := p.convert(ctx, id, attempt); err != nil {
-			p.logger.Warn("processing will be repeated", "video", id, "attempt", attempt, "error", err)
+			p.logger.WarnContext(ctx, "processing will be repeated", "video", id, "attempt", attempt, "error", err)
 			failed = err
 		}
 	}
@@ -147,10 +149,10 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 
 	switch reason := failureReason(err); {
 	case err == nil:
-		log.Info("video processed", "took", time.Since(started).Round(time.Millisecond))
+		log.InfoContext(ctx, "video processed", "took", time.Since(started).Round(time.Millisecond))
 		return p.clean(ctx, id)
 	case errors.Is(err, errStale):
-		log.Warn("another attempt has taken over", "attempt", attempt)
+		log.WarnContext(ctx, "another attempt has taken over", "attempt", attempt)
 		return p.cleanStale(ctx, id, c.version)
 	case errors.Is(err, errDeleted):
 		return p.files.DeletePrefix(ctx, FilePrefix(id))
@@ -158,10 +160,10 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 		// The worker is stopping. Give the attempt back.
 		return p.release(context.WithoutCancel(ctx), id, attempt)
 	case reason != "":
-		log.Info("video rejected by processing", "reason", reason, "error", err)
+		log.InfoContext(ctx, "video rejected by processing", "reason", reason, "error", err)
 		return p.fail(ctx, id, attempt, reason)
 	case attempt >= maxAttempts:
-		log.Error("processing failed", "attempt", attempt, "error", err)
+		log.ErrorContext(ctx, "processing failed", "attempt", attempt, "error", err)
 		return p.fail(ctx, id, attempt, ReasonFailed)
 	default:
 		return fmt.Errorf("process video %s, attempt %d: %w", id, attempt, err)
@@ -298,7 +300,7 @@ func (p *Processor) keep(ctx context.Context, id uuid.UUID, attempt int16) (_ co
 			n, err := p.q.KeepJob(ctx, videodb.KeepJobParams{VideoID: id, Attempts: attempt})
 			switch {
 			case err != nil && ctx.Err() == nil:
-				p.logger.Warn("renew the job", "video", id, "error", err)
+				p.logger.WarnContext(ctx, "renew the job", "video", id, "error", err)
 			case err == nil && n == 0:
 				cancel(errStale)
 				return

@@ -14,6 +14,7 @@ import { NameStatus } from '../ui/NameStatus.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { from } from '../watch/origin.ts';
 import { playlistFacts } from './playlistInput.ts';
 import { useDragOrder } from './useDragOrder.ts';
 
@@ -106,7 +107,9 @@ function Videos({ playlist }: { playlist: PlaylistDetails }) {
             <Thumbnail video={video} />
             <div className="video-text">
               <h2>
-                <Link to={cardUrl(video, playlist.id)}>{video.title}</Link>
+                <Link to={cardUrl(video, playlist.id)} state={from('playlist')}>
+                  {video.title}
+                </Link>
               </h2>
               <p>
                 <Link to={`/channels/${video.channel.id}`}>{video.channel.title}</Link>

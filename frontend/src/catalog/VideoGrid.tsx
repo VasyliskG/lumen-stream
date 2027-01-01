@@ -9,12 +9,15 @@ import { Avatar } from '../ui/Avatar.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import type { from } from '../watch/origin.ts';
 import { watchUrl } from '../watch/watchUrl.ts';
 
 type VideoList = UseInfiniteQueryResult<InfiniteData<{ items: VideoCard[] }>>;
 
 type VideoGridProps = {
   list: VideoList;
+  /** From where the viewer comes to the videos, when the author may know it. */
+  origin?: ReturnType<typeof from>;
   /** Shown instead of an empty list. */
   empty: ReactNode;
   /** The page is about one channel, so its name is not repeated. */
@@ -33,7 +36,7 @@ type VideoGridProps = {
 const beforeShelf = 4;
 
 export function VideoGrid(props: VideoGridProps) {
-  const { list, empty, hideChannel, note, menu, instead, shelf } = props;
+  const { list, origin, empty, hideChannel, note, menu, instead, shelf } = props;
   const t = useMessages();
   const progress = useProgress();
   const videos = list.data?.pages.flatMap((page) => page.items) ?? [];
@@ -54,6 +57,7 @@ export function VideoGrid(props: VideoGridProps) {
               {replacement === undefined ? (
                 <Card
                   video={video}
+                  origin={origin}
                   progress={progress.get(video.id)}
                   hideChannel={hideChannel}
                   note={note?.(video)}
@@ -83,20 +87,23 @@ export function VideoGrid(props: VideoGridProps) {
 
 type CardProps = {
   video: VideoCard;
+  origin: VideoGridProps['origin'];
   progress?: number;
   hideChannel?: boolean;
   note?: string;
   menu?: ReactNode;
 };
 
-function Card({ video, progress, hideChannel, note, menu }: CardProps) {
+function Card({ video, origin, progress, hideChannel, note, menu }: CardProps) {
   const t = useMessages();
   const { title, channel, viewCount, publishedAt, moment } = video;
   return (
     <li className="card">
       <Thumbnail video={video} progress={progress} />
       <h2>
-        <Link to={cardUrl(video)}>{title}</Link>
+        <Link to={cardUrl(video)} state={origin}>
+          {title}
+        </Link>
       </h2>
       <div className="card-about">
         {!hideChannel && <Avatar name={channel.title} />}
@@ -119,6 +126,7 @@ function Card({ video, progress, hideChannel, note, menu }: CardProps) {
         <p className="card-moment">
           <Link
             to={watchUrl(video.id, undefined, moment.startMs)}
+            state={origin}
             aria-label={t.catalog.saidAt(moment.phrase, t.format.duration(moment.startMs))}
           >
             <span className="card-moment-time">{t.format.duration(moment.startMs)}</span>{' '}

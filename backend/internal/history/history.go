@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,11 +47,40 @@ const (
 	KindSkip Kind = "skip"
 )
 
+// Source is the place where the viewer has opened the video.
+type Source string
+
+// Sources of views.
+const (
+	SourceHome          Source = "home"
+	SourceSimilar       Source = "similar"
+	SourceShorts        Source = "shorts"
+	SourceSearch        Source = "search"
+	SourceSubscriptions Source = "subscriptions"
+	SourceChannel       Source = "channel"
+	SourcePlaylist      Source = "playlist"
+	SourceExternal      Source = "external"
+	// SourceOther is any other page of the site, for example the history.
+	SourceOther Source = "other"
+)
+
+var sources = []Source{
+	SourceHome, SourceSimilar, SourceShorts, SourceSearch, SourceSubscriptions, SourceChannel, SourcePlaylist,
+	SourceExternal, SourceOther,
+}
+
+// maxQuery is the longest text that the search takes.
+const maxQuery = 200
+
 // Event is a message of the player. One viewing keeps its ViewID.
 type Event struct {
 	ViewID     uuid.UUID
 	Kind       Kind
 	PositionMs *int32
+	// Source is nil when the application does not know it.
+	Source *Source
+	// SearchQuery is what the viewer typed, only with SourceSearch.
+	SearchQuery *string
 }
 
 func (e Event) validate() error {
@@ -67,7 +98,31 @@ func (e Event) validate() error {
 	} else if e.Kind == KindSkip && *e.PositionMs >= maxSkipMs {
 		c.Fail("positionMs", "must be less than 3000 in a skip")
 	}
+	if e.Source != nil && !slices.Contains(sources, *e.Source) {
+		c.Fail("source", "must be one of the known places")
+	}
+	if e.SearchQuery != nil {
+		c.Length("searchQuery", *e.SearchQuery, 0, maxQuery)
+		if e.Source == nil || *e.Source != SourceSearch {
+			c.Fail("searchQuery", "is allowed only with the source search")
+		}
+	}
 	return c.Err()
+}
+
+// sameQuery makes equal the texts that differ only in letter case and spaces, so the
+// people who searched for the same thing are counted together.
+func sameQuery(text *string) *string {
+	if text == nil {
+		return nil
+	}
+	// Some letters get longer in lower case.
+	runes := []rune(strings.Join(strings.Fields(strings.ToLower(*text)), " "))
+	same := strings.TrimSpace(string(runes[:min(len(runes), maxQuery)]))
+	if same == "" {
+		return nil
+	}
+	return &same
 }
 
 // Item is a video in the history.
@@ -143,7 +198,7 @@ func (s *Service) Record(ctx context.Context, viewer video.Viewer, videoID uuid.
 		}
 		err = q.CountView(ctx, historydb.CountViewParams{
 			UserID: userID, VideoID: videoID, ViewID: e.ViewID, EventID: eventID,
-			MinWatchMs: minWatchMs,
+			MinWatchMs: minWatchMs, Source: (*string)(e.Source), SearchQuery: sameQuery(e.SearchQuery),
 		})
 		if err != nil {
 			return fmt.Errorf("count view: %w", err)

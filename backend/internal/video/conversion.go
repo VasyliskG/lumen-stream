@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/media"
+	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video/videodb"
 )
@@ -28,10 +29,11 @@ type conversion struct {
 	attempt int16
 	version string // of the files that this attempt stores
 
-	dir    string
-	source string
-	info   media.Info
-	sound  string // empty for a video without sound
+	progress *monitor.Conversion
+	dir      string
+	source   string
+	info     media.Info
+	sound    string // empty for a video without sound
 	// parts is the folder of the finished parts, and ready has those that exist.
 	parts string
 	ready map[string]bool
@@ -50,6 +52,10 @@ func (c *conversion) run(ctx context.Context) error {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	c.dir = dir
+	c.progress = monitor.StartConversion(c.id)
+	defer c.progress.Done()
+
+	c.progress.Stage("download")
 	if err := c.download(ctx); err != nil {
 		return err
 	}
@@ -161,6 +167,7 @@ func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst
 	for i := range parts {
 		parts[i] = make([]string, c.info.Parts())
 	}
+	c.progress.Stage("convert")
 	limit, threads := c.share(stage[0].Codec)
 	tasks := []func(context.Context) error{}
 	var extra *preview
@@ -175,6 +182,7 @@ func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst
 		return err
 	}
 
+	c.progress.Stage("upload")
 	saved := make([]videodb.AddRenditionParams, len(stage))
 	tasks = tasks[:0]
 	for i, r := range stage {
@@ -194,7 +202,7 @@ func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst
 	if err := c.save(ctx, saved, extra, isLast); err != nil {
 		return err
 	}
-	c.log.Info("qualities are ready", "best", stage[0].Name(), "count", len(stage))
+	c.log.InfoContext(ctx, "qualities are ready", "best", stage[0].Name(), "count", len(stage))
 	if isFirst {
 		return c.deleteOtherThumbnails(ctx, c.id, c.version)
 	}

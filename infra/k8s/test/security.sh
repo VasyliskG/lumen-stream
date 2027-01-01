@@ -46,7 +46,7 @@ connects worker "$(k get service kubernetes -n default -o jsonpath='{.spec.clust
 # nginx sees the address of the client. The test writes it, as a gateway would: with
 # a changed address all viewers would share one limit.
 client=$(docker run --rm --network k3d-lumen-k8s alpine:3.23 sh -c \
-  "wget -qO /dev/null http://$node:30080/?address-check; hostname -i")
+  "wget -qO /dev/null http://$node:30080/address-check; hostname -i")
 sleep 1
 k logs deployment/web --tail=50 | grep -q "^$client .*address-check" || bad "web does not see the address of the client"
 

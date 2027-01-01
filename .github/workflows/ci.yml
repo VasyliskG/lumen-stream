@@ -225,7 +225,7 @@ jobs:
       - name: Lint the command of the gateway
         run: shellcheck infra/edge/lumen-edge
       - name: Lint the commands of the home server
-        run: shellcheck infra/k8s/lumen-backup infra/k8s/demo.sh
+        run: shellcheck infra/k8s/lumen-backup infra/k8s/demo.sh infra/monitoring/lumen-monitor infra/monitoring/base/grafana/prepare.sh
 
   migrations:
     name: Migrations (Squawk)
@@ -421,6 +421,43 @@ jobs:
           for app in api worker moderation web prepare; do
             infra/k8s/test/cluster.sh kubectl logs -l "app=$app" --prefix --tail=100
           done
+
+  monitoring:
+    name: Monitoring
+    needs: [backend, moderation, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the tools
+        run: scripts/install-tools.sh k3d kubectl kubeconform kube-linter
+      - name: Lint the manifests
+        run: make monitoring-lint
+      - name: Start the platform in k3d
+        run: infra/k8s/test/cluster.sh up
+      - name: One command installs the monitoring, updates it and removes it
+        run: infra/monitoring/test/install.sh
+      - name: Connect a VPS in a container
+        run: infra/monitoring/test/vps.sh up
+      - name: The panels and the numbers are closed, the VPS only adds to the log
+        run: infra/monitoring/test/access.sh
+      - name: One request has the same number in all logs
+        run: infra/monitoring/test/request.sh
+      - name: The logs have nothing private
+        run: infra/monitoring/test/private.sh
+      - name: A failure is on the panel, one message comes and one about the end
+        run: infra/monitoring/test/failures.sh video tunnel worker
+      - name: Every query of the panels returns data
+        run: |
+          infra/monitoring/test/fill.sh
+          infra/monitoring/test/panels.sh
+      - name: State and logs
+        if: failure()
+        run: |
+          infra/k8s/test/cluster.sh kubectl get pods,events -A
+          for app in grafana victoria-metrics victoria-logs vlagent log-door mailbox; do
+            infra/k8s/test/cluster.sh kubectl -n monitoring logs -l "app=$app" --all-containers --prefix --tail=60
+          done
+          docker exec lumen-vps journalctl -n 100 --no-pager || true
 
   images:
     name: Docker images

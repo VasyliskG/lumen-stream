@@ -38,3 +38,6 @@ EDGE_ACME_URL=https://acme-v02.api.letsencrypt.org/directory
 EDGE_TIMEZONE=Europe/Kyiv
 # An address that gets warnings as the body of a POST, for example a secret topic of ntfy.sh.
 EDGE_NOTIFY_URL=
+# The same warnings from a bot of Telegram: its token and the number of the chat.
+EDGE_TELEGRAM_TOKEN=
+EDGE_TELEGRAM_CHAT=

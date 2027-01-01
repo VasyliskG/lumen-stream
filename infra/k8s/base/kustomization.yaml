@@ -20,3 +20,6 @@ configMapGenerator:
       - PREPARE_ON_START=false
       - REDIS_URL=redis://redis:6379/0
       - S3_ENDPOINT=http://s3:8333
+      # Only the monitoring reaches this port, see data/network.yaml and docs/monitoring.md.
+      - METRICS_ADDR=:9091
+      - LOG_FORMAT=json

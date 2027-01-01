@@ -1,0 +1,57 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 8s
+scrape_configs:
+  # Every server of the platform shows its numbers on the port with this name.
+  - job_name: lumen
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces: { names: [lumen] }
+    relabel_configs:
+      - { source_labels: [__meta_kubernetes_pod_container_port_name], regex: metrics, action: keep }
+      - { source_labels: [__meta_kubernetes_pod_phase], regex: Running, action: keep }
+      - { source_labels: [__meta_kubernetes_pod_label_app], target_label: service }
+      - { source_labels: [__meta_kubernetes_pod_name], target_label: instance }
+
+  - job_name: monitoring
+    static_configs:
+      - { targets: ["127.0.0.1:8428"], labels: { service: victoria-metrics } }
+      - { targets: ["victoria-logs:9428"], labels: { service: victoria-logs } }
+      - { targets: ["grafana:3000"], labels: { service: grafana } }
+      - { targets: ["vlagent:9429"], labels: { service: vlagent } }
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: process_resident_memory_bytes|vm_data_size_bytes|vl_data_size_bytes|vl_free_disk_space_bytes|vlagent_remotewrite_pending_.*|grafana_alerting_notifications_(failed_)?total
+        action: keep
+
+  - job_name: state
+    honor_labels: true
+    static_configs: [{ targets: ["kube-state-metrics:8080"] }]
+
+  - job_name: node
+    static_configs: [{ targets: ["node-exporter:9100"], labels: { server: home } }]
+    metric_relabel_configs: &node
+      - source_labels: [__name__]
+        regex: go_.*|promhttp_.*|process_.*|node_scrape_collector_.*|node_disk_(discard|flush|ata|filesystem|device_mapper).*|node_softirqs.*
+        action: drop
+      - { source_labels: [__name__, mode], regex: node_cpu_seconds_total;(irq|softirq|nice|steal), action: drop }
+
+  # The memory and the processor of every pod, and the network of the computer.
+  - job_name: pods
+    scheme: https
+    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    tls_config: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt } # k3s signs the one of kubelet too
+    kubernetes_sd_configs: [{ role: node }]
+    metrics_path: /metrics/cadvisor
+    scrape_interval: 30s
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: container_(memory_working_set_bytes|cpu_usage_seconds_total|network_(receive|transmit)_bytes_total)
+        action: keep
+      - { source_labels: [__name__, id], regex: container_network_.*;/.+, action: drop }
+      - { source_labels: [id, container], regex: /.+;, action: drop }
+      - { regex: id|name|image|cpu, action: labeldrop }
+
+# The VPS. There is no such file while the site has no gateway.
+scrape_config_files:
+  - /etc/edge/*.yaml

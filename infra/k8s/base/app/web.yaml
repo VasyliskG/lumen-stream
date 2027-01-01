@@ -47,6 +47,7 @@ spec:
           image: ghcr.io/vasyliskg/lumen-stream-frontend
           ports:
             - containerPort: 8080
+            - { name: metrics, containerPort: 9091 }
           env:
             # nginx asks the DNS server itself and does not add the suffix of the
             # cluster, so the names are full.

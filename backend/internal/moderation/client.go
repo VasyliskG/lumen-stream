@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/logs"
 	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
 )
 
@@ -264,6 +265,9 @@ func (c *Client) call(
 		req.Header = header
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
+	if id := logs.Request(ctx); id != "" {
+		req.Header.Set(logs.Header, id)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {

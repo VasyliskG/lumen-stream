@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
+	"github.com/VasyliskG/lumen-stream/backend/internal/logs"
 	"github.com/VasyliskG/lumen-stream/backend/internal/storage"
 )
 
@@ -20,6 +21,11 @@ import (
 type Config struct {
 	// Addr is the TCP address the HTTP server listens on, e.g. ":8080".
 	Addr string
+	// MetricsAddr is the address for the monitoring system, closed to everybody else. Empty:
+	// the numbers are not shown.
+	MetricsAddr string
+	// LogJSON makes the log readable for programs also outside of production.
+	LogJSON bool
 	// Env is the deployment environment: "development" or "production".
 	Env string
 	// ShutdownTimeout bounds graceful shutdown of in-flight requests.
@@ -60,16 +66,18 @@ func (c Config) Production() bool {
 
 // Logger returns a logger with a format that fits the environment.
 func (c Config) Logger() *slog.Logger {
-	if c.Production() {
-		return slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if c.Production() || c.LogJSON {
+		return slog.New(logs.NewHandler(slog.NewJSONHandler(os.Stdout, nil)))
 	}
-	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	return slog.New(logs.NewHandler(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})))
 }
 
 // Load reads the configuration from the environment and applies defaults.
 func Load() (Config, error) {
 	cfg := Config{
 		Addr:            getEnv("API_ADDR", ":8080"),
+		MetricsAddr:     os.Getenv("METRICS_ADDR"),
+		LogJSON:         os.Getenv("LOG_FORMAT") == "json",
 		Env:             getEnv("APP_ENV", "development"),
 		ShutdownTimeout: 10 * time.Second,
 		DatabaseURL:     os.Getenv("DATABASE_URL"),

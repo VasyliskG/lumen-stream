@@ -3,7 +3,8 @@ info:
   title: lumen-stream moderation API
   version: 0.1.0
   description: Content moderation service for any application. Every client has its own thresholds, rules, limits
-    and data.
+    and data. Every request may have the header `X-Request-Id`, 32 hexadecimal digits in lower case; the log of the
+    service then shows it, so both sides can find the same request.
   license:
     name: AGPL-3.0
     identifier: AGPL-3.0-only

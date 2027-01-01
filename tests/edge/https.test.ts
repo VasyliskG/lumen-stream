@@ -158,7 +158,7 @@ after(() => {
   rmSync(files, { recursive: true });
 });
 
-test('a certificate comes in the closed mode, a short one gives a warning once a day', async () => {
+test('a certificate comes in the closed mode, a short one gives one warning', async () => {
   run('close');
   trust('short');
   assert.equal(curl(site).status, 0, 'nobody trusts the temporary certificate');
@@ -171,7 +171,7 @@ test('a certificate comes in the closed mode, a short one gives a warning once a
   assert.match(page.text, /Код доступу/);
   assert.equal(inServer('stat -c "%u %a" /etc/lumen-edge/tls/site.pem'), '101 400');
 
-  assert.equal(run('certificate').text, '', 'the second warning would come tomorrow');
+  assert.equal(run('certificate').text, '', 'one warning is enough');
 });
 
 test('a new certificate comes by itself and does not break downloads', async () => {
@@ -201,7 +201,9 @@ test('a failed attempt leaves the certificate, another authority gives its own',
 
   configure('long');
   const { status, text } = run('certificate');
-  assert.deepEqual([status, text], [0, '']);
+  assert.equal(status, 0, text);
+  assert.match(text, /the certificate of the site is new again, 89 days/);
+  assert.equal(run('certificate').text, '', 'and one message that it is over');
   trust('long');
   await isTrusted();
   assert.match(run('usage').text, /Certificate: 89 days/);

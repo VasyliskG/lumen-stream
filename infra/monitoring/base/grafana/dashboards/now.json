@@ -1,0 +1,605 @@
+{
+  "uid": "now",
+  "title": "Що відбувається зараз",
+  "description": "Відео в конвертації, черги й усе, що не вдалося",
+  "tags": [
+    "lumen-stream"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "schemaVersion": 42,
+  "refresh": "10s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "lumen-stream"
+      ],
+      "asDropdown": false,
+      "title": "",
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "bargauge",
+      "title": "Відео в конвертації: етап і тривалість",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "нічого не конвертується",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1800
+              }
+            ]
+          },
+          "links": [
+            {
+              "title": "Журнал цього відео",
+              "url": "/d/journal?var-text=${__field.labels.video}&${__url_time_range}"
+            }
+          ],
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sort_desc(max by (video, stage) (lumen_conversion_running_seconds))",
+          "legendFormat": "{{video}}: {{stage}}",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        }
+      ],
+      "description": "download: файл забирається, convert: FFmpeg, upload: результат зберігається"
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Черги",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 10
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
+            ]
+          },
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "auto"
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_queue_waiting{queue=\"conversion\"})",
+          "legendFormat": "конвертація",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_queue_waiting{queue=\"moderation\"})",
+          "legendFormat": "модерація",
+          "instant": true,
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_queue_waiting{queue=\"subtitles\"})",
+          "legendFormat": "субтитри",
+          "instant": true,
+          "range": false,
+          "refId": "C"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_queue_waiting{queue=\"moderator\"})",
+          "legendFormat": "модератор",
+          "instant": true,
+          "range": false,
+          "refId": "D"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_queue_waiting{queue=\"events\"})",
+          "legendFormat": "події",
+          "instant": true,
+          "range": false,
+          "refId": "E"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Черги за часом",
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "showPoints": "never",
+            "spanNulls": 60000
+          },
+          "min": 0,
+          "decimals": 0,
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max by (queue) (lumen_queue_waiting)",
+          "legendFormat": "{{queue}}",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Конвертація за етапами",
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "count by (stage) (lumen_conversion_running_seconds) or label_set(vector(0), \"stage\", \"жодної\")",
+          "legendFormat": "{{stage}}",
+          "instant": false,
+          "range": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Повтори й невдачі",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "auto"
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sum(increase(lumen_events_total{result=\"repeated\"}[$__range])) or vector(0)",
+          "legendFormat": "повторні спроби",
+          "instant": true,
+          "range": false,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sum(increase(lumen_events_total{result=\"dead\"}[$__range])) or vector(0)",
+          "legendFormat": "події без виконання",
+          "instant": true,
+          "range": false,
+          "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "max(lumen_conversions_failed_day)",
+          "legendFormat": "конвертацій не вдалося за добу",
+          "instant": true,
+          "range": false,
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Події в Redis Streams",
+      "gridPos": {
+        "x": 8,
+        "y": 15,
+        "w": 16,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sum by (stream, group) (max by (stream, group) (lumen_stream_waiting))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sum by (stream, group) (max by (stream, group) (lumen_stream_pending))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "B"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "stream": "Потік",
+              "group": "Обробник",
+              "Value #A": "Чекають",
+              "Value #B": "Виконуються"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Що не вдалося: номер відео й причина",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 11
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "усе вдалося"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Відео"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Журнал цього відео",
+                    "url": "/d/journal?var-text=${__value.text}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 310
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Номер запиту"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Увесь шлях запиту",
+                    "url": "/d/journal?var-text=${__value.text}&${__url_time_range}"
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 290
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Час"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Спроба"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "video:* _msg:in(\"processing failed\", \"processing will be repeated\", \"video rejected by processing\", \"the video needs a moderator\", \"the sound needs a moderator\", \"handle event\") | format if (error:\"\") \"<reason>\" as error | format if (attempt:\"\") \"<try>\" as attempt | fields _time, video, _msg, error, attempt, request | sort by (_time desc) | limit 100",
+          "queryType": "instant",
+          "maxLines": 500,
+          "refId": "A"
+        }
+      ],
+      "description": "Номер відео відкриває всі його записи, номер запиту: шлях від шлюзу до модерації",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "Time": 0,
+              "video": 1,
+              "Line": 2,
+              "error": 3,
+              "attempt": 4,
+              "request": 5
+            },
+            "includeByName": {
+              "Time": true,
+              "video": true,
+              "Line": true,
+              "error": true,
+              "attempt": true,
+              "request": true
+            },
+            "renameByName": {
+              "Time": "Час",
+              "video": "Відео",
+              "Line": "Що сталося",
+              "error": "Причина",
+              "attempt": "Спроба",
+              "request": "Номер запиту"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

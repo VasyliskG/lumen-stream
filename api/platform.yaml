@@ -1267,6 +1267,9 @@ paths:
       description: Only signed-in viewers are counted. A user without a channel gets 404.
       parameters:
       - $ref: '#/components/parameters/StatsDays'
+      - $ref: '#/components/parameters/StatsAllTime'
+      - $ref: '#/components/parameters/StatsFrom'
+      - $ref: '#/components/parameters/StatsTo'
       - $ref: '#/components/parameters/Timezone'
       responses:
         '200':
@@ -1297,6 +1300,9 @@ paths:
           type: string
           format: uuid
       - $ref: '#/components/parameters/StatsDays'
+      - $ref: '#/components/parameters/StatsAllTime'
+      - $ref: '#/components/parameters/StatsFrom'
+      - $ref: '#/components/parameters/StatsTo'
       - $ref: '#/components/parameters/Timezone'
       responses:
         '200':
@@ -2895,6 +2901,28 @@ components:
         - 28
         - 90
         default: 28
+    StatsAllTime:
+      name: allTime
+      in: query
+      description: The period from the creation of the channel or the video until now, instead of `days`
+      schema:
+        type: boolean
+        enum:
+        - true
+    StatsFrom:
+      name: from
+      in: query
+      description: First day of an own period, instead of `days`. Needs `to`; the period has at most 3660 days.
+      schema:
+        type: string
+        format: date
+    StatsTo:
+      name: to
+      in: query
+      description: Last day of an own period, not in the future
+      schema:
+        type: string
+        format: date
     Timezone:
       name: timezone
       in: query
@@ -3620,10 +3648,36 @@ components:
         positionMs:
           type: integer
           minimum: 0
+        source:
+          description: >-
+            From where the viewer came to the video. Only the statistics of the author use it, as a number without names.
+            `other` is any other page of the site; leave it out when the application does not know.
+          anyOf:
+          - $ref: '#/components/schemas/ViewSource'
+          - type: 'null'
+        searchQuery:
+          type:
+          - string
+          - 'null'
+          maxLength: 200
+          description: What the viewer searched for, only with the source `search`. The author sees a text that at least
+            5 different people typed.
       required:
       - viewId
       - kind
       - positionMs
+    ViewSource:
+      type: string
+      enum:
+      - home
+      - similar
+      - shorts
+      - search
+      - subscriptions
+      - channel
+      - playlist
+      - external
+      - other
     HistoryItem:
       type: object
       properties:
@@ -4612,8 +4666,10 @@ components:
         current:
           $ref: '#/components/schemas/ChannelTotals'
         previous:
-          $ref: '#/components/schemas/ChannelTotals'
-          description: The same number of days before, until the same time of the day
+          description: The same number of days before, until the same time of the day; null for all time
+          anyOf:
+          - $ref: '#/components/schemas/ChannelTotals'
+          - type: 'null'
         daily:
           type: array
           description: Every day of the period, the oldest first
@@ -4636,12 +4692,207 @@ components:
             - id
             - title
             - views
+        sources:
+          type: array
+          description: Places from where the viewers came, without those that gave no views
+          items:
+            type: object
+            properties:
+              source:
+                description: '`unknown` is for views that were recorded without a source'
+                anyOf:
+                - $ref: '#/components/schemas/ViewSource'
+                - const: unknown
+              views:
+                $ref: '#/components/schemas/GroupViews'
+            required:
+            - source
+            - views
+        audience:
+          type: object
+          description: null means that a group has fewer than 5 viewers or could be found by subtraction
+          properties:
+            newViewers:
+              type:
+              - integer
+              - 'null'
+              description: Viewers who have not watched the channel before the period; null for all time
+            returningViewers:
+              type:
+              - integer
+              - 'null'
+              description: Viewers who have watched the channel before the period; null for all time
+            subscriberShare:
+              type:
+              - number
+              - 'null'
+              description: Part of the views from people who were subscribed at that moment, from 0 to 1. Who left before
+                `leftCountedFrom` counts as not subscribed.
+          required:
+          - newViewers
+          - returningViewers
+          - subscriberShare
+        subscribers:
+          type: object
+          properties:
+            joined:
+              type: integer
+              description: Subscriptions of the period, also of those who have left since then
+            left:
+              type:
+              - integer
+              - 'null'
+              description: Cancelled subscriptions; null when the whole period is before they were recorded
+            leftCountedFrom:
+              type:
+              - string
+              - 'null'
+              format: date-time
+              description: Cancelled subscriptions are known only from this moment; null when it is the whole period
+          required:
+          - joined
+          - left
+          - leftCountedFrom
+        weekdays:
+          type: array
+          description: Views by the day of the week, Monday first
+          minItems: 7
+          maxItems: 7
+          items:
+            $ref: '#/components/schemas/GroupViews'
+        hours:
+          type: array
+          description: Views by the hour of the clock in the time zone of the request, midnight first
+          minItems: 24
+          maxItems: 24
+          items:
+            $ref: '#/components/schemas/GroupViews'
+        formats:
+          type: object
+          properties:
+            regular:
+              $ref: '#/components/schemas/FormatStats'
+            short:
+              $ref: '#/components/schemas/FormatStats'
+          required:
+          - regular
+          - short
+        videos:
+          type: array
+          description: All videos that were published, the newest first
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              title:
+                type: string
+              isShort:
+                type: boolean
+              publishedAt:
+                type: string
+                format: date-time
+              views:
+                type: integer
+              watching:
+                $ref: '#/components/schemas/Watching'
+              likes:
+                type: integer
+              comments:
+                type: integer
+              newSubscribers:
+                type:
+                - integer
+                - 'null'
+                description: Who subscribed within 24 hours after a view of this video, if it was the last one
+                  before the subscription; null for too few viewers
+            required:
+            - id
+            - title
+            - isShort
+            - publishedAt
+            - views
+            - watching
+            - likes
+            - comments
+            - newSubscribers
       required:
       - viewCount
       - current
       - previous
       - daily
       - topVideos
+      - sources
+      - audience
+      - subscribers
+      - weekdays
+      - hours
+      - formats
+      - videos
+    GroupViews:
+      type:
+      - integer
+      - 'null'
+      description: null means that the group has fewer than 5 viewers besides the author, or that its number could be
+        found by subtraction
+    FormatStats:
+      type: object
+      properties:
+        views:
+          type: integer
+        watching:
+          $ref: '#/components/schemas/Watching'
+      required:
+      - views
+      - watching
+    Watching:
+      type:
+      - object
+      - 'null'
+      description: null without views, for fewer than 5 viewers besides the author, and when the number could be found
+        by subtraction
+      properties:
+        watchedMinutes:
+          type: integer
+        averageWatchedMs:
+          type: integer
+          description: Average watch time of a view
+        averageShare:
+          type: number
+          description: Average watched part of the video from 0 to 1
+        finishedShare:
+          type: number
+          description: Part of the views that reached the end, from 0 to 1
+      required:
+      - watchedMinutes
+      - averageWatchedMs
+      - averageShare
+      - finishedShare
+    VideoStart:
+      type:
+      - object
+      - 'null'
+      description: Views since the publication; null for a video that was never published
+      properties:
+        views:
+          type: integer
+        isOver:
+          type: boolean
+          description: false while the time is still running
+        usualViews:
+          type:
+          - number
+          - 'null'
+          description: Average of the earlier videos at the same age; null without them
+        comparedVideos:
+          type: integer
+          description: How many earlier videos of the same kind, ordinary or short, are in the average, 10 at most
+      required:
+      - views
+      - isOver
+      - usualViews
+      - comparedVideos
     VideoStats:
       type: object
       properties:
@@ -4653,8 +4904,10 @@ components:
         current:
           $ref: '#/components/schemas/VideoTotals'
         previous:
-          $ref: '#/components/schemas/VideoTotals'
-          description: The same number of days before, until the same time of the day
+          description: The same number of days before, until the same time of the day; null for all time
+          anyOf:
+          - $ref: '#/components/schemas/VideoTotals'
+          - type: 'null'
         daily:
           type: array
           description: Every day of the period, the oldest first
@@ -4675,9 +4928,34 @@ components:
               share:
                 type: number
                 description: From 0 to 1
+              channelShare:
+                type:
+                - number
+                - 'null'
+                description: The same for the other videos of the channel, ordinary or short like this one, at the
+                  same part of their length; null for fewer than 5 viewers
             required:
             - positionMs
             - share
+            - channelShare
+        firstDay:
+          $ref: '#/components/schemas/VideoStart'
+        firstWeek:
+          $ref: '#/components/schemas/VideoStart'
+        searchQueries:
+          type: array
+          description: What people typed to find the video, in lower case, up to 20. Only texts of at least 5 different
+            viewers besides the author are here.
+          items:
+            type: object
+            properties:
+              query:
+                type: string
+              views:
+                type: integer
+            required:
+            - query
+            - views
       required:
       - title
       - viewCount
@@ -4685,6 +4963,9 @@ components:
       - previous
       - daily
       - retention
+      - firstDay
+      - firstWeek
+      - searchQueries
     StudioVideoPage:
       type: object
       properties:

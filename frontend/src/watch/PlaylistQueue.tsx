@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { PlaylistDetails } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { from } from './origin.ts';
 import { watchUrl } from './watchUrl.ts';
 
 /** The playlist that the viewer goes through, open at the current video. */
@@ -41,6 +42,7 @@ export function PlaylistQueue({
                 <h3>
                   <Link
                     to={watchUrl(video.id, playlist.id)}
+                    state={from('playlist')}
                     aria-current={isCurrent ? 'true' : undefined}
                   >
                     {video.title}

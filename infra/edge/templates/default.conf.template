@@ -82,10 +82,14 @@ server {
     add_header_inherit merge;
 
     set $edge_scanner "";
+    set $edge_hidden $edge_closed;
     if ($edge_blocked) {
         return 444;
     }
-    if ($edge_closed) {
+    if ($uri = /edge-alive) {
+        set $edge_hidden "";
+    }
+    if ($edge_hidden) {
         rewrite ^ /edge-closed last;
     }
     # Without an answer from home the viewer learns it soon.
@@ -98,6 +102,15 @@ server {
     # The API takes the address of the viewer from the end of this list.
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Request-Id $request_id;
+
+    # For the monitoring at home: the gateway works, whatever is with home.
+    location = /edge-alive {
+        limit_req zone=page burst=1500 nodelay;
+        add_header Cache-Control no-store always;
+        default_type text/plain;
+        return 200 "lumen_edge_alive 1\n";
+    }
 
     location = /robots.txt {
         default_type text/plain;
@@ -158,10 +171,6 @@ server {
         limit_conn connections 1500;
         limit_conn segments 100;
         limit_rate $edge_rate;
-        # Messages about errors quote the whole request with the signatures. The log of
-        # requests has the status from home without them.
-        error_log /dev/null;
-
         # Other methods never see the rules above, only this block.
         limit_except GET {
             deny all;
@@ -171,6 +180,7 @@ server {
         proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
         # A link needs no session, and players send the key of the session everywhere.
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
@@ -208,7 +218,6 @@ server {
         if ($edge_pause) {
             return 503;
         }
-        error_log /dev/null;
         limit_req zone=upload burst=10 nodelay;
         limit_conn uploads 3;
         client_max_body_size 500m;
@@ -220,6 +229,7 @@ server {
         proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
         proxy_set_header Authorization "";
         proxy_set_header Cookie "";
         proxy_hide_header Cache-Control;
@@ -247,6 +257,7 @@ server {
         proxy_set_header Host $host$is_request_port$request_port;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-Id $request_id;
         proxy_set_header Accept-Encoding $edge_accept_encoding;
         # While videos are paused, every page says why.
         sub_filter "<body>" "<body>$edge_notice";

@@ -220,4 +220,4 @@ The rest is for `psql`, `pg_dump` and the 3 places that PostgreSQL keeps for the
 - `postgres`, `redis` and `s3` have one copy each, and their update is a short stop.
 - Pods may ask the DNS server of the cluster about names outside it. This is not a connection to the internet, but a broken worker could pass a little data in such names.
 - The disk size in a claim is not a limit: the volumes are folders on the disk of the server.
-- Copies of the databases stay on the same computer, and nobody gets a letter when they fail.
+- Copies of the databases stay on the same computer, and only the [monitoring](monitoring.md) notices when they fail.
