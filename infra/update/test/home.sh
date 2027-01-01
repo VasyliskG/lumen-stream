@@ -273,7 +273,7 @@ ok "the command updates itself and keeps the old one when the new one does not s
 
 # --- The disk and the history
 left=$(docker exec "$node" crictl images -o json | jq '[.images[] | select(any(.repoDigests[]?; startswith("'"$images-backend@"'")))] | length')
-[[ $left -le 3 ]] || fail "$left versions of the images are on the disk"
+[[ $left -le 3 ]] || fail "$left versions of the images are on the disk: $(docker exec "$node" crictl images --digests | grep -- "-backend"; on 'cat /var/lib/lumen-update/history; grep -H backend /var/lib/lumen-update/releases/*/images')"
 [[ $(on 'ls /var/lib/lumen-update/releases | wc -l') -le 3 ]] || fail "old versions are on the disk"
 git -C "$source" reset -q --hard "$base"
 mkdir -p "$source/backend"

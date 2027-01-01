@@ -58,7 +58,8 @@ if [[ ${1:-} == once ]]; then
   for ((t = $(date +%s) - 600; t <= $(date +%s); t += 15)); do
     printf '%s 1 %s000\n' lumen_web_up "$t" 'lumen_dependency_up{name="postgres"}' "$t" 'lumen_dependency_up{name="redis"}' "$t"
   done | curl -fsS http://127.0.0.1:18428/api/v1/import/prometheus --data-binary @-
-  curl -fsS -o /dev/null http://127.0.0.1:18428/internal/resetRollupResultCache
+  sleep 10 # new numbers are not found at once, and the cache may keep an answer without them
+  curl -fsS -X POST -o /dev/null http://127.0.0.1:18428/internal/resetRollupResultCache
   kill $forward
 fi
 echo "The monitoring works."
