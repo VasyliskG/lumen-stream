@@ -14,6 +14,7 @@ set -euo pipefail
 umask 077
 
 folder=${LUMEN_BACKUP_DIR:-/srv/lumen-stream/backups}
+metrics=${LUMEN_METRICS_DIR:-/srv/lumen-stream/metrics} # the monitoring reads it, docs/monitoring.md
 read -ra kubectl <<<"${KUBECTL:-k3s kubectl}"
 keep_days=7 keep_weeks=4 keep_by_hand=7
 late_after=$((26 * 3600)) # a day, the spread of the timer and the repeats
@@ -129,6 +130,17 @@ check() {
   echo "$name: complete and readable"
 }
 
+# The time of the last daily copy for the monitoring. The folder with the copies is closed.
+report() {
+  local last
+  last=$(names daily | head -n 1)
+  [[ -n $last ]] || return 0
+  install -d -m 755 "$metrics"
+  echo "lumen_backup_last_success_timestamp_seconds $(made_at "$last")" >"$metrics/.backup.new"
+  chmod 644 "$metrics/.backup.new"
+  mv "$metrics/.backup.new" "$metrics/backup.prom"
+}
+
 servers=(moderation api worker)
 declare -A copies=()
 stop_servers() {
@@ -194,6 +206,7 @@ install_all() {
   [[ $EUID == 0 ]] || fail "run it with sudo"
   [[ $(readlink -f "$0") == "$program" ]] || install -m 755 "$0" "$program"
   install -d -m 700 "$folder"
+  report
   install -m 644 /dev/stdin "$units/lumen-backup.service" <<END
 [Unit]
 Description=Daily copy of the databases of lumen-stream
@@ -203,7 +216,7 @@ StartLimitBurst=4
 
 [Service]
 Type=oneshot
-Environment=LUMEN_BACKUP_DIR=$folder
+Environment=LUMEN_BACKUP_DIR=$folder LUMEN_METRICS_DIR=$metrics
 ExecStart=$program daily
 TimeoutStartSec=30min
 # After a start of the computer the cluster needs some minutes.
@@ -231,7 +244,7 @@ END
 uninstall_all() {
   [[ $EUID == 0 ]] || fail "run it with sudo"
   systemctl disable -q --now lumen-backup.timer || true
-  rm -f "$units/lumen-backup.service" "$units/lumen-backup.timer" "$program"
+  rm -f "$units/lumen-backup.service" "$units/lumen-backup.timer" "$program" "$metrics/backup.prom"
   systemctl daemon-reload
   echo "Removed. The copies are still in $folder."
 }
@@ -239,7 +252,7 @@ uninstall_all() {
 case ${1:-} in
   install | uninstall) "${1}_all" ;;
   now) lock && create hand ;;
-  daily) lock && create daily && prune ;;
+  daily) lock && create daily && report && prune ;;
   status) status ;;
   check) check "${2:-}" ;;
   restore) lock && restore "${2:-}" ;;
