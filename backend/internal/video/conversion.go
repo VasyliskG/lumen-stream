@@ -145,21 +145,28 @@ func (c *conversion) findParts(ctx context.Context) error {
 	return nil
 }
 
-// Encoders gain little from many threads, so parts are made side by side, as many as the
-// memory of the worker allows: a part needs up to 1.3 GB for AV1 and 0.7 GB for H.264.
+// Encoders gain little from many threads, so parts are made side by side. How many depends
+// on the limits of the worker in infra/compose.yaml: 4 GB of memory and 512 threads. With
+// two threads a part in AV1 takes up to 1.4 GB and starts 190 threads of the system, and
+// with five 2.5 GB and 280.
 const (
 	maxParallel    = 4
 	maxParallelAV1 = 2
+	maxThreadsAV1  = 2
 )
 
 // share divides the processors between the parts.
-func (p *Processor) share(codec media.Codec) (parts, threads int) {
+func share(cores int, codec media.Codec) (parts, threads int) {
 	limit := maxParallel
 	if codec == media.AV1 {
 		limit = maxParallelAV1
 	}
-	parts = min(max(1, p.cores/2), limit)
-	return parts, max(1, p.cores/parts)
+	parts = min(max(1, cores/2), limit)
+	threads = max(1, cores/parts)
+	if codec == media.AV1 {
+		threads = min(threads, maxThreadsAV1)
+	}
+	return parts, threads
 }
 
 func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst, isLast bool) error {
@@ -168,7 +175,7 @@ func (c *conversion) stage(ctx context.Context, stage []media.Rendition, isFirst
 		parts[i] = make([]string, c.info.Parts())
 	}
 	c.progress.Stage("convert")
-	limit, threads := c.share(stage[0].Codec)
+	limit, threads := share(c.cores, stage[0].Codec)
 	tasks := []func(context.Context) error{}
 	var extra *preview
 	if isFirst {
