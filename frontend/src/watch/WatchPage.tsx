@@ -17,6 +17,7 @@ import { pageTitle } from '../ui/title.ts';
 import { Description } from './Description.tsx';
 import type { NextVideo } from './EndScreen.tsx';
 import { Player } from './Player.tsx';
+import { from } from './origin.ts';
 import { PlaylistQueue } from './PlaylistQueue.tsx';
 import { SimilarVideos } from './SimilarVideos.tsx';
 import { startOf, watchUrl } from './watchUrl.ts';
@@ -65,9 +66,14 @@ function Watch({ video, isWide, onWide }: WatchProps) {
 
   function nextVideo(): NextVideo | undefined {
     const inPlaylist = playlist?.videos[place + 1];
-    if (inPlaylist) return { video: inPlaylist, to: watchUrl(inPlaylist.id, playlist.id) };
+    if (inPlaylist)
+      return {
+        video: inPlaylist,
+        to: watchUrl(inPlaylist.id, playlist.id),
+        state: from('playlist'),
+      };
     const first = similar?.[0];
-    return first && { video: first, to: watchUrl(first.id) };
+    return first && { video: first, to: watchUrl(first.id), state: from('similar') };
   }
 
   return (

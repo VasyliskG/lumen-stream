@@ -14,6 +14,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { errorMessage } from '../ui/errorMessage.ts';
 import { Icon, type IconName } from '../ui/Icon.tsx';
 import { pageTitle } from '../ui/title.ts';
+import type { Origin } from '../watch/origin.ts';
 import { useSavingMode } from './network.ts';
 import { changeShorts } from './shortCache.ts';
 import { ShortDetails } from './ShortDetails.tsx';
@@ -25,6 +26,8 @@ import { useWheel } from './useWheel.ts';
 type Props = {
   /** The video to begin with. */
   start: string | undefined;
+  /** From where the viewer has come to that video. The others come from the feed. */
+  origin: Origin;
   onShow: (videoId: string) => void;
   /** The server has forgotten the order; the feed goes on from this video. */
   onExpired: (videoId: string | undefined) => void;
@@ -33,8 +36,9 @@ type Props = {
 /** The next page loads when this many videos are left. */
 const reserve = 4;
 const slots = [0, 1, 2];
+const inFeed: Origin = { source: 'shorts' };
 
-export function ShortsFeed({ start, onShow, onExpired }: Props) {
+export function ShortsFeed({ start, origin, onShow, onExpired }: Props) {
   const t = useMessages();
   const queryClient = useQueryClient();
   const list = useInfiniteQuery(shortsQuery(start));
@@ -173,6 +177,7 @@ export function ShortsFeed({ start, onShow, onExpired }: Props) {
                 <ShortPlayer
                   key={slot}
                   item={markOf(short?.video.id) ? undefined : short}
+                  origin={short && short.video.id === start ? origin : inFeed}
                   place={place ?? -1}
                   current={current}
                   canPreload={!isSaving}

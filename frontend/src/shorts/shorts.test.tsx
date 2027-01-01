@@ -326,6 +326,10 @@ it('tells the server about a skipped video, but not about one that was watched',
     .filter(({ key }) => key === 'POST /videos/v2/watch-events')
     .map(({ body }) => (body as { viewId: string }).viewId);
   expect(new Set(views).size).toBe(2);
+  const sourceOf = (id: string) =>
+    (calls.find(({ key }) => key === `POST /videos/${id}/watch-events`)?.body as object) ?? {};
+  expect(sourceOf('v1')).toMatchObject({ source: 'external' }); // the address was opened
+  expect(sourceOf('v2')).toMatchObject({ source: 'shorts' });
 
   // Back is not "went on".
   begin('v3');

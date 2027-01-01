@@ -12,47 +12,61 @@ import (
 	"github.com/google/uuid"
 )
 
-const countByDay = `-- name: CountByDay :many
-SELECT width_bucket(e.created_at, $1::timestamptz[])::integer AS day, count(*) AS views
-FROM watch_events e
-JOIN videos v ON v.id = e.video_id
-WHERE v.channel_id = $2
-  AND ($3::uuid IS NULL OR v.id = $3)
-  AND e.is_counted AND e.created_at >= $4 AND e.created_at < $5
-GROUP BY 1
-ORDER BY 1
+const countFirstViews = `-- name: CountFirstViews :many
+SELECT v.id, f.day_views, f.week_views
+FROM (
+    SELECT o.id, o.published_at FROM videos o
+    WHERE o.channel_id = $1 AND o.is_short = $2
+      AND (o.published_at, o.id) <= ($3::timestamptz, $4::uuid)
+    ORDER BY o.published_at DESC, o.id DESC
+    LIMIT $5
+) v
+CROSS JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE e.created_at < v.published_at + interval '24 hours') AS day_views,
+           count(*) AS week_views
+    FROM watch_events e
+    WHERE e.video_id = v.id AND e.is_counted AND e.created_at >= v.published_at
+      AND e.created_at < v.published_at
+          + LEAST(interval '168 hours', $6::timestamptz - $3::timestamptz)
+) f
+ORDER BY v.published_at DESC, v.id DESC
 `
 
-type CountByDayParams struct {
-	Days      []time.Time
-	ChannelID uuid.UUID
-	VideoID   *uuid.UUID
-	Since     time.Time
-	Until     time.Time
+type CountFirstViewsParams struct {
+	ChannelID   uuid.UUID
+	IsShort     bool
+	PublishedAt time.Time
+	VideoID     uuid.UUID
+	MaxRows     int32
+	Now         time.Time
 }
 
-type CountByDayRow struct {
-	Day   int32
-	Views int64
+type CountFirstViewsRow struct {
+	ID        uuid.UUID
+	DayViews  int64
+	WeekViews int64
 }
 
-// Days are numbered from 1 by their first moments. Empty days are missing.
-func (q *Queries) CountByDay(ctx context.Context, arg CountByDayParams) ([]CountByDayRow, error) {
-	rows, err := q.db.Query(ctx, countByDay,
-		arg.Days,
+// The views in the first day and the first week of a video and of the videos of the same
+// kind before it. A new video has lived less than that, so the others are counted at the
+// same age. The video itself comes first.
+func (q *Queries) CountFirstViews(ctx context.Context, arg CountFirstViewsParams) ([]CountFirstViewsRow, error) {
+	rows, err := q.db.Query(ctx, countFirstViews,
 		arg.ChannelID,
+		arg.IsShort,
+		arg.PublishedAt,
 		arg.VideoID,
-		arg.Since,
-		arg.Until,
+		arg.MaxRows,
+		arg.Now,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CountByDayRow
+	var items []CountFirstViewsRow
 	for rows.Next() {
-		var i CountByDayRow
-		if err := rows.Scan(&i.Day, &i.Views); err != nil {
+		var i CountFirstViewsRow
+		if err := rows.Scan(&i.ID, &i.DayViews, &i.WeekViews); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -109,25 +123,34 @@ func (q *Queries) CountSubscribers(ctx context.Context, arg CountSubscribersPara
 }
 
 const getOwnChannel = `-- name: GetOwnChannel :one
-SELECT c.id, COALESCE((SELECT sum(v.view_count) FROM videos v WHERE v.channel_id = c.id), 0)::bigint AS view_count
+SELECT c.id, c.created_at, c.leavers_known_since,
+       COALESCE((SELECT sum(v.view_count) FROM videos v WHERE v.channel_id = c.id), 0)::bigint AS view_count
 FROM channels c
 WHERE c.owner_id = $1
 `
 
 type GetOwnChannelRow struct {
-	ID        uuid.UUID
-	ViewCount int64
+	ID                uuid.UUID
+	CreatedAt         time.Time
+	LeaversKnownSince time.Time
+	ViewCount         int64
 }
 
 func (q *Queries) GetOwnChannel(ctx context.Context, ownerID uuid.UUID) (GetOwnChannelRow, error) {
 	row := q.db.QueryRow(ctx, getOwnChannel, ownerID)
 	var i GetOwnChannelRow
-	err := row.Scan(&i.ID, &i.ViewCount)
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.LeaversKnownSince,
+		&i.ViewCount,
+	)
 	return i, err
 }
 
 const getOwnVideo = `-- name: GetOwnVideo :one
-SELECT v.id, v.channel_id, v.title, COALESCE(v.duration_ms, 0)::integer AS duration_ms, v.view_count
+SELECT v.id, v.channel_id, v.title, COALESCE(v.duration_ms, 0)::integer AS duration_ms, v.view_count,
+       v.is_short, v.created_at, v.published_at
 FROM videos v
 JOIN channels c ON c.id = v.channel_id
 WHERE v.id = $1 AND c.owner_id = $2
@@ -139,11 +162,14 @@ type GetOwnVideoParams struct {
 }
 
 type GetOwnVideoRow struct {
-	ID         uuid.UUID
-	ChannelID  uuid.UUID
-	Title      string
-	DurationMs int32
-	ViewCount  int64
+	ID          uuid.UUID
+	ChannelID   uuid.UUID
+	Title       string
+	DurationMs  int32
+	ViewCount   int64
+	IsShort     bool
+	CreatedAt   time.Time
+	PublishedAt *time.Time
 }
 
 func (q *Queries) GetOwnVideo(ctx context.Context, arg GetOwnVideoParams) (GetOwnVideoRow, error) {
@@ -155,49 +181,68 @@ func (q *Queries) GetOwnVideo(ctx context.Context, arg GetOwnVideoParams) (GetOw
 		&i.Title,
 		&i.DurationMs,
 		&i.ViewCount,
+		&i.IsShort,
+		&i.CreatedAt,
+		&i.PublishedAt,
 	)
 	return i, err
 }
 
-const listTopVideos = `-- name: ListTopVideos :many
-SELECT v.id, v.title, count(*) AS views
+const listEarlierViewers = `-- name: ListEarlierViewers :many
+SELECT DISTINCT e.user_id
 FROM watch_events e
 JOIN videos v ON v.id = e.video_id
-WHERE v.channel_id = $1
-  AND e.is_counted AND e.created_at >= $2 AND e.created_at < $3
-GROUP BY v.id
-ORDER BY views DESC, v.published_at DESC, v.id
-LIMIT $4
+WHERE v.channel_id = $1 AND e.is_counted AND e.created_at < $2
 `
 
-type ListTopVideosParams struct {
+type ListEarlierViewersParams struct {
 	ChannelID uuid.UUID
 	Since     time.Time
-	Until     time.Time
-	MaxRows   int32
 }
 
-type ListTopVideosRow struct {
-	ID    uuid.UUID
-	Title string
-	Views int64
-}
-
-func (q *Queries) ListTopVideos(ctx context.Context, arg ListTopVideosParams) ([]ListTopVideosRow, error) {
-	rows, err := q.db.Query(ctx, listTopVideos,
-		arg.ChannelID,
-		arg.Since,
-		arg.Until,
-		arg.MaxRows,
-	)
+// Who has watched the channel before the period.
+func (q *Queries) ListEarlierViewers(ctx context.Context, arg ListEarlierViewersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listEarlierViewers, arg.ChannelID, arg.Since)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTopVideosRow
+	var items []uuid.UUID
 	for rows.Next() {
-		var i ListTopVideosRow
-		if err := rows.Scan(&i.ID, &i.Title, &i.Views); err != nil {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSubscriptionEvents = `-- name: ListSubscriptionEvents :many
+SELECT user_id, has_joined, created_at FROM subscription_events
+WHERE channel_id = $1
+ORDER BY created_at, id
+`
+
+type ListSubscriptionEventsRow struct {
+	UserID    uuid.UUID
+	HasJoined bool
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListSubscriptionEvents(ctx context.Context, channelID uuid.UUID) ([]ListSubscriptionEventsRow, error) {
+	rows, err := q.db.Query(ctx, listSubscriptionEvents, channelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSubscriptionEventsRow
+	for rows.Next() {
+		var i ListSubscriptionEventsRow
+		if err := rows.Scan(&i.UserID, &i.HasJoined, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -208,16 +253,72 @@ func (q *Queries) ListTopVideos(ctx context.Context, arg ListTopVideosParams) ([
 	return items, nil
 }
 
-const sumViews = `-- name: SumViews :one
+const listVideos = `-- name: ListVideos :many
+SELECT v.id, v.title, v.is_short, v.published_at::timestamptz AS published_at,
+       (SELECT count(*) FROM likes l
+        WHERE l.video_id = v.id
+          AND l.created_at >= $1 AND l.created_at < $2) AS likes,
+       (SELECT count(*) FROM comments k
+        WHERE k.video_id = v.id AND k.status = 'published'
+          AND k.created_at >= $1 AND k.created_at < $2) AS comments
+FROM videos v
+WHERE v.channel_id = $3 AND v.published_at IS NOT NULL
+ORDER BY v.published_at DESC, v.id
+`
+
+type ListVideosParams struct {
+	Since     time.Time
+	Until     time.Time
+	ChannelID uuid.UUID
+}
+
+type ListVideosRow struct {
+	ID          uuid.UUID
+	Title       string
+	IsShort     bool
+	PublishedAt time.Time
+	Likes       int64
+	Comments    int64
+}
+
+// Every video that the audience has ever seen, with the reactions of the period.
+func (q *Queries) ListVideos(ctx context.Context, arg ListVideosParams) ([]ListVideosRow, error) {
+	rows, err := q.db.Query(ctx, listVideos, arg.Since, arg.Until, arg.ChannelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVideosRow
+	for rows.Next() {
+		var i ListVideosRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.IsShort,
+			&i.PublishedAt,
+			&i.Likes,
+			&i.Comments,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listViews = `-- name: ListViews :many
 WITH counted AS (
-    SELECT e.id, e.user_id, e.video_id, e.view_id, e.created_at, v.duration_ms
+    SELECT e.id, e.user_id, e.video_id, e.view_id, e.created_at, e.source, e.search_query, v.duration_ms, v.is_short
     FROM watch_events e
     JOIN videos v ON v.id = e.video_id
     WHERE v.channel_id = $1
       AND ($2::uuid IS NULL OR v.id = $2)
       AND e.is_counted AND e.created_at >= $3 AND e.created_at < $4
 ), steps AS (
-    SELECT c.id, c.duration_ms, p.kind, p.position_ms,
+    SELECT c.id, p.kind, p.position_ms,
            p.position_ms - lag(p.position_ms) OVER viewing AS moved_ms,
            EXTRACT(EPOCH FROM p.created_at - lag(p.created_at) OVER viewing) * 1000 AS passed_ms
     FROM counted c
@@ -229,48 +330,42 @@ WITH counted AS (
               WHERE o.user_id = p.user_id AND o.video_id = p.video_id AND o.view_id = p.view_id
                 AND o.is_counted)))
     WINDOW viewing AS (PARTITION BY c.id, p.view_id ORDER BY p.id)
-), views AS (
-    SELECT id, duration_ms,
-           -- The end may be some milliseconds before the stored duration.
-           CASE WHEN bool_or(kind = 'finish') THEN duration_ms ELSE max(position_ms) END AS reached_ms,
+), watched AS (
+    SELECT id, bool_or(kind = 'finish') AS is_finished, max(position_ms) AS reached_ms,
            COALESCE(sum(moved_ms) FILTER (
                WHERE moved_ms > 0 AND moved_ms <= $5::integer
                  AND moved_ms <= passed_ms * 2 + 2000), 0) AS watched_ms
     FROM steps
-    GROUP BY id, duration_ms
+    GROUP BY id
 )
-SELECT a.views, a.viewers, a.other_viewers, w.watched_ms, w.average_share,
-       -- How many views stopped between a mark and the next one.
-       ARRAY(SELECT count(r.id)
-             FROM generate_series(1, cardinality($6::integer[])) AS mark
-             LEFT JOIN views r ON width_bucket(r.reached_ms, $6::integer[]) = mark
-             GROUP BY mark ORDER BY mark)::bigint[] AS stopped
-FROM (SELECT count(*) AS views, count(DISTINCT c.user_id) AS viewers,
-             -- The author knows what they watched, so they hide nobody.
-             count(DISTINCT c.user_id) FILTER (WHERE c.user_id <> $7::uuid) AS other_viewers
-      FROM counted c) a
-CROSS JOIN (SELECT COALESCE(sum(s.watched_ms), 0)::bigint AS watched_ms,
-                   COALESCE(avg(LEAST(s.watched_ms::float8 / s.duration_ms, 1)), 0)::float8 AS average_share
-            FROM views s) w
+SELECT c.user_id, c.video_id, c.created_at, c.source, c.search_query, c.is_short,
+       c.duration_ms::integer AS duration_ms,
+       -- The end may be some milliseconds before the stored duration.
+       (CASE WHEN w.is_finished THEN c.duration_ms ELSE w.reached_ms END)::integer AS reached_ms,
+       w.watched_ms::bigint AS watched_ms
+FROM counted c
+JOIN watched w ON w.id = c.id
+ORDER BY c.created_at, c.id
 `
 
-type SumViewsParams struct {
+type ListViewsParams struct {
 	ChannelID uuid.UUID
 	VideoID   *uuid.UUID
 	Since     time.Time
 	Until     time.Time
 	MaxStepMs int32
-	Marks     []int32
-	OwnerID   uuid.UUID
 }
 
-type SumViewsRow struct {
-	Views        int64
-	Viewers      int64
-	OtherViewers int64
-	WatchedMs    int64
-	AverageShare float64
-	Stopped      []int64
+type ListViewsRow struct {
+	UserID      uuid.UUID
+	VideoID     uuid.UUID
+	CreatedAt   time.Time
+	Source      *string
+	SearchQuery *string
+	IsShort     bool
+	DurationMs  int32
+	ReachedMs   int32
+	WatchedMs   int64
 }
 
 // One view is everything that a viewer did with a video while it counted only
@@ -279,24 +374,38 @@ type SumViewsRow struct {
 //
 // The time between two events of a viewing was watched when the position moved
 // forward and not faster than a player can play. The rest is a jump.
-func (q *Queries) SumViews(ctx context.Context, arg SumViewsParams) (SumViewsRow, error) {
-	row := q.db.QueryRow(ctx, sumViews,
+func (q *Queries) ListViews(ctx context.Context, arg ListViewsParams) ([]ListViewsRow, error) {
+	rows, err := q.db.Query(ctx, listViews,
 		arg.ChannelID,
 		arg.VideoID,
 		arg.Since,
 		arg.Until,
 		arg.MaxStepMs,
-		arg.Marks,
-		arg.OwnerID,
 	)
-	var i SumViewsRow
-	err := row.Scan(
-		&i.Views,
-		&i.Viewers,
-		&i.OtherViewers,
-		&i.WatchedMs,
-		&i.AverageShare,
-		&i.Stopped,
-	)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListViewsRow
+	for rows.Next() {
+		var i ListViewsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.VideoID,
+			&i.CreatedAt,
+			&i.Source,
+			&i.SearchQuery,
+			&i.IsShort,
+			&i.DurationMs,
+			&i.ReachedMs,
+			&i.WatchedMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

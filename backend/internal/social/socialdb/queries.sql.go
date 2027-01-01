@@ -128,8 +128,13 @@ func (q *Queries) RemoveLike(ctx context.Context, arg RemoveLikeParams) (int64, 
 }
 
 const subscribe = `-- name: Subscribe :exec
-INSERT INTO subscriptions (user_id, channel_id) VALUES ($1, $2)
-ON CONFLICT DO NOTHING
+WITH joined AS (
+    INSERT INTO subscriptions (user_id, channel_id) VALUES ($1, $2)
+    ON CONFLICT DO NOTHING
+    RETURNING user_id, channel_id
+)
+INSERT INTO subscription_events (user_id, channel_id, has_joined)
+SELECT joined.user_id, joined.channel_id, true FROM joined
 `
 
 type SubscribeParams struct {
@@ -137,13 +142,19 @@ type SubscribeParams struct {
 	ChannelID uuid.UUID
 }
 
+// The event is for the statistics of the author. A repeated request adds none.
 func (q *Queries) Subscribe(ctx context.Context, arg SubscribeParams) error {
 	_, err := q.db.Exec(ctx, subscribe, arg.UserID, arg.ChannelID)
 	return err
 }
 
 const unsubscribe = `-- name: Unsubscribe :exec
-DELETE FROM subscriptions WHERE user_id = $1 AND channel_id = $2
+WITH gone AS (
+    DELETE FROM subscriptions s WHERE s.user_id = $1 AND s.channel_id = $2
+    RETURNING s.user_id, s.channel_id
+)
+INSERT INTO subscription_events (user_id, channel_id, has_joined)
+SELECT gone.user_id, gone.channel_id, false FROM gone
 `
 
 type UnsubscribeParams struct {

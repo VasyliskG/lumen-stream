@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,15 +30,29 @@ const (
 	// maxCurveSteps keeps the curve and its table readable.
 	maxCurveSteps = 30
 	topVideos     = 5
+	maxSearches   = 20
+	// earlierVideos is how many videos give the usual start of a new one.
+	earlierVideos = 10
 )
+
+// UnknownSource is the place of the views that were recorded without one.
+const UnknownSource = "unknown"
+
+// Watching is how long views lasted.
+type Watching struct {
+	TotalMs      int64
+	AverageMs    int64
+	AverageShare float64
+	// FinishedShare is the part of the views that reached the end.
+	FinishedShare float64
+}
 
 // Views are the numbers of a period.
 type Views struct {
 	Count   int64
 	Viewers int64
-	// WatchedMs and AverageShare are nil when there are too few viewers.
-	WatchedMs    *int64
-	AverageShare *float64
+	// Watching is nil when there are too few viewers.
+	Watching *Watching
 }
 
 // Day is the number of views on a date like 2026-12-25.
@@ -60,14 +75,68 @@ type TopVideo struct {
 	Views int64
 }
 
+// Source is a place from where viewers come. Views is nil when they are too few.
+type Source struct {
+	Name  string
+	Views *int64
+}
+
+// Audience tells who watches without telling who exactly. A number is nil when it
+// would be about too few people.
+type Audience struct {
+	// New and Returning are also nil for all time.
+	New             *int64
+	Returning       *int64
+	SubscriberShare *float64
+}
+
+// Subscribers are the changes of a period. People who have joined and left count in both.
+type Subscribers struct {
+	Joined int64
+	// Left is nil when the whole period is before KnownSince.
+	Left *int64
+	// KnownSince is set when nobody recorded those who left at the start of the period.
+	KnownSince *time.Time
+}
+
+// Format is the watching of ordinary or of short videos.
+type Format struct {
+	Views    int64
+	Watching *Watching
+}
+
+// VideoRow is a video in the table of a channel.
+type VideoRow struct {
+	ID          uuid.UUID
+	Title       string
+	IsShort     bool
+	PublishedAt time.Time
+	Views       int64
+	Likes       int64
+	Comments    int64
+	// Watching and NewSubscribers are nil when there are too few viewers.
+	Watching       *Watching
+	NewSubscribers *int64
+}
+
 // Channel is the statistics of a channel.
 type Channel struct {
 	// AllViews is the sum of the counters under the videos.
-	AllViews  int64
-	Current   ChannelTotals
-	Previous  ChannelTotals
-	Daily     []Day
-	TopVideos []TopVideo
+	AllViews int64
+	Current  ChannelTotals
+	// Previous is nil for all time.
+	Previous    *ChannelTotals
+	Daily       []Day
+	TopVideos   []TopVideo
+	Sources     []Source
+	Audience    Audience
+	Subscribers Subscribers
+	// Weekdays start with Monday, Hours with midnight. nil means too few viewers.
+	Weekdays []*int64
+	Hours    []*int64
+	Regular  Format
+	Short    Format
+	Videos   []VideoRow
 }
 
 // VideoTotals are the numbers of a video for a period.
@@ -81,6 +150,24 @@ type VideoTotals struct {
 type Point struct {
 	PositionMs int32
 	Share      float64
+	// ChannelShare is the same for the other videos of the channel, at the same part of
+	// their length. It is nil when they have too few viewers.
+	ChannelShare *float64
+}
+
+// Start is the number of views in the first hours of a video.
+type Start struct {
+	Views  int64
+	IsOver bool
+	// Usual is the average of the videos before it at the same age, nil without them.
+	Usual    *float64
+	Compared int
+}
+
+// Search is a text that led to a video.
+type Search struct {
+	Query string
+	Views int64
 }
 
 // Video is the statistics of a video.
@@ -89,10 +176,15 @@ type Video struct {
 	// AllViews is the counter under the video.
 	AllViews int64
 	Current  VideoTotals
-	Previous VideoTotals
+	// Previous is nil for all time.
+	Previous *VideoTotals
 	Daily    []Day
 	// Retention is nil when there are too few viewers.
 	Retention []Point
+	// FirstDay and FirstWeek are nil for a video that was never published.
+	FirstDay  *Start
+	FirstWeek *Start
+	Searches  []Search
 }
 
 // Service counts the statistics.
@@ -112,6 +204,11 @@ func (s *Service) read(ctx context.Context, fn func(*statsdb.Queries) error) err
 		// Compiling the largest query takes longer than it saves.
 		if _, err := tx.Exec(ctx, "SET LOCAL jit = off"); err != nil {
 			return fmt.Errorf("turn off jit: %w", err)
+		}
+		// After five calls PostgreSQL may take one plan for all channels and periods. For
+		// this query it is a hundred times slower than a plan for the real values.
+		if _, err := tx.Exec(ctx, "SET LOCAL plan_cache_mode = force_custom_plan"); err != nil {
+			return fmt.Errorf("ask for own plans: %w", err)
 		}
 		return fn(statsdb.New(tx))
 	})
@@ -135,27 +232,57 @@ func (s *Service) Channel(ctx context.Context, ownerID uuid.UUID, p Period) (Cha
 		if err != nil {
 			return fmt.Errorf("get channel: %w", err)
 		}
-		result.AllViews = own.ViewCount
+		p = p.from(own.CreatedAt)
 		of := scope{ownerID: ownerID, channelID: own.ID}
+		views, err := listViews(ctx, q, of, p.current())
+		if err != nil {
+			return err
+		}
+		result.AllViews = own.ViewCount
+		if result.Current, err = channelTotals(ctx, q, of, p.current(), views); err != nil {
+			return err
+		}
+		if !p.isAll {
+			before, err := listViews(ctx, q, of, p.previous())
+			if err != nil {
+				return err
+			}
+			previous, err := channelTotals(ctx, q, of, p.previous(), before)
+			if err != nil {
+				return err
+			}
+			result.Previous = &previous
+		}
 
-		if result.Current, err = channelTotals(ctx, q, of, p.current()); err != nil {
-			return err
+		// Before all time there was nobody, so nobody could return.
+		if !p.isAll {
+			earlier, err := q.ListEarlierViewers(ctx, statsdb.ListEarlierViewersParams{ChannelID: own.ID, Since: p.current().since})
+			if err != nil {
+				return fmt.Errorf("list earlier viewers: %w", err)
+			}
+			result.Audience.New, result.Audience.Returning = newAndReturning(ownerID, views, earlier)
 		}
-		if result.Previous, err = channelTotals(ctx, q, of, p.previous()); err != nil {
-			return err
+		events, err := q.ListSubscriptionEvents(ctx, own.ID)
+		if err != nil {
+			return fmt.Errorf("list subscription events: %w", err)
 		}
-		if result.Daily, err = daily(ctx, q, of, p); err != nil {
-			return err
-		}
-		rows, err := q.ListTopVideos(ctx, statsdb.ListTopVideosParams{
-			ChannelID: own.ID, Since: p.current().since, Until: p.current().until, MaxRows: topVideos,
+		videos, err := q.ListVideos(ctx, statsdb.ListVideosParams{
+			ChannelID: own.ID, Since: p.current().since, Until: p.current().until,
 		})
 		if err != nil {
-			return fmt.Errorf("list top videos: %w", err)
+			return fmt.Errorf("list videos: %w", err)
 		}
-		for _, r := range rows {
-			result.TopVideos = append(result.TopVideos, TopVideo(r))
-		}
+
+		log, zone := newSubscriptionLog(events), p.until.Location()
+		result.Daily = daily(p, views)
+		result.Sources = bySource(ownerID, views)
+		result.Audience.SubscriberShare = subscriberShare(ownerID, views, log)
+		result.Subscribers = countChanges(events, p.current(), own.CreatedAt, own.LeaversKnownSince)
+		result.Weekdays = byWeekday(ownerID, views, zone)
+		result.Hours = byHour(ownerID, views, zone)
+		result.Regular, result.Short = byFormat(ownerID, views)
+		result.Videos = byVideo(ownerID, videos, views, log)
+		result.TopVideos = topOf(result.Videos)
 		return nil
 	})
 	return result, err
@@ -173,120 +300,107 @@ func (s *Service) Video(ctx context.Context, ownerID, id uuid.UUID, p Period) (V
 		if err != nil {
 			return fmt.Errorf("get video: %w", err)
 		}
-		result.Title, result.AllViews = own.Title, own.ViewCount
-		of := scope{ownerID: ownerID, channelID: own.ChannelID, videoID: &id}
+		p = p.from(own.CreatedAt)
+		// The other videos are here for the comparison of the curves.
+		all, err := listViews(ctx, q, scope{ownerID: ownerID, channelID: own.ChannelID}, p.current())
+		if err != nil {
+			return err
+		}
+		var views, others []view
+		for _, v := range all {
+			if v.VideoID == id {
+				views = append(views, v)
+			} else if v.IsShort == own.IsShort {
+				others = append(others, v)
+			}
+		}
 
-		marks := curveMarks(own.DurationMs)
-		var stopped []int64
-		if result.Current, stopped, err = videoTotals(ctx, q, of, p.current(), marks); err != nil {
+		result.Title, result.AllViews = own.Title, own.ViewCount
+		if result.Current, err = videoTotals(ctx, q, ownerID, id, p.current(), views); err != nil {
 			return err
 		}
-		if result.Previous, _, err = videoTotals(ctx, q, of, p.previous(), nil); err != nil {
-			return err
+		if !p.isAll {
+			before, err := listViews(ctx, q, scope{ownerID: ownerID, channelID: own.ChannelID, videoID: &id}, p.previous())
+			if err != nil {
+				return err
+			}
+			previous, err := videoTotals(ctx, q, ownerID, id, p.previous(), before)
+			if err != nil {
+				return err
+			}
+			result.Previous = &previous
 		}
-		if result.Current.WatchedMs != nil {
-			result.Retention = curve(marks, stopped)
+		if result.Current.Watching != nil {
+			result.Retention = curve(own.DurationMs, views, others, sumViews(ownerID, others).Watching != nil)
 		}
-		result.Daily, err = daily(ctx, q, of, p)
-		return err
+		result.Daily = daily(p, views)
+		result.Searches = searches(ownerID, views)
+		if own.PublishedAt == nil {
+			return nil
+		}
+		// The start of a video does not depend on the period.
+		now := time.Now()
+		rows, err := q.CountFirstViews(ctx, statsdb.CountFirstViewsParams{
+			ChannelID: own.ChannelID, IsShort: own.IsShort, PublishedAt: *own.PublishedAt, VideoID: id,
+			MaxRows: earlierVideos + 1, Now: now,
+		})
+		if err != nil {
+			return fmt.Errorf("count first views: %w", err)
+		}
+		result.FirstDay, result.FirstWeek = firstViews(rows, now.Sub(*own.PublishedAt))
+		return nil
 	})
 	return result, err
 }
 
-func channelTotals(ctx context.Context, q *statsdb.Queries, of scope, w window) (ChannelTotals, error) {
-	views, _, err := sumViews(ctx, q, of, w, nil)
+func listViews(ctx context.Context, q *statsdb.Queries, of scope, w window) ([]view, error) {
+	views, err := q.ListViews(ctx, statsdb.ListViewsParams{
+		ChannelID: of.channelID, VideoID: of.videoID, Since: w.since, Until: w.until, MaxStepMs: maxStepMs,
+	})
 	if err != nil {
-		return ChannelTotals{}, err
+		return nil, fmt.Errorf("list views: %w", err)
 	}
+	return views, nil
+}
+
+func channelTotals(ctx context.Context, q *statsdb.Queries, of scope, w window, views []view) (ChannelTotals, error) {
 	subscribers, err := q.CountSubscribers(ctx, statsdb.CountSubscribersParams{
 		ChannelID: of.channelID, Since: w.since, Until: w.until,
 	})
 	if err != nil {
 		return ChannelTotals{}, fmt.Errorf("count subscribers: %w", err)
 	}
-	return ChannelTotals{Views: views, NewSubscribers: subscribers}, nil
+	return ChannelTotals{Views: sumViews(of.ownerID, views), NewSubscribers: subscribers}, nil
 }
 
-func videoTotals(ctx context.Context, q *statsdb.Queries, of scope, w window, marks []int32) (VideoTotals, []int64, error) {
-	views, stopped, err := sumViews(ctx, q, of, w, marks)
+func videoTotals(ctx context.Context, q *statsdb.Queries, ownerID, id uuid.UUID, w window, views []view) (VideoTotals, error) {
+	reactions, err := q.CountReactions(ctx, statsdb.CountReactionsParams{VideoID: id, Since: w.since, Until: w.until})
 	if err != nil {
-		return VideoTotals{}, nil, err
+		return VideoTotals{}, fmt.Errorf("count reactions: %w", err)
 	}
-	reactions, err := q.CountReactions(ctx, statsdb.CountReactionsParams{
-		VideoID: *of.videoID, Since: w.since, Until: w.until,
-	})
-	if err != nil {
-		return VideoTotals{}, nil, fmt.Errorf("count reactions: %w", err)
-	}
-	return VideoTotals{Views: views, Likes: reactions.Likes, Comments: reactions.Comments}, stopped, nil
+	return VideoTotals{Views: sumViews(ownerID, views), Likes: reactions.Likes, Comments: reactions.Comments}, nil
 }
 
-// sumViews also returns how many views stopped after each of the marks.
-func sumViews(ctx context.Context, q *statsdb.Queries, of scope, w window, marks []int32) (Views, []int64, error) {
-	if marks == nil {
-		marks = []int32{} // nil would be NULL
+// countChanges counts who has joined and left in the window.
+func countChanges(events []statsdb.ListSubscriptionEventsRow, w window, created, knownSince time.Time) Subscribers {
+	var result Subscribers
+	var left int64
+	for _, e := range events {
+		if e.CreatedAt.Before(w.since) || !e.CreatedAt.Before(w.until) {
+			continue
+		}
+		if e.HasJoined {
+			result.Joined++
+		} else {
+			left++
+		}
 	}
-	r, err := q.SumViews(ctx, statsdb.SumViewsParams{
-		ChannelID: of.channelID, VideoID: of.videoID, Since: w.since, Until: w.until,
-		MaxStepMs: maxStepMs, Marks: marks, OwnerID: of.ownerID,
-	})
-	if err != nil {
-		return Views{}, nil, fmt.Errorf("sum views: %w", err)
+	if knownSince.Before(w.until) {
+		result.Left = &left
 	}
-	views := Views{Count: r.Views, Viewers: r.Viewers}
-	if r.OtherViewers >= minViewers {
-		views.WatchedMs, views.AverageShare = &r.WatchedMs, &r.AverageShare
+	// A channel that is newer than the log has nothing to warn about.
+	if knownSince.After(created) && knownSince.After(w.since) {
+		result.KnownSince = &knownSince
 	}
-	return views, r.Stopped, nil
-}
-
-// daily returns every day of the period, also those without views.
-func daily(ctx context.Context, q *statsdb.Queries, of scope, p Period) ([]Day, error) {
-	w := p.current()
-	rows, err := q.CountByDay(ctx, statsdb.CountByDayParams{
-		Days: p.starts(), ChannelID: of.channelID, VideoID: of.videoID, Since: w.since, Until: w.until,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("count views by day: %w", err)
-	}
-	days := make([]Day, 0, p.days)
-	for _, date := range p.dates() {
-		days = append(days, Day{Date: date})
-	}
-	for _, r := range rows {
-		days[r.Day-1].Views = r.Views
-	}
-	return days, nil
-}
-
-// curveMarks returns the positions of the curve: the start, the end and steps
-// that are never shorter than the pause between two events of the player.
-func curveMarks(durationMs int32) []int32 {
-	if durationMs <= 0 {
-		return nil
-	}
-	step := int32(eventStepMs)
-	for durationMs/step > maxCurveSteps {
-		step += eventStepMs
-	}
-	var marks []int32
-	for mark := int32(0); mark < durationMs; mark += step {
-		marks = append(marks, mark)
-	}
-	return append(marks, durationMs)
-}
-
-// curve turns the numbers of views that stopped after each mark into the shares
-// of views that reached it.
-func curve(marks []int32, stopped []int64) []Point {
-	points := make([]Point, len(marks))
-	var reached int64
-	for i := len(marks) - 1; i >= 0; i-- {
-		reached += stopped[i]
-		points[i] = Point{PositionMs: marks[i], Share: float64(reached)}
-	}
-	for i := range points {
-		points[i].Share /= float64(reached)
-	}
-	return points
+	return result
 }

@@ -11,6 +11,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { Icon } from '../ui/Icon.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { siteName } from '../ui/title.ts';
+import { from } from '../watch/origin.ts';
 import { HiddenNote } from './HiddenNote.tsx';
 import { RecommendationMenu } from './RecommendationMenu.tsx';
 import { useFeedMarks } from './useFeedMarks.ts';
@@ -39,6 +40,7 @@ export function FeedPage() {
       />
       <VideoGrid
         list={list}
+        origin={from('home')}
         shelf={<ShortsShelf />}
         note={({ id }) => {
           const item = data?.items.get(id);

@@ -13,6 +13,7 @@ import { errorMessage } from '../ui/errorMessage.ts';
 import { NameStatus } from '../ui/NameStatus.tsx';
 import { Tabs } from '../ui/Tabs.tsx';
 import { pageTitle } from '../ui/title.ts';
+import { from } from '../watch/origin.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
 /** The public page of an author, with ordinary or with short videos. */
@@ -92,6 +93,7 @@ export function ChannelVideosPage({ format }: { format: 'regular' | 'short' }) {
         ) : (
           <VideoGrid
             list={list}
+            origin={from('channel')}
             hideChannel
             empty={empty(shortVideos.length > 0 ? t.catalog.onlyShorts : t.catalog.emptyChannel)}
           />
@@ -113,7 +115,7 @@ function Shorts({ list, videos, empty }: ShortsProps) {
       {list.isSuccess && videos.length === 0 && empty}
       <ul className="cards cards-short">
         {videos.map((video) => (
-          <ShortCard key={video.id} video={video} heading="h2" />
+          <ShortCard key={video.id} video={video} source="channel" heading="h2" />
         ))}
       </ul>
       {list.hasNextPage && (

@@ -3,12 +3,14 @@ import type { Short } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { play, type Playback } from '../watch/playback.ts';
+import type { Origin } from '../watch/origin.ts';
 import { lastBandwidth, reportBandwidth } from './network.ts';
 import { useShortEvents } from './useShortEvents.ts';
 
 type Props = {
   /** Nothing before the first video and after the last one. */
   item: Short | undefined;
+  origin: Origin;
   /** The number of the video in the feed, and of the one on the screen. */
   place: number;
   current: number;
@@ -28,7 +30,7 @@ type Props = {
  * never more of them, and a phone that has allowed sound in it once does not ask again.
  */
 export function ShortPlayer(props: Props) {
-  const { item, place, current, canPreload, isPaused, isHidden, isMuted, watched } = props;
+  const { item, origin, place, current, canPreload, isPaused, isHidden, isMuted, watched } = props;
   const { onPaused, onRefused } = props;
   const t = useMessages();
   const video = useRef<HTMLVideoElement>(null);
@@ -42,7 +44,7 @@ export function ShortPlayer(props: Props) {
   const shouldPlay = isCurrent && !isPaused && !isHidden && source !== undefined && !isFailed;
 
   // Stands before the others, because they rewind and empty the element.
-  useShortEvents(video, { videoId: item?.video.id, place, current, watched });
+  useShortEvents(video, { videoId: item?.video.id, origin, place, current, watched });
 
   const load = useEffectEvent((element: HTMLVideoElement, url: string) =>
     play(element, url, 0, (state) => state.failed && setFailed(url), {

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, type RefObject } from 'react';
 import { api, type WatchEvent } from '../api/client.ts';
 import { historyQuery, meQuery, videoQuery } from '../api/queries.ts';
+import { useOrigin } from './origin.ts';
 import { trackWatching } from './watchEvents.ts';
 
 /** Sends what a signed-in user watches to the server. Guests have no history. */
@@ -9,6 +10,7 @@ export function useWatchEvents(video: RefObject<HTMLVideoElement | null>, videoI
   const queryClient = useQueryClient();
   const { data: user } = useQuery(meQuery);
   const userId = user?.id;
+  const origin = useOrigin();
 
   useEffect(() => {
     if (!video.current || !userId) return;
@@ -22,12 +24,12 @@ export function useWatchEvents(video: RefObject<HTMLVideoElement | null>, videoI
       );
       await api.POST('/videos/{videoId}/watch-events', {
         params: { path: { videoId } },
-        body: event,
+        body: { ...event, ...origin },
         keepalive: true, // the request outlives the tab
       });
       await queryClient.invalidateQueries({ queryKey: historyQuery.queryKey });
     }
     // A lost event must not disturb the viewer; the next one brings a newer position.
     return trackWatching(video.current, (event) => void send(event).catch(() => undefined));
-  }, [video, videoId, userId, queryClient]);
+  }, [video, videoId, userId, origin, queryClient]);
 }
