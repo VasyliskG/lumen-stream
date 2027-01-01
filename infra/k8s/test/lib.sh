@@ -2,8 +2,8 @@
 # shellcheck shell=bash
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
-site=http://localhost:30081
-node=k3d-lumen-k8s-server-0
+site=http://localhost:${LUMEN_SITE_PORT:-30081}
+node=k3d-${LUMEN_CLUSTER:-lumen-k8s}-server-0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -51,12 +51,15 @@ make_video() {
     -preset ultrafast -f mp4 -movflags +frag_keyframe+empty_moov pipe:1 >"$3"
 }
 
+# Signed links have the port from ../ci/kustomization.yaml, a second cluster has another one.
+open_link() { curl -fsS --connect-to "localhost:30081:${site#http://}" "$@"; }
+
 # upload PERSON FILE: prints the id of the video
 upload() {
   local id url
   id=$(as "$1" POST /studio/videos '{"title":"Перевірка","description":"","categoryId":1,"tags":[]}' | jq -er .id)
   url=$(as "$1" POST "/studio/videos/$id/upload" "{\"contentType\":\"video/mp4\",\"sizeBytes\":$(stat -c %s "$2")}" | jq -er .url)
-  curl -fsS -T "$2" -H 'Content-Type: video/mp4' "$url"
+  open_link -T "$2" -H 'Content-Type: video/mp4' "$url"
   as "$1" POST "/studio/videos/$id/upload/complete" >/dev/null
   echo "$id"
 }
@@ -69,7 +72,7 @@ watch() {
   local hls="/videos/$2/hls" list segment
   list=$(as "$1" GET "$hls/master.m3u8" | grep -m 1 '\.m3u8$')
   segment=$(as "$1" GET "$hls/$list" | grep -m 1 '^http')
-  curl -fsS -o "$work/segment" "$segment"
+  open_link -o "$work/segment" "$segment"
   [[ $(head -c 1 "$work/segment") == G ]] # MPEG-TS starts with 0x47
 }
 

@@ -6,12 +6,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
-cluster=lumen-k8s
+cluster=${LUMEN_CLUSTER:-lumen-k8s}
 for _ in 1 2 3; do
-  .tools/k3d image import -c $cluster "$@" >/dev/null || continue
+  .tools/k3d image import -c "$cluster" "$@" >/dev/null || continue
   missing=0
   for image in "$@"; do
-    [[ -n $(docker exec k3d-$cluster-server-0 crictl images -q "$image") ]] || missing=1
+    [[ -n $(docker exec "k3d-$cluster-server-0" crictl images -q "$image") ]] || missing=1
   done
   [[ $missing == 1 ]] || exit 0
 done
