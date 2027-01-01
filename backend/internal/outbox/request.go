@@ -13,7 +13,8 @@ import (
 // The number of the request stands in the payload next to the fields of the event. The
 // handlers do not know this field and ignore it.
 type numbered struct {
-	RequestID string `json:"requestId"`
+	RequestID string    `json:"requestId"`
+	VideoID   uuid.UUID `json:"videoId"`
 }
 
 func withRequest(payload []byte, id string) []byte {
@@ -32,6 +33,14 @@ func RequestID(payload []byte) string {
 	var event numbered
 	_ = json.Unmarshal(payload, &event) // the handler reports broken events
 	return event.RequestID
+}
+
+// VideoID returns the video that the event is about, if there is one. The log gets only this
+// and not the payload, where a future event may have something private.
+func VideoID(payload []byte) (uuid.UUID, bool) {
+	var event numbered
+	_ = json.Unmarshal(payload, &event)
+	return event.VideoID, event.VideoID != uuid.Nil
 }
 
 // WithRequestOf returns a context with the number of the request that has made the last

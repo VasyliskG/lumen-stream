@@ -41,6 +41,12 @@ func TestEventKeepsTheNumberOfTheRequest(t *testing.T) {
 	if got := outbox.RequestID(payload); got != id {
 		t.Errorf("RequestID = %q", got)
 	}
+	if got, ok := outbox.VideoID(payload); !ok || got != video.VideoID {
+		t.Errorf("VideoID = %s", got)
+	}
+	if _, ok := outbox.VideoID([]byte(`{"commentId":"a@example.com"}`)); ok {
+		t.Error("an event about a comment has a video")
+	}
 	if got := logs.Request(outbox.WithRequestOf(t.Context(), pool, outbox.VideoUploaded, video.VideoID)); got != id {
 		t.Errorf("the number of the video is %q", got)
 	}

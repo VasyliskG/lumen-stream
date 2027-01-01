@@ -109,6 +109,9 @@ func (c *Consumer) handle(ctx context.Context, m redis.XMessage) error {
 	if id := outbox.RequestID([]byte(payload)); id != "" {
 		ctx = logs.WithRequest(ctx, id)
 	}
+	if id, ok := outbox.VideoID([]byte(payload)); ok {
+		log = log.With("video", id)
+	}
 	started := time.Now()
 
 	stop := c.keep(ctx, m.ID)
@@ -123,7 +126,7 @@ func (c *Consumer) handle(ctx context.Context, m redis.XMessage) error {
 		if countErr != nil {
 			return countErr
 		}
-		log.ErrorContext(ctx, "handle event", "error", err, "try", tries, "payload", payload)
+		log.ErrorContext(ctx, "handle event", "error", err, "try", tries)
 		if tries < c.Deliveries {
 			monitor.Event(c.Stream, c.Group, monitor.EventRepeated)
 			return nil
