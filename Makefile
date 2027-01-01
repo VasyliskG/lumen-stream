@@ -51,8 +51,8 @@ demo: export APP_ENV := $(APP_ENV)
 demo: export DEMO_API_URL ?= http://localhost:$(or $(API_PORT),8080)
 # In .env the address may be the one inside Docker, but the command runs outside.
 demo: export MODERATION_URL := $(patsubst http://moderation:%,http://localhost:$(or $(MODERATION_PORT),8090),$(MODERATION_URL))
-demo: ## Fill an empty platform with demo data: make demo DEMO_PASSWORD=... (needs FFmpeg)
-	@cd backend && go run ./cmd/demo
+demo: ## Fill an empty platform with demo data: make demo DEMO_PASSWORD=... (needs FFmpeg), ARGS=remove deletes it
+	@cd backend && go run ./cmd/demo $(ARGS)
 
 moderation: ## Run the moderation service on :8090 (needs make services)
 	cd moderation && DATABASE_URL='$(MODERATION_DATABASE_URL)' S3_PUBLIC_URL='$(S3_ENDPOINT)' go run ./cmd/moderation
@@ -127,10 +127,11 @@ k8s-lint: ## Check the Kubernetes manifests (needs make tools)
 	done
 
 # After a failure the cluster stays for a look; "infra/k8s/test/cluster.sh down" removes it.
-k8s-test: ## Check updates and failures in a test cluster, about 5 minutes (needs make tools)
+k8s-test: ## Check updates, failures and copies in a test cluster, about 7 minutes (needs make tools)
 	infra/k8s/test/cluster.sh up
 	infra/k8s/test/security.sh
 	infra/k8s/test/smoke.sh
+	infra/k8s/test/backup.sh
 	infra/k8s/test/update.sh
 	infra/k8s/test/failures.sh
 	infra/k8s/test/cluster.sh down

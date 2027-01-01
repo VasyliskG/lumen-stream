@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# Copies of both databases of the platform on the home server, see docs/kubernetes.md.
+#
+#   lumen-backup install           put this command and its daily timer in place, can be repeated
+#   lumen-backup now               make a copy by hand, it stays for a week
+#   lumen-backup status            show the copies; fails when the last daily one is late
+#   lumen-backup check [COPY]      read a whole copy, the newest one by default
+#   lumen-backup restore COPY      return to a copy, asks for a confirmation
+#   lumen-backup uninstall         remove the command and the timer, the copies stay
+#
+# The timer runs "lumen-backup daily". It also deletes what is too old, but only after the
+# new copy is checked, so copies that fail never push out the good ones.
+set -euo pipefail
+umask 077
+
+folder=${LUMEN_BACKUP_DIR:-/srv/lumen-stream/backups}
+read -ra kubectl <<<"${KUBECTL:-k3s kubectl}"
+keep_days=7 keep_weeks=4 keep_by_hand=7
+late_after=$((26 * 3600)) # a day, the spread of the timer and the repeats
+program=/usr/local/sbin/lumen-backup
+units=/etc/systemd/system
+name_pattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}-(daily|hand)$'
+
+databases=(lumen moderation)
+# A copy without a single row here was made from an empty database.
+declare -A filled=([lumen]=users [moderation]=clients)
+
+fail() {
+  echo "lumen-backup: $*" >&2
+  exit 1
+}
+k() { "${kubectl[@]}" -n lumen "$@"; }
+sql() { k exec postgres-0 -- psql -U lumen -d postgres -qAtX -v ON_ERROR_STOP=1 -c 'SET client_min_messages = warning' -c "$1"; }
+
+lock() {
+  [[ -d $folder ]] || install -d -m 700 "$folder"
+  exec 9>"$folder/.lock"
+  flock -n 9 || fail "another command is running"
+}
+
+# names KIND: the copies, the newest first. The time in a name is UTC.
+names() { find "$folder" -mindepth 1 -maxdepth 1 -type d -name "*-$1" -printf '%f\n' | grep -E "$name_pattern" | sort -r || true; }
+made_at() {
+  local day=${1%%_*} time=${1#*_}
+  time=${time%-*}
+  date -u -d "$day ${time//-/:}" +%s
+}
+
+# is_good PATH: reads every byte of a copy the way a return does. Callers use the result
+# in conditions, where "set -e" is off, so every step returns its failure itself.
+is_good() {
+  local database rows
+  (cd "$1" && sha256sum --check --quiet --strict SHA256SUMS) || return 1
+  for database in "${databases[@]}"; do
+    rows=$(k exec -i postgres-0 -- pg_restore -f - <"$1/$database.dump" |
+      awk -v start="COPY public.${filled[$database]} " '
+        inside && $0 == "\\." { inside = 0; next }
+        inside { rows += wanted; next }
+        /^COPY .* FROM stdin;$/ { inside = 1; wanted = index($0, start) == 1 }
+        END { print rows + 0 }') || return 1
+    if [[ $rows == 0 ]]; then
+      echo "the copy of $database has no ${filled[$database]}" >&2
+      return 1
+    fi
+  done
+}
+
+# create KIND: the copy gets its name only when it is complete and checked.
+create() {
+  local part=$folder/.unfinished database name
+  rm -rf "$part"
+  trap 'rm -rf "$folder/.unfinished"' EXIT
+  mkdir "$part"
+  name=$(date -u +%Y-%m-%d_%H-%M-%S)-$1
+  for database in "${databases[@]}"; do
+    k exec postgres-0 -- pg_dump -U lumen -Fc "$database" >"$part/$database.dump" || fail "$database was not copied"
+  done
+  (cd "$part" && sha256sum -- *.dump >SHA256SUMS)
+  is_good "$part" || fail "the new copy cannot be used and is deleted, the old ones stay"
+  sync "$part"/* "$part"
+  mv "$part" "$folder/$name"
+  sync "$folder"
+  echo "$name: $(du -sh "$folder/$name" | cut -f 1), complete and readable"
+}
+
+# The newest copies of 7 days, then the last copy of each of 4 weeks before them. Days
+# without a copy do not count, so a long break deletes nothing.
+prune() {
+  local name day week last_day='' days=0 weeks=0 oldest
+  local -A seen=()
+  for name in $(names daily); do
+    day=${name%%_*}
+    week=$(date -u -d "$day" +%G-%V)
+    if [[ $day != "$last_day" && $days -lt $keep_days ]]; then
+      days=$((days + 1))
+    elif [[ $day != "$last_day" && -z ${seen[$week]:-} && $weeks -lt $keep_weeks ]]; then
+      weeks=$((weeks + 1))
+    else
+      rm -rf "${folder:?}/$name"
+      echo "$name: deleted, too old"
+    fi
+    last_day=$day seen[$week]=1
+  done
+  oldest=$(date -u -d "$keep_by_hand days ago" +%Y-%m-%d_%H-%M-%S)
+  for name in $(names hand); do
+    [[ $name < $oldest ]] || continue
+    rm -rf "${folder:?}/$name"
+    echo "$name: deleted, too old"
+  done
+}
+
+status() {
+  local name last left
+  [[ -r $folder ]] || fail "no copies in $folder, or you are not root"
+  for name in $(names '*'); do du -sh "$folder/$name" | sed "s|$folder/||"; done
+  left=$(sql "SELECT datname FROM pg_database WHERE datname ~ '_before_[0-9]+$' ORDER BY 1")
+  [[ -z $left ]] || printf 'Databases from before a return, delete them when nobody needs them:\n%s\n' "$left"
+  last=$(names daily | head -n 1)
+  [[ -n $last ]] || fail "there is no daily copy"
+  (($(date +%s) - $(made_at "$last") < late_after)) ||
+    fail "the last daily copy is from $last, see: journalctl -u lumen-backup"
+}
+
+check() {
+  local name=${1:-}
+  [[ -n $name ]] || name=$(names '*' | head -n 1)
+  [[ $name =~ $name_pattern && -d $folder/$name ]] || fail "there is no copy \"$name\", see: lumen-backup status"
+  is_good "$folder/$name" || fail "$name is damaged"
+  echo "$name: complete and readable"
+}
+
+servers=(moderation api worker)
+declare -A copies=()
+stop_servers() {
+  local name
+  for name in "${servers[@]}"; do
+    copies[$name]=$(k get deployment "$name" -o jsonpath='{.spec.replicas}')
+    # An interrupted return may have left nothing running.
+    [[ ${copies[$name]} != 0 ]] || copies[$name]=1
+  done
+  trap start_servers EXIT
+  k scale "${servers[@]/#/deployment/}" --replicas=0 >/dev/null
+  k wait pod -l 'app in (api,worker,moderation)' --for=delete --timeout=120s >/dev/null
+}
+
+# The copy may be older than the last migrations, and the worker needs all of them.
+start_servers() {
+  local name
+  trap - EXIT
+  for name in "${servers[@]}"; do
+    k scale "deployment/$name" --replicas="${copies[$name]}" >/dev/null
+    k rollout status "deployment/$name" --timeout=300s >/dev/null || fail "$name does not start, see: make k8s-deploy"
+    [[ $name == worker ]] || k exec "deployment/$name" -- "/$name" prepare >/dev/null ||
+      fail "the migrations of $name failed, the worker may be stopped, see: make k8s-deploy"
+  done
+}
+
+restore() {
+  local name=${1:-} answer database swap='' stamp
+  [[ -n $name ]] || fail "name the copy, see: lumen-backup status"
+  check "$name"
+  cat <<END
+Both databases return to $name (UTC).
+Everything written later disappears from the site: accounts, comments, videos.
+The site does not work for about a minute. Videos are not in the copy.
+END
+  read -r -p 'Type the name of the copy to continue: ' answer || true
+  [[ $answer == "$name" ]] || fail "not confirmed, nothing is changed"
+
+  # The site still works with the old databases while the new ones are filled.
+  for database in "${databases[@]}"; do
+    sql "DROP DATABASE IF EXISTS ${database}_new"
+    sql "CREATE DATABASE ${database}_new TEMPLATE template0"
+    k exec -i postgres-0 -- pg_restore -U lumen -d "${database}_new" --single-transaction --exit-on-error \
+      <"$folder/$name/$database.dump" || fail "$database was not read, the site still has the old data"
+  done
+
+  stamp=$(date -u +%Y%m%d%H%M%S)
+  for database in "${databases[@]}"; do
+    # After the loss of the volume there may be nothing to put aside.
+    [[ -z $(sql "SELECT 1 FROM pg_database WHERE datname = '$database'") ]] ||
+      swap+="ALTER DATABASE $database RENAME TO ${database}_before_$stamp;"
+    swap+="ALTER DATABASE ${database}_new RENAME TO $database;"
+  done
+  stop_servers
+  sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('lumen', 'moderation')" >/dev/null
+  # One transaction: either both databases are replaced or none.
+  sql "$swap" || fail "the databases are not replaced, the site still has the old data"
+  start_servers
+  echo "The site works with $name. The data from before is in the databases *_before_$stamp."
+}
+
+install_all() {
+  [[ $EUID == 0 ]] || fail "run it with sudo"
+  [[ $(readlink -f "$0") == "$program" ]] || install -m 755 "$0" "$program"
+  install -d -m 700 "$folder"
+  install -m 644 /dev/stdin "$units/lumen-backup.service" <<END
+[Unit]
+Description=Daily copy of the databases of lumen-stream
+After=k3s.service
+StartLimitIntervalSec=3h
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+Environment=LUMEN_BACKUP_DIR=$folder
+ExecStart=$program daily
+TimeoutStartSec=30min
+# After a start of the computer the cluster needs some minutes.
+Restart=on-failure
+RestartSec=10min
+END
+  install -m 644 /dev/stdin "$units/lumen-backup.timer" <<'END'
+[Unit]
+Description=Daily copy of the databases of lumen-stream
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=10min
+# A computer that was off makes the copy after its start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+END
+  systemctl daemon-reload
+  systemctl enable -q --now lumen-backup.timer
+  echo "A copy is made every night into $folder. The first one now: sudo systemctl start lumen-backup"
+}
+
+uninstall_all() {
+  [[ $EUID == 0 ]] || fail "run it with sudo"
+  systemctl disable -q --now lumen-backup.timer || true
+  rm -f "$units/lumen-backup.service" "$units/lumen-backup.timer" "$program"
+  systemctl daemon-reload
+  echo "Removed. The copies are still in $folder."
+}
+
+case ${1:-} in
+  install | uninstall) "${1}_all" ;;
+  now) lock && create hand ;;
+  daily) lock && create daily && prune ;;
+  status) status ;;
+  check) check "${2:-}" ;;
+  restore) lock && restore "${2:-}" ;;
+  *)
+    grep '^#  ' "$0" >&2
+    exit 1
+    ;;
+esac
