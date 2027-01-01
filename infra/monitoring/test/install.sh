@@ -40,7 +40,9 @@ echo "An update keeps the password, the removal leaves nothing, the platform is 
 
 # There is no timer for copies here, and without a copy an alert would come after some minutes.
 docker exec "$node" sh -c 'mkdir -p /srv/lumen-stream/metrics &&
-  echo "lumen_backup_last_success_timestamp_seconds $(date +%s)" >/srv/lumen-stream/metrics/backup.prom'
+  echo "lumen_backup_last_success_timestamp_seconds $(date +%s)" >/srv/lumen-stream/metrics/backup.prom
+  printf "lumen_update_%s\n" "info{version=\"1234567\"} 1" "installed_timestamp_seconds $(date +%s)" "paused 0" \
+    "needs_person 0" >/srv/lumen-stream/metrics/update.prom'
 bot
 install
 echo "Installed again."
