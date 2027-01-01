@@ -32,7 +32,7 @@ export function ShortsShelf() {
       </h2>
       <ul className="shorts-row">
         {items.map(({ video }) => (
-          <ShortCard key={video.id} video={video} heading="h3" />
+          <ShortCard key={video.id} video={video} source="home" heading="h3" />
         ))}
       </ul>
     </li>

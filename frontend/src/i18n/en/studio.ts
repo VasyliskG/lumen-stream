@@ -164,9 +164,6 @@ export const studio: Messages['studio'] = {
     before: (value) => `before: ${value}`,
     fewViewers: 'Shown from 5 viewers',
 
-    byDay: 'Views by day',
-    byDaySummary: (total, most) =>
-      `Bars of views by day. ${total} in total, at most ${most} a day.`,
     asTable: 'Show as a table',
     date: 'Date',
     dayViews: (date, views) => `${date}: ${views}`,
@@ -175,13 +172,15 @@ export const studio: Messages['studio'] = {
     noViews: 'There were no views in this period.',
 
     retention: 'Audience retention',
-    retentionLead: 'The share of views that reached each moment of the video.',
+    retentionLead:
+      'The share of views that reached each moment of the video. Click a point of the chart or a time in the table to open that place.',
     retentionFew:
       'The curve will appear when at least 5 different viewers besides you watch the video in the period. With fewer, it would show what one person did.',
     retentionSummary: (end) => `Retention line. ${end} of views reached the end.`,
     moment: 'Moment',
     reached: 'Reached',
     retentionRules: [
+      'Other videos of the channel are of the same kind, ordinary or short. Their length differs, so the same part of a video is compared.',
       'The player reports its position every 10 seconds, so there is no finer curve, and an interrupted view can lose up to 10 seconds.',
       'If a viewer jumps forward, the skipped part counts as reached: the curve shows where people leave. The minutes and the average share do not include skipped parts.',
       'Going back and repeating do not change the curve.',
@@ -203,5 +202,134 @@ export const studio: Messages['studio'] = {
       'New subscribers are those who subscribed in the period and are still subscribed.',
     privacyRule:
       'Nobody sees who has watched. Minutes, the average share and retention are shown only for at least 5 viewers besides you.',
+
+    about: {
+      views: 'How many times people watched for 10 seconds or to the end.',
+      viewers: 'How many different people watched.',
+      watched: 'The time that viewers really watched, without skipped parts.',
+      newSubscribers: 'Subscribed in the period and are still subscribed.',
+      averageShare: 'The part of the video that a viewer sees in one view.',
+      likes: 'Likes of the period that were not taken back.',
+      comments: 'Published comments of the period.',
+      newViewers: 'Had watched no video of the channel before this period.',
+      returningViewers: 'Had watched the channel before this period too.',
+      subscriberShare: 'The share of views from people who were subscribed at that moment.',
+      joined: 'All subscriptions of the period, even if the person left later.',
+      left: 'How many times a subscription was cancelled.',
+      net: 'Joined minus left.',
+      firstDay: 'Views in the 24 hours after the publication.',
+      firstWeek: 'Views in the 7 days after the publication.',
+    },
+
+    allTime: 'All time',
+    ownPeriod: 'Own period',
+    from: 'From',
+    to: 'To',
+    show: 'Show',
+
+    byStep: { day: 'Views by day', week: 'Views by week', month: 'Views by month' },
+    byDayAbout: 'When people watched more and when less.',
+    barsSummary: (title, total, most) =>
+      `${title}, bars. ${total} in total, at most ${most} in one.`,
+    fewInGroup: 'fewer than 5 viewers',
+    few: 'few viewers',
+    fewMark:
+      'Striped bars are groups with too few viewers to show the number without telling about a person.',
+    allFew: 'There are too few viewers to show the numbers without telling about a person.',
+    csv: 'Download CSV',
+    csvOf: (name) => `Download CSV: ${name}`,
+    inSeconds: (name) => `${name}, s`,
+
+    sources: 'Where viewers came from',
+    sourcesAbout: 'The place where a viewer clicked on the video.',
+    source: 'Source',
+    sourceNames: {
+      home: 'Home page',
+      similar: 'Similar videos',
+      shorts: 'Feed of short videos',
+      search: 'Search',
+      subscriptions: 'New video notifications to subscribers',
+      channel: 'Channel page',
+      playlist: 'Playlist',
+      external: 'External or direct link',
+      other: 'Other pages of the site',
+      unknown: 'Unknown',
+    },
+    sourceRule:
+      'The source is recorded since the day this section appeared. Older views and views from the mobile app have the source “Unknown”.',
+
+    audience: 'Viewers',
+    audienceAbout: 'Whether new people come and whether those who have watched return.',
+    newViewers: 'New viewers',
+    returningViewers: 'Returned',
+    subscriberShare: 'Views from subscribers',
+
+    subscribers: 'Subscribers',
+    subscribersAbout: 'How the number of subscribers changed in the period.',
+    joined: 'Joined',
+    left: 'Left',
+    net: 'Net change',
+    leftUnknown: 'Not recorded then',
+    leftFrom: (date) =>
+      `Cancelled subscriptions are counted since ${date}. Nobody knows who left before, so for the older days the net change is higher than it really was.`,
+
+    byWeekday: 'Days of the week',
+    byWeekdayAbout: 'On which days the channel is watched most.',
+    weekday: 'Day of the week',
+    byHour: 'Hours',
+    byHourAbout: 'At what time people start to watch, in your time zone.',
+    hour: 'Hour',
+
+    formats: 'Ordinary and short videos',
+    formatsAbout: 'Short videos are watched in another way, so their numbers stand apart.',
+    regular: 'Ordinary',
+    shorts: 'Short',
+    short: 'Short',
+    formatColumns: {
+      format: 'Kind',
+      views: 'Views',
+      minutes: 'Minutes',
+      averageTime: 'Average time',
+      averageShare: 'Average share',
+      finished: 'Finished',
+    },
+
+    allVideos: 'All videos',
+    allVideosAbout:
+      'Numbers of the chosen period. “Subscriptions” are people who subscribed within a day after watching this video.',
+    videoColumns: {
+      views: 'Views',
+      averageTime: 'Average time',
+      finished: 'Finished',
+      likes: 'Likes',
+      comments: 'Comments',
+      subscribed: 'Subscriptions',
+      published: 'Published',
+    },
+    sort: 'Sort by',
+    ascending: 'Smallest first',
+    descending: 'Largest first',
+
+    firstViews: 'First days after the publication',
+    firstViewsAbout:
+      'Does not depend on the chosen period. Compared with the previous videos of the same kind, 10 at most, at the same age.',
+    firstDay: 'First 24 hours',
+    firstWeek: 'First 7 days',
+    usually: (views, videos) =>
+      `usually ${views} (${count(videos, { one: 'video', other: 'videos' })})`,
+    nothingBefore: 'nothing to compare with yet',
+    stillRunning: 'still running',
+
+    thisVideo: 'This video',
+    channelAverage: 'Other videos of the channel',
+    channelHas: (share) => `other videos ${share}`,
+
+    searches: 'What people searched for',
+    searchesAbout: 'Searches that at least 5 different people typed.',
+    query: 'Search',
+    noSearches:
+      'There are no such searches in this period. Rare ones are not shown, because they could tell about a person.',
+    groupRule:
+      'Groups with fewer than 5 viewers besides you are hidden. Sometimes a neighbouring group is hidden too, so the number cannot be found by subtraction.',
   },
 };

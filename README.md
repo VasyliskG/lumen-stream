@@ -519,14 +519,20 @@ These decisions live in the table `review_cases` of the platform. The moderation
 
 ### Statistics of an author
 
-The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and one video were watched in the last 7, 28 or 90 days, next to the same number of days before. The numbers come from the events of the player at the moment of the request.
+The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and one video were watched in the last 7, 28 or 90 days, for all time or between two dates, next to the same number of days before. The numbers come from the events of the player at the moment of the request.
 
 - **View**: the same one that the counter under a video counts (`is_counted`), so both numbers agree. Only signed-in viewers are recorded. Clearing the history deletes the list of the viewer and the positions to continue from, but not the events, so the statistics stay the same. Deleting a video removes its views from the channel.
 - **One view** includes everything the viewer did with the video within a day after it was counted: whoever reloads the page or returns in the evening continues the same view.
 - **Watch time** is the sum of the steps between neighbouring events of one viewing. A step counts when the position moved forward and not faster than the double speed; the rest is a jump. The average share of a view is at most 100%.
 - **Retention** is the share of views whose furthest position is at a moment or after it. A part skipped by a jump forward counts as reached, because the viewer did not leave there; going back and repeating change nothing. An interrupted view ends at its last event. The player sends the position every 10 seconds, so the points of the curve are at least 10 seconds apart (except for the end), and at most 32.
+- **The other videos** beside the retention curve are of the same kind, ordinary or short. Their length differs, so a view is compared at the same part of its video.
+- **Source** of a view is the link that the viewer clicked. The pages pass it in the state of the router, not in the address, because people share addresses. A new tab loses the state, so the page with the link comes from `document.referrer`. Only the event that added the view keeps the source and the text of the search. Older views and the mobile app have the source `unknown`.
+- **Subscribers**: the table `subscription_events` keeps who joined and left. Those who left before this table appeared are unknown, and the page gives the date. A subscription belongs to the last video that the person watched in the 24 hours before it.
+- **New viewers** had no view of the channel before the period. A view is from a subscriber when the person was subscribed at that moment.
+- **First day and week** of a video are compared with up to 10 previous videos of the same kind at the same age.
 - **Day** starts at midnight in the time zone of the browser, which the page sends as `timezone`. Today is not over, so the previous period ends at the same time of the day.
-- **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author.
+- **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author. The same rule hides small groups: a source, an hour, a day of the week, a video in the table. When the hidden groups together have fewer than 5 people, the next smallest group is hidden too, so nobody finds the number by subtraction. A text of the search is shown when at least 5 different people typed it. Comparing many own periods can still narrow a group down, because the number of views of a day is not hidden.
+- **Speed**: one query reads the views of the period, and the rest is counted in memory. With 150 000 events of one channel the answer takes about 0.3 s, so nothing is counted beforehand.
 
 ### Notifications and live updates
 

@@ -82,6 +82,68 @@
   font-size: var(--text-md);
 }
 
+.total-about {
+  margin-top: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.stats-about {
+  max-width: 44rem;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.stats-section > :is(.totals, .notice, .button) {
+  margin-top: var(--space-4);
+}
+
+.stats-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.stats-tools .filter {
+  margin-top: 0;
+}
+
+/* Two small charts stand side by side on a wide screen. */
+.stats-pair {
+  display: grid;
+  column-gap: var(--space-6);
+}
+
+@media (width >= 60rem) {
+  .stats-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.period,
+.period-own {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.period-own label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+}
+
+.period-own input {
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--field);
+}
+
 .tabs + .filter,
 .page-head .filter {
   margin-top: 0;
@@ -136,6 +198,12 @@
   background: var(--action) padding-box;
 }
 
+/* A group that is too small to be shown: there is something, but not how much. */
+.chart-bars > .chart-few {
+  height: 0.75rem;
+  background: repeating-linear-gradient(45deg, var(--line) 0 2px, transparent 2px 6px) padding-box;
+}
+
 /* Ninety days on a phone. */
 @media (width < 40rem) {
   .chart-bars > span {
@@ -160,6 +228,80 @@
   stroke: var(--action);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
+}
+
+/* The other videos are only a measure for this one, so their line is quiet. */
+.chart-line-channel {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.chart-legend li::before {
+  display: inline-block;
+  width: 1.5rem;
+  margin-right: var(--space-2);
+  border-top: 2px solid var(--action);
+  vertical-align: middle;
+  content: '';
+}
+
+.chart-legend .chart-legend-channel::before {
+  border-top: 2px dashed var(--muted);
+}
+
+.chart-open {
+  cursor: pointer;
+}
+
+.bar-table {
+  width: 100%;
+  max-width: 44rem;
+  margin-block: var(--space-4) var(--space-2);
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.bar-table :is(th, td) {
+  padding-block: var(--space-2);
+}
+
+.bar-table tbody th {
+  width: 40%;
+  padding-right: var(--space-4);
+  font-weight: 400;
+}
+
+.bar-table td > span {
+  display: inline-block;
+  vertical-align: middle;
+}
+
+/* The widest bar leaves room for its number. */
+.bar-table td {
+  width: 60%;
+  padding-right: 5rem;
+  white-space: nowrap;
+}
+
+.bar-table .bar {
+  height: 1rem;
+  min-width: 2px;
+  margin-right: var(--space-2);
+  border-radius: 0 0.25rem 0.25rem 0;
+  background: var(--action);
 }
 
 .chart-cursor {

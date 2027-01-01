@@ -4,6 +4,7 @@ import { similarVideosQuery } from '../api/queries.ts';
 import { useMessages } from '../i18n/context.ts';
 import { cardUrl } from '../shorts/shortUrl.ts';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import { from } from './origin.ts';
 
 export function SimilarVideos({ videoId }: { videoId: string }) {
   const t = useMessages();
@@ -23,7 +24,9 @@ export function SimilarVideos({ videoId }: { videoId: string }) {
               <Thumbnail video={video} />
               <div>
                 <h3>
-                  <Link to={cardUrl(video)}>{video.title}</Link>
+                  <Link to={cardUrl(video)} state={from('similar')}>
+                    {video.title}
+                  </Link>
                 </h3>
                 <p>{video.channel.title}</p>
                 <p>{t.common.views(video.viewCount)}</p>

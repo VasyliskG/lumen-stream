@@ -31,6 +31,10 @@ export function createFormat(language: string) {
     day: 'numeric',
     month: 'long',
   });
+  const weekdays = {
+    long: new Intl.DateTimeFormat(language, { weekday: 'long' }),
+    short: new Intl.DateTimeFormat(language, { weekday: 'short' }),
+  };
   const nearDay = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
   const ago = new Intl.RelativeTimeFormat(language);
   return {
@@ -42,6 +46,11 @@ export function createFormat(language: string) {
     day: (iso: string) => day.format(new Date(iso)),
     dateTime: (iso: string) => dateTime.format(new Date(iso)),
     time: (iso: string) => time.format(new Date(iso)),
+    /** Monday is 0. */
+    weekday: (day: number, width: 'long' | 'short') =>
+      weekdays[width].format(new Date(2024, 0, 1 + day)), // 1 January 2024 was a Monday
+    /** An hour of the clock, from 0 to 23. */
+    hour: (hour: number) => time.format(new Date(2024, 0, 1, hour)),
     /** The heading of a day: "Today", "Yesterday", "Friday, December 25" or a date with the year. */
     calendarDay(iso: string) {
       const day = new Date(iso);

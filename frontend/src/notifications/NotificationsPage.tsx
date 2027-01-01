@@ -12,6 +12,7 @@ import { Icon, type IconName } from '../ui/Icon.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { reasonText } from '../ui/reasonText.ts';
 import { pageTitle } from '../ui/title.ts';
+import { from } from '../watch/origin.ts';
 
 /** News of the user. What is on the screen counts as read. */
 export function NotificationsPage() {
@@ -95,7 +96,13 @@ function NotificationRow({ item }: { item: Notification }) {
       <div>
         <p className="notification-text">
           {!readAt && <span className="visually-hidden">{t.notifications.isNew} </span>}
-          {page ? <Link to={page}>{text}</Link> : text}
+          {page ? (
+            <Link to={page} state={kind === 'new_video' ? from('subscriptions') : undefined}>
+              {text}
+            </Link>
+          ) : (
+            text
+          )}
         </p>
         {payload.commentBody && <p className="notification-quote">{payload.commentBody}</p>}
         {explanation && <p>{explanation}</p>}

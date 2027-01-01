@@ -12,7 +12,7 @@ import {
   type ContentType,
   type NameCheck,
   type QueueSource,
-  type StatsDays,
+  type StatsPeriod,
   type StudioVideo,
   type User,
   type VideoFilter,
@@ -405,20 +405,20 @@ export function timezone(): string {
   return timeZone === 'Europe/Kiev' ? 'Europe/Kyiv' : timeZone;
 }
 
-export const channelStatsQuery = (days: StatsDays) =>
+export const channelStatsQuery = (period: StatsPeriod) =>
   queryOptions({
-    queryKey: [...studioKey, 'stats', days],
+    queryKey: [...studioKey, 'stats', period],
     queryFn: () =>
-      unwrap(api.GET('/studio/stats', { params: { query: { days, timezone: timezone() } } })),
+      unwrap(api.GET('/studio/stats', { params: { query: { ...period, timezone: timezone() } } })),
   });
 
-export const videoStatsQuery = (videoId: string, days: StatsDays) =>
+export const videoStatsQuery = (videoId: string, period: StatsPeriod) =>
   queryOptions({
-    queryKey: [...studioKey, 'video', videoId, 'stats', days],
+    queryKey: [...studioKey, 'video', videoId, 'stats', period],
     queryFn: () =>
       unwrap(
         api.GET('/studio/videos/{videoId}/stats', {
-          params: { path: { videoId }, query: { days, timezone: timezone() } },
+          params: { path: { videoId }, query: { ...period, timezone: timezone() } },
         }),
       ),
   });

@@ -6,6 +6,7 @@ import { EmptyState } from '../ui/EmptyState.tsx';
 import { PageHead } from '../ui/PageHead.tsx';
 import { pageTitle } from '../ui/title.ts';
 import { useCurrentInView } from '../ui/useCurrentInView.ts';
+import { from } from '../watch/origin.ts';
 import { catalogUrl, isSort, readFilter, sorts, type CatalogFilter } from './filter.ts';
 import { VideoGrid } from './VideoGrid.tsx';
 
@@ -49,6 +50,7 @@ export function CatalogPage() {
       )}
       <VideoGrid
         list={list}
+        origin={filter.q ? from('search', filter.q.slice(0, 200)) : undefined}
         empty={
           <EmptyState icon={isFiltered ? 'search' : 'video'}>
             {isFiltered

@@ -2,10 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, type RefObject } from 'react';
 import { api, type WatchEvent } from '../api/client.ts';
 import { historyQuery, meQuery } from '../api/queries.ts';
+import type { Origin } from '../watch/origin.ts';
 import { trackShort } from './trackShort.ts';
 
 type Place = {
   videoId: string | undefined;
+  origin: Origin;
   /** The number of the video in the feed, and of the one on the screen. */
   place: number;
   current: number;
@@ -15,7 +17,7 @@ type Place = {
 
 /** Sends what a signed-in user watches to the server. */
 export function useShortEvents(video: RefObject<HTMLVideoElement | null>, props: Place) {
-  const { videoId, place, current, watched } = props;
+  const { videoId, origin, place, current, watched } = props;
   const queryClient = useQueryClient();
   const { data: user } = useQuery(meQuery);
   const userId = user?.id;
@@ -41,7 +43,7 @@ export function useShortEvents(video: RefObject<HTMLVideoElement | null>, props:
 
   useEffect(() => {
     if (!video.current || !videoId || !userId || !isCurrent) return undefined;
-    const stop = trackShort(video.current, (event) => report(videoId, event));
+    const stop = trackShort(video.current, (event) => report(videoId, { ...event, ...origin }));
     return () => leave(videoId, place, stop);
-  }, [video, videoId, userId, isCurrent, place]);
+  }, [video, videoId, origin, userId, isCurrent, place]);
 }

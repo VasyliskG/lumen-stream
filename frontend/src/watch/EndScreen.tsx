@@ -3,8 +3,9 @@ import type { VideoCard } from '../api/client.ts';
 import { useMessages } from '../i18n/context.ts';
 import { Icon } from '../ui/Icon.tsx';
 import { Thumbnail } from '../ui/Thumbnail.tsx';
+import type { from } from './origin.ts';
 
-export type NextVideo = { video: VideoCard; to: string };
+export type NextVideo = { video: VideoCard; to: string; state: ReturnType<typeof from> };
 
 /** Covers the last frame. The next video waits for the viewer and never starts by itself. */
 export function EndScreen({ next, onReplay }: { next?: NextVideo; onReplay: () => void }) {
@@ -16,7 +17,9 @@ export function EndScreen({ next, onReplay }: { next?: NextVideo; onReplay: () =
           <Thumbnail video={next.video} />
           <div>
             <p>{t.watch.next}</p>
-            <Link to={next.to}>{next.video.title}</Link>
+            <Link to={next.to} state={next.state}>
+              {next.video.title}
+            </Link>
           </div>
         </div>
       )}
