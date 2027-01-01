@@ -506,7 +506,7 @@ StartLimitIntervalSec=0
 [Service]
 Restart=always
 RestartSec=10
-MemoryMax=32M
+MemoryMax=30M
 END
   systemctl daemon-reload
   systemctl enable -q systemd-journal-upload

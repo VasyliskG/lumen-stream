@@ -1,0 +1,460 @@
+{
+  "uid": "errors",
+  "title": "Помилки",
+  "description": "Помилки всіх сервісів обох серверів, згруповані за текстом",
+  "tags": [
+    "lumen-stream"
+  ],
+  "timezone": "browser",
+  "editable": false,
+  "schemaVersion": 42,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": [
+        "lumen-stream"
+      ],
+      "asDropdown": false,
+      "title": "",
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Помилки за текстом",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 13
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "помилок немає"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Остання"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Скільки"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервер"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервіс"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Приклад"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Текст"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Повний журнал і сусідні записи",
+                    "url": "/d/journal?var-text=${__data.fields.sample}&${__url_time_range}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(level:i(error) or level:i(fatal) or level:i(critical) or _msg:~\"\\\\] (ERROR|FATAL|PANIC):\" or _msg:~\"\\\\[(error|crit|alert|emerg)\\\\]\") !_msg:~\"\\\\[(notice|warn|info)\\\\]\" !SYSLOG_IDENTIFIER:in(sshd, \"sshd-session\") | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | format if (error:\"\") \"<_msg>\" as text | format if (error:*) \"<_msg>: <error>\" as text | collapse_nums at text prettify | stats by (server, service, text) count() as hits, max(_time) as last, any(_msg) as sample | sort by (last desc) | limit 200",
+          "queryType": "instant",
+          "maxLines": 500,
+          "refId": "A"
+        }
+      ],
+      "description": "Числа й номери в тексті замінено, щоб однакові помилки стояли разом. Натисніть текст, щоб побачити повні записи й сусідні",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": true
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "last",
+                "destinationType": "time"
+              },
+              {
+                "targetField": "hits",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "last": 0,
+              "hits": 1,
+              "server": 2,
+              "service": 3,
+              "text": 4,
+              "sample": 5
+            },
+            "renameByName": {
+              "last": "Остання",
+              "hits": "Скільки",
+              "server": "Сервер",
+              "service": "Сервіс",
+              "text": "Текст",
+              "sample": "Приклад"
+            },
+            "includeByName": {
+              "last": true,
+              "hits": true,
+              "server": true,
+              "service": true,
+              "text": true,
+              "sample": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Помилки за часом",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "noValue": "немає даних"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(level:i(error) or level:i(fatal) or level:i(critical) or _msg:~\"\\\\] (ERROR|FATAL|PANIC):\" or _msg:~\"\\\\[(error|crit|alert|emerg)\\\\]\") !_msg:~\"\\\\[(notice|warn|info)\\\\]\" !SYSLOG_IDENTIFIER:in(sshd, \"sshd-session\") | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | stats by (service) count() as hits",
+          "queryType": "statsRange",
+          "maxLines": 500,
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "table",
+      "title": "Відповіді 5xx за адресами: API",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "жодної",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "numbers"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "numbers"
+          },
+          "expr": "sort_desc(sum by (route, status) (increase(lumen_http_requests_total{status=~\"5..\"}[$__range])) > 0)",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table",
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "route": "Адреса",
+              "status": "Відповідь",
+              "Value": "Скільки"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Відповіді 5xx за адресами: шлюз і веб-сервер",
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "жодної"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Остання"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Скільки"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Сервіс"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Відповідь"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Метод"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      },
+      "datasource": {
+        "type": "victoriametrics-logs-datasource",
+        "uid": "logs"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-logs-datasource",
+            "uid": "logs"
+          },
+          "expr": "(CONTAINER_NAME:=\"lumen-edge\" or kubernetes.container_name:=\"web\") _msg:~\"\\\\] [A-Z]+ [^ ]+ 5[0-9][0-9] \" | format if (kubernetes.container_name:*) \"<kubernetes.container_name>\" as service | format if (CONTAINER_NAME:*) \"<CONTAINER_NAME>\" as service | format if (service:\"\") \"<SYSLOG_IDENTIFIER>\" as service | extract \"] <method> <path> <status> \" from _msg | collapse_nums at path prettify | stats by (service, method, path, status) count() as hits, max(_time) as last | sort by (hits desc) | limit 100",
+          "queryType": "instant",
+          "maxLines": 500,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "format": "json",
+            "replace": true
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "last",
+                "destinationType": "time"
+              },
+              {
+                "targetField": "hits",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "last": 0,
+              "hits": 1,
+              "service": 2,
+              "status": 3,
+              "method": 4,
+              "path": 5
+            },
+            "renameByName": {
+              "last": "Остання",
+              "hits": "Скільки",
+              "service": "Сервіс",
+              "status": "Відповідь",
+              "method": "Метод",
+              "path": "Адреса"
+            },
+            "includeByName": {
+              "last": true,
+              "hits": true,
+              "service": true,
+              "status": true,
+              "method": true,
+              "path": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

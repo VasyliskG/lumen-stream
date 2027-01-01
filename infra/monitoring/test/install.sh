@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The command of the home server: install, install again, remove, and the platform stays as it is.
+# At the end the monitoring works, for the other tests.
+set -euo pipefail
+source "$(dirname "$0")/../../k8s/test/lib.sh"
+
+monitor() {
+  VARIANT=ci KUBECTL=$PWD/.tools/kubectl KUBECONFIG=$PWD/infra/k8s/test/kubeconfig infra/monitoring/lumen-monitor "$@"
+}
+platform() { k get deployments,statefulsets,services,secrets,configmaps,networkpolicies,resourcequotas -o name; }
+# Any bot will do: the variant "ci" sends the messages into a pod.
+bot() {
+  k create namespace monitoring --dry-run=client -o yaml | k apply -f - >/dev/null 2>&1
+  k -n monitoring create secret generic telegram --from-literal=token=none --from-literal=chat=1 >/dev/null
+}
+install() { monitor install >"$work/install" 2>&1 || { tail -20 "$work/install" >&2 && fail "the installation"; }; }
+
+monitor uninstall >/dev/null # of the last run
+before=$(platform)
+bot
+start=$(now)
+install
+echo "Installed in $(since "$start") s."
+password=$(monitor password)
+[[ ${#password} -ge 20 ]] || fail "the password is short"
+
+install
+[[ $(monitor password) == "$password" ]] || fail "an update changes the password"
+[[ $(k -n monitoring get configmaps -o name | grep -c -E '/(scrape|log-door|grafana|dashboards)-') == 4 ]] || fail "old settings are left"
+
+# A host port has no test of its own in the cluster, so the panels are asked as from the house.
+curl -fsS -o /dev/null http://127.0.0.1:30301/login || fail "the panels do not open"
+
+monitor uninstall >/dev/null
+[[ $(platform) == "$before" ]] || fail "the platform is changed: $(diff <(echo "$before") <(platform))"
+left=$(k get clusterroles,clusterrolebindings,priorityclasses,namespaces,roles,rolebindings -o name | grep monitoring | grep -v "/system:" || true)
+[[ -z $left ]] || fail "left after the removal: $left"
+curl -fsS -o /dev/null "$site/api/v1/videos" || fail "the site does not work"
+echo "An update keeps the password, the removal leaves nothing, the platform is not touched."
+
+bot
+install
+echo "Installed again."

@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: node-exporter
+spec:
+  selector:
+    app: node-exporter
+  ports:
+    - port: 9100
+---
+# The whole disk of the node, only to read: free space is not visible in another way.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-exporter
+  labels:
+    app: node-exporter
+  annotations:
+    ignore-check.kube-linter.io/sensitive-host-mounts: free space is visible only through the folders of the node
+spec:
+  selector:
+    matchLabels:
+      app: node-exporter
+  template:
+    metadata:
+      labels:
+        app: node-exporter
+    spec:
+      priorityClassName: monitoring
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      # The network of the node is not here but in the numbers of kubelet: a pod in the network
+      # of the node would show its port to the whole house.
+      containers:
+        - name: node-exporter
+          image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
+          args:
+            - --path.rootfs=/host
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --collector.disable-defaults
+            - --collector.cpu
+            - --collector.diskstats
+            - --collector.filesystem
+            - --collector.loadavg
+            - --collector.meminfo
+            - --collector.stat
+            - --collector.time
+            - --collector.textfile
+            - --collector.textfile.directory=/host/srv/lumen-stream/metrics
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|boot|etc|var/lib/(kubelet|docker)|var/lib/rancher/k3s/agent)($|/)
+            - --web.max-requests=2
+            - --log.level=error
+          env:
+            - { name: GOMEMLIMIT, value: 30MiB }
+          ports:
+            - containerPort: 9100
+          startupProbe:
+            httpGet: &health
+              path: /
+              port: 9100
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 10m, memory: 20Mi }
+            limits: { cpu: 200m, memory: 40Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: host, mountPath: /host, readOnly: true, mountPropagation: HostToContainer }
+      volumes:
+        - name: host
+          hostPath: { path: / }

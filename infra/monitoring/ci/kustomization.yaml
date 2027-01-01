@@ -1,0 +1,10 @@
+# For tests in k3d. Instead of Telegram a pod writes the messages into its log, all the rest is
+# as at home.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base, mailbox.yaml]
+configMapGenerator:
+  - name: grafana
+    namespace: monitoring
+    behavior: merge
+    files: [telegram.yaml]

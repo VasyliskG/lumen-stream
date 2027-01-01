@@ -1,0 +1,226 @@
+# The alerts. Every query returns only what is wrong, so an empty answer means that all is well.
+# What follows from a bigger failure is not repeated: while the site is down and for 6 minutes
+# after that, its services and queues say nothing. "reporter: vps" is explained in telegram.yaml.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: lumen
+    folder: lumen-stream
+    interval: 30s
+    rules:
+      - uid: site
+        title: Сайт не відповідає
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Сайт не відповідає: {{ $labels.part }} не працює' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                label_set(absent(lumen_web_up), "part", "веб-сервер")
+                or label_set(absent(lumen_dependency_up) unless on() absent(lumen_web_up), "part", "API")
+                or label_set((max by (name) (lumen_dependency_up{name="postgres"}) == 0) + 1, "part", "база даних")
+                or label_set((max by (name) (lumen_dependency_up{name="redis"}) == 0) + 1, "part", "Redis")
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: vps
+        title: VPS не відповідає
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'VPS не відповідає ні через тунель, ні з інтернету' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (max(up{job="edge"}) == 0) + 1 and on() (max(up{job="edge-site"}) == 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: tunnel
+        title: Тунель розірвано
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'VPS не відповідає через тунель' }
+        labels: { reporter: vps }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (max(up{job="edge"}) == 0) + 1
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: service
+        title: Сервіс не працює або перезапускається
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Сервіс {{ $labels.service }} не працює або перезапускається' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (sum by (service) (label_move(increase(kube_pod_container_status_restarts_total{container!=""}[5m]), "container", "service")) > 0.5
+                or label_move(max by (deployment) (kube_deployment_status_replicas_available) == 0, "deployment", "service") + 1
+                or label_move(max by (statefulset) (kube_statefulset_status_replicas_ready) == 0, "statefulset", "service") + 1
+                or label_move(max by (daemonset) (kube_daemonset_status_number_ready) == 0, "daemonset", "service") + 1)
+                unless on() (max_over_time(min_over_time((count(label_set(absent(lumen_web_up), "part", "веб-сервер") or label_set(absent(lumen_dependency_up) unless on() absent(lumen_web_up), "part", "API") or label_set((max by (name) (lumen_dependency_up{name="postgres"}) == 0) + 1, "part", "база даних") or label_set((max by (name) (lumen_dependency_up{name="redis"}) == 0) + 1, "part", "Redis")) or vector(0))[1m:15s])[6m:15s]) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: disk
+        title: Диск майже повний
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Диск {{ $labels.device }} на {{ $labels.server }} зайнято на {{ printf "%.0f" $values.A.Value }} %' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                max by (server, device) (100 * (1 - node_filesystem_avail_bytes{fstype!~"tmpfs|ramfs"} / node_filesystem_size_bytes)) > 85
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: queue
+        title: Черга росте
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Черга {{ $labels.queue }} росте вже 15 хвилин, у ній {{ printf "%.0f" $values.A.Value }}' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (max by (queue) (lumen_queue_waiting{queue!="moderator"}) > max by (queue) (lumen_queue_waiting{queue!="moderator"} offset 15m)
+                and max by (queue) (min_over_time(lumen_queue_waiting[15m])) > 0)
+                unless on() (min(kube_deployment_status_replicas_available{deployment=~"worker|moderation"}) == 0)
+                unless on() (max_over_time(min_over_time((count(label_set(absent(lumen_web_up), "part", "веб-сервер") or label_set(absent(lumen_dependency_up) unless on() absent(lumen_web_up), "part", "API") or label_set((max by (name) (lumen_dependency_up{name="postgres"}) == 0) + 1, "part", "база даних") or label_set((max by (name) (lumen_dependency_up{name="redis"}) == 0) + 1, "part", "Redis")) or vector(0))[1m:15s])[6m:15s]) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: backup
+        title: Немає свіжої копії бази
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Копії бази немає понад 26 годин' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (time() - max(lumen_backup_last_success_timestamp_seconds) > 26 * 3600) or absent(lumen_backup_last_success_timestamp_seconds)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: certificate
+        title: Сертифікат закінчується
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'До кінця сертифіката менше 10 днів' }
+        labels: { reporter: vps }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (10 - min(lumen_edge_certificate_days)) > 0
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: traffic
+        title: Трафік VPS біля межі
+        condition: B
+        for: 1m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'Використано {{ printf "%.0f" $values.A.Value }} % трафіку за {{ $labels.period }}' }
+        labels: { reporter: vps }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                label_set(100 * max(lumen_edge_day_bytes) / max(lumen_edge_day_limit_bytes), "period", "добу") >= 80
+                or label_set(100 * max(lumen_edge_month_bytes) / max(lumen_edge_month_limit_bytes), "period", "місяць") >= 80
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }
+      - uid: errors
+        title: Сплеск помилок 5xx
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        isPaused: false
+        annotations: { summary: 'За 5 хвилин {{ printf "%.0f" $values.A.Value }} відповідей 5xx' }
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: numbers
+            model:
+              refId: A
+              instant: true
+              expr: |-
+                (sum(increase(lumen_http_requests_total{status=~"5.."}[5m])) > 10
+                and sum(increase(lumen_http_requests_total{status=~"5.."}[5m])) / sum(increase(lumen_http_requests_total[5m])) > 0.05)
+                unless on() (max_over_time(min_over_time((count(label_set(absent(lumen_web_up), "part", "веб-сервер") or label_set(absent(lumen_dependency_up) unless on() absent(lumen_web_up), "part", "API") or label_set((max by (name) (lumen_dependency_up{name="postgres"}) == 0) + 1, "part", "база даних") or label_set((max by (name) (lumen_dependency_up{name="redis"}) == 0) + 1, "part", "Redis")) or vector(0))[1m:15s])[6m:15s]) > 0)
+          - refId: B
+            datasourceUid: __expr__
+            model: { refId: B, type: threshold, expression: A, conditions: [{ evaluator: { type: gt, params: [0] } }] }

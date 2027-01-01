@@ -1,0 +1,46 @@
+# The monitoring without the addresses of one certain server. Do not apply this folder:
+# ../lumen-monitor installs ../home, and the tests use ../ci.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - network.yaml
+  - victoria-metrics.yaml
+  - victoria-logs.yaml
+  - vlagent.yaml
+  - node-exporter.yaml
+  - kube-state-metrics.yaml
+  - log-door.yaml
+  - grafana.yaml
+transformers:
+  - |-
+    apiVersion: builtin
+    kind: NamespaceTransformer
+    metadata: { name: namespace, namespace: monitoring }
+    unsetOnly: true
+# The names get a hash of the content, so a changed file restarts its pod.
+configMapGenerator:
+  - name: scrape
+    namespace: monitoring
+    files: [config/scrape.yaml]
+  - name: log-door
+    namespace: monitoring
+    files: [nginx.conf=config/door.conf]
+  - name: grafana
+    namespace: monitoring
+    files:
+      - grafana/prepare.sh
+      - grafana/sources.yaml
+      - grafana/folder.yaml
+      - grafana/rules.yaml
+      - grafana/telegram.yaml
+      - grafana/silent.yaml
+  - name: dashboards
+    namespace: monitoring
+    files:
+      - grafana/dashboards/overview.json
+      - grafana/dashboards/now.json
+      - grafana/dashboards/errors.json
+      - grafana/dashboards/site.json
+      - grafana/dashboards/servers.json
+      - grafana/dashboards/journal.json

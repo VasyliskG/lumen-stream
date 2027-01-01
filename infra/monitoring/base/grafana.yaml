@@ -1,0 +1,133 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector:
+    app: grafana
+  ports:
+    - port: 3000
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: grafana
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 1Gi } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels:
+    app: grafana
+spec:
+  replicas: 1
+  strategy: { type: Recreate } # two copies cannot use one volume
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      priorityClassName: monitoring
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare
+          image: &image grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+          command: [sh, /etc/prepare/prepare.sh]
+          env: &telegram
+            # Without this secret everything is only on the panels, see docs/monitoring.md.
+            - name: TELEGRAM_TOKEN
+              valueFrom: { secretKeyRef: { name: telegram, key: token, optional: true } }
+            - name: TELEGRAM_CHAT
+              valueFrom: { secretKeyRef: { name: telegram, key: chat, optional: true } }
+          resources: &resources
+            requests: { cpu: 50m, memory: 200Mi }
+            limits: { cpu: "1", memory: 520Mi }
+          securityContext: &rights
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts: &mounts
+            - { name: data, mountPath: /var/lib/grafana }
+            - { name: provisioning, mountPath: /provisioning }
+            - { name: prepare, mountPath: /etc/prepare }
+            - { name: dashboards, mountPath: /etc/dashboards }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: grafana
+          image: *image
+          ports:
+            # Every address of the computer, so the whole home network. The rules of the tunnel
+            # and of the network keep the VPS and the pods out. A NodePort is not enough: k3s opens
+            # those only on this computer and in the tunnel.
+            - { containerPort: 3000, hostPort: 3300 }
+          env:
+            - name: TELEGRAM_TOKEN
+              valueFrom: { secretKeyRef: { name: telegram, key: token, optional: true } }
+            - name: TELEGRAM_CHAT
+              valueFrom: { secretKeyRef: { name: telegram, key: chat, optional: true } }
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: grafana, key: password } }
+            - { name: GF_SECURITY_COOKIE_SAMESITE, value: strict }
+            - { name: GF_SECURITY_DISABLE_GRAVATAR, value: "true" }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "false" }
+            - { name: GF_USERS_ALLOW_SIGN_UP, value: "false" }
+            - { name: GF_PUBLIC_DASHBOARDS_ENABLED, value: "false" }
+            - { name: GF_SNAPSHOTS_EXTERNAL_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false" }
+            - { name: GF_NEWS_NEWS_FEED_ENABLED, value: "false" }
+            - { name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true" }
+            - { name: GF_PLUGINS_PLUGIN_ADMIN_ENABLED, value: "false" }
+            - { name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /etc/dashboards/overview.json }
+            - { name: GF_DATABASE_WAL, value: "true" }
+            - { name: GF_LOG_MODE, value: console }
+            - { name: GF_LOG_CONSOLE_FORMAT, value: json }
+            - { name: GF_LOG_LEVEL, value: warn }
+            - { name: GF_PATHS_PROVISIONING, value: /provisioning }
+            - { name: GOMEMLIMIT, value: 380MiB }
+          startupProbe:
+            httpGet: &health
+              path: /api/health
+              port: 3000
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: *health
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *health
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6
+          resources: *resources
+          securityContext: *rights
+          volumeMounts: *mounts
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: grafana }
+        - name: provisioning
+          emptyDir: {}
+        - name: prepare
+          configMap: { name: grafana }
+        - name: dashboards
+          configMap: { name: dashboards }
+        - name: tmp
+          emptyDir: {}
