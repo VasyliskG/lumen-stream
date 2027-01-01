@@ -484,7 +484,7 @@ The segments are fragmented MP4 of four seconds. The qualities are made in this 
 2. the other qualities in H.264;
 3. all qualities once more in AV1, if the short side of the video has 720 pixels or more.
 
-AV1 needs about half of the traffic for the same picture, but older devices cannot play it, so it is an addition and takes more place in the storage. The main playlist names the codecs, and the player takes what the device can play. The measurements are in [experiments/video](experiments/video/README.md).
+AV1 takes 35-55 % less traffic, but older devices cannot play it, so it is an addition, and such a video takes almost a half more place in the storage. The main playlist names the codecs, and the player takes what the device can play. The measurements are in [experiments/video](experiments/video/README.md).
 
 The picture is encoded in parts of about 20 seconds, several at a time, and the sound as a whole. Finished parts wait in the storage until the end of the work, so an attempt after a crash makes only the missing ones. If the later qualities fail three times, the video stays with those that it has.
 
