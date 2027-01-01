@@ -101,6 +101,18 @@ func TestQueues(t *testing.T) {
 	}
 }
 
+func TestReady(t *testing.T) {
+	pool, rdb := testenv.Database(t), testenv.Redis(t)
+	page := show(t, monitor.Ready(pool, rdb))
+	if !strings.Contains(page, `lumen_dependency_up{name="postgres"} 1`) || !strings.Contains(page, `lumen_dependency_up{name="redis"} 1`) {
+		t.Errorf("the servers do not answer:\n%s", page)
+	}
+	pool.Close()
+	if page := show(t, monitor.Ready(pool, rdb)); !strings.Contains(page, `lumen_dependency_up{name="postgres"} 0`) {
+		t.Errorf("a closed database is not shown:\n%s", page)
+	}
+}
+
 func TestServeEnds(_ *testing.T) {
 	monitor.Serve(context.Background(), "", discard)
 	monitor.Serve(context.Background(), "wrong address", discard)

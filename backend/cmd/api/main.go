@@ -144,7 +144,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		logger.Warn("SMTP_ADDR is not set: nobody has to confirm an email, and a forgotten password cannot be reset")
 	}
 
-	go monitor.Serve(ctx, cfg.MetricsAddr, logger)
+	go monitor.Serve(ctx, cfg.MetricsAddr, logger, monitor.Ready(pool, rdb))
 
 	srv := &http.Server{
 		Addr: cfg.Addr,
