@@ -4,9 +4,12 @@ export const notifications = {
   title: 'Сповіщення',
   linkWithUnread: (n: string) => `Сповіщення, непрочитаних: ${n}`,
   loading: 'Завантажуємо сповіщення…',
-  empty: 'Тут з’являться новини про ваші відео, канал, плейлисти, коментарі та підписки.',
+  empty: 'Тут з’являться новини про ваші відео, дописи, канал, плейлисти, коментарі та підписки.',
   isNew: 'Нове:',
   unavailable: 'Відео недоступне',
+  postUnavailable: 'Допис недоступний',
+  aboutPosts: 'Повідомляти про нові дописи каналів із моїх підписок',
+  aboutPostsHint: 'Сповіщення про нові відео це не змінює.',
 
   videoPublished: (title: string | null) => `Ваше відео${quoted(title)} опубліковано`,
   videoRejected: (title: string | null) => `Ваше відео${quoted(title)} відхилено`,
@@ -15,7 +18,20 @@ export const notifications = {
   channelRejected: 'Нову назву або опис вашого каналу відхилено',
   playlistRejected: (title: string | null) =>
     `Назву вашого публічного плейлиста${quoted(title)} відхилено`,
+  newPost: (channel: string | null) =>
+    `Новий допис на каналі${channel ? quoted(channel) : ' з ваших підписок'}`,
+  postRejected: 'Ваш допис відхилено',
+  postFailed: 'Не вдалося обробити зображення вашого допису',
+  postCommentRejected: 'Ваш коментар під дописом відхилено',
+  postComment: (author: string | null) =>
+    author ? `${author} коментує ваш допис` : 'Новий коментар під вашим дописом',
+  postCommentReply: (author: string | null) =>
+    author
+      ? `${author} відповідає на ваш коментар під дописом`
+      : 'Нова відповідь на ваш коментар під дописом',
   appealAbout: {
+    post: () => 'допис',
+    postComment: 'коментар під дописом',
     video: (title: string | null) => `відео${quoted(title)}`,
     comment: (title: string | null) => `коментар під відео${quoted(title)}`,
     channel: () => 'назву або опис каналу',

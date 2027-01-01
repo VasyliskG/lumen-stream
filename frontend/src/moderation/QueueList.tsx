@@ -55,8 +55,8 @@ export function QueueList({ items, shownId, isOpen, addressOf, onOpen }: Props) 
   );
 }
 
-/** A comment and subtitles have no title, their own words tell them from the others. */
+/** A comment, a post and subtitles have no title, their own words tell them from the others. */
 const nameOf = ({ contentType, texts }: QueueItem) => {
-  const hasTitle = contentType !== 'comment' && contentType !== 'subtitles';
+  const hasTitle = !['comment', 'post', 'subtitles'].includes(contentType);
   return texts.find(({ label }) => label === (hasTitle ? 'title' : contentType))?.text;
 };

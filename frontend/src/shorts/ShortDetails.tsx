@@ -54,7 +54,7 @@ export function ShortDetails(props: Props) {
         {description && <Description text={description} />}
       </div>
       <div className="short-actions" role="group" aria-label={t.watch.actions}>
-        <LikeButton video={{ id, likeCount, isLiked }} />
+        <LikeButton subject={{ kind: 'video', id }} likeCount={likeCount} isLiked={isLiked} />
         <button
           ref={commentsButton}
           type="button"

@@ -1828,7 +1828,7 @@ export interface components {
         [key: string]: string;
       };
       /**
-       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue: another moderator has to decide. 403 for a comment or a video: the email is not confirmed
+       * @description Tells apart the reasons that share a status. 502 in the management of moderation clients: the platform has no address of the service, the service does not accept the key of the platform, or the key has no `admin` scope. 409: the platform itself uses this key or client, or needs a higher limit. 403 in the queue: another moderator has to decide. 403 for a comment, a video or a post: the email is not confirmed. 409 for a post: an image is not in the storage, or the answers of a published poll cannot change
        * @enum {string}
        */
       code?:
@@ -1838,7 +1838,9 @@ export interface components {
         | 'own_key'
         | 'own_limit'
         | 'other_moderator'
-        | 'email_not_confirmed';
+        | 'email_not_confirmed'
+        | 'image_not_uploaded'
+        | 'poll_published';
     };
     /** @enum {string} */
     Role: 'viewer' | 'author' | 'moderator' | 'admin';

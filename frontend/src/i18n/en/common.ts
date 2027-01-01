@@ -80,6 +80,15 @@ export const common: Messages['common'] = {
     playlist_title:
       'The title of the playlist breaks the platform rules. Change it, and the playlist will be checked again.',
     playlist_not_checked: 'The automatic check could not process the title of the playlist.',
+    post_violation:
+      'The post breaks the platform rules. Change it, and the post will be checked again.',
+    post_text:
+      'The text of the post breaks the platform rules. Change it, and the post will be checked again.',
+    post_images:
+      'An image breaks the platform rules. Remove it, and the post will be checked again.',
+    post_poll:
+      'An answer of the poll breaks the platform rules. Change it, and the post will be checked again.',
+    post_not_checked: 'The automatic check could not process this post.',
     subtitles_violation:
       'The text of the subtitles breaks the rules of the platform. Change it, and the subtitles will be checked again.',
     subtitles_not_checked: 'The automatic check could not process the text of the subtitles.',

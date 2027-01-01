@@ -40,15 +40,15 @@ The platform is a modular monolith that runs as two processes, `api` and `worker
 
 ## Tech stack
 
-| Layer | Technologies |
-| --- | --- |
-| Frontend | TypeScript, React (Vite), React Router, TanStack Query, openapi-fetch, hls.js, pnpm |
-| Backend | Go (standard library HTTP router), pgx, sqlc, goose migrations |
-| Moderation | Go, ONNX Runtime |
-| Media | FFmpeg, HLS |
-| Data | PostgreSQL, Redis (streams, rate limits, live signals), SeaweedFS (S3-compatible storage) |
-| Infrastructure | Docker Compose, Kubernetes (k3s, Kustomize), GitHub Actions, GitHub Container Registry |
-| Public access | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine |
+| Layer          | Technologies                                                                              |
+| -------------- | ----------------------------------------------------------------------------------------- |
+| Frontend       | TypeScript, React (Vite), React Router, TanStack Query, openapi-fetch, hls.js, pnpm       |
+| Backend        | Go (standard library HTTP router), pgx, sqlc, goose migrations                            |
+| Moderation     | Go, ONNX Runtime                                                                          |
+| Media          | FFmpeg, HLS                                                                               |
+| Data           | PostgreSQL, Redis (streams, rate limits, live signals), SeaweedFS (S3-compatible storage) |
+| Infrastructure | Docker Compose, Kubernetes (k3s, Kustomize), GitHub Actions, GitHub Container Registry    |
+| Public access  | VPS gateway with Caddy (HTTPS) and a WireGuard tunnel to the host machine                 |
 
 ## Repository layout
 
@@ -89,28 +89,28 @@ Commit subjects follow `DYP-<number>: <summary>`, where the number is the task i
 
 The API server reads its settings from environment variables:
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `API_ADDR` | `:8080` | listen address |
-| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
-| `METRICS_ADDR` | | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed |
-| `LOG_FORMAT` | | `json` writes JSON logs also in development |
-| `PREPARE_ON_START` | `true` | `false` leaves the migrations to the command `api prepare`, which also creates the bucket and runs once before several copies start |
-| `API_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
-| `DATABASE_URL` | required | PostgreSQL connection string. `pool_max_conns` in it limits the connections of one process; without it the limit is the number of processor cores, at least 4. In Docker it is 24 for `api` and `worker` and 8 for the moderation service. All processes together must leave some of the 100 connections of PostgreSQL for a backup and for a manual connection |
-| `REDIS_URL` | required | Redis connection string |
-| `S3_ENDPOINT` | required | object storage address for the servers |
-| `S3_PUBLIC_URL` | required | address of the site in the browser; upload links are signed for it |
-| `S3_THUMBNAIL_URL` | `S3_PUBLIC_URL` | own address for thumbnails, for example behind a CDN. In Docker `THUMBNAIL_URL` sets it here and in the content security policy of the site |
-| `EDGE_KEY` | not set | key of the [gateway with a cache](infra/edge/README.md), at least 32 characters. Without it links have no signature for a gateway |
-| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials |
-| `S3_BUCKET`, `S3_REGION` | `media`, `us-east-1` | bucket and region |
-| `API_TRUSTED_PROXIES` | `0` | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client. The limits of sign-in count an IPv4 address or a /64 network of IPv6 |
-| `SMTP_ADDR` | not set | mail server for letters, `smtp.example.com:587`. Without it the site sends none: nobody has to confirm an email, and a forgotten password cannot be reset. Port 465 uses TLS from the start, the others STARTTLS; in production a server without encryption is refused |
-| `SMTP_USERNAME`, `SMTP_PASSWORD` | not set | sign-in to the mail server |
-| `MAIL_FROM` | required with `SMTP_ADDR` | sender of the letters, `lumen-stream <no-reply@example.com>` |
-| `MODERATION_URL` | not set | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and in the moderator queue only reports and appeals can be decided |
-| `MODERATION_API_KEY` | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502` |
+| Variable                         | Default                        | Purpose                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `API_ADDR`                       | `:8080`                        | listen address                                                                                                                                                                                                                                                                                                                                                  |
+| `APP_ENV`                        | `development`                  | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`)                                                                                                                                                                                                                                                                         |
+| `METRICS_ADDR`                   |                                | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed                                                                                                                                                                                                                               |
+| `LOG_FORMAT`                     |                                | `json` writes JSON logs also in development                                                                                                                                                                                                                                                                                                                     |
+| `PREPARE_ON_START`               | `true`                         | `false` leaves the migrations to the command `api prepare`, which also creates the bucket and runs once before several copies start                                                                                                                                                                                                                             |
+| `API_SHUTDOWN_TIMEOUT_SECONDS`   | `10`                           | graceful shutdown timeout                                                                                                                                                                                                                                                                                                                                       |
+| `DATABASE_URL`                   | required                       | PostgreSQL connection string. `pool_max_conns` in it limits the connections of one process; without it the limit is the number of processor cores, at least 4. In Docker it is 24 for `api` and `worker` and 8 for the moderation service. All processes together must leave some of the 100 connections of PostgreSQL for a backup and for a manual connection |
+| `REDIS_URL`                      | required                       | Redis connection string                                                                                                                                                                                                                                                                                                                                         |
+| `S3_ENDPOINT`                    | required                       | object storage address for the servers                                                                                                                                                                                                                                                                                                                          |
+| `S3_PUBLIC_URL`                  | required                       | address of the site in the browser; upload links are signed for it                                                                                                                                                                                                                                                                                              |
+| `S3_THUMBNAIL_URL`               | `S3_PUBLIC_URL`                | own address for thumbnails, for example behind a CDN. In Docker `THUMBNAIL_URL` sets it here and in the content security policy of the site                                                                                                                                                                                                                     |
+| `EDGE_KEY`                       | not set                        | key of the [gateway with a cache](infra/edge/README.md), at least 32 characters. Without it links have no signature for a gateway                                                                                                                                                                                                                               |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required                       | storage credentials                                                                                                                                                                                                                                                                                                                                             |
+| `S3_BUCKET`, `S3_REGION`         | `media`, `us-east-1`           | bucket and region                                                                                                                                                                                                                                                                                                                                               |
+| `API_TRUSTED_PROXIES`            | `0`                            | number of reverse proxies in front of the server; tells which `X-Forwarded-For` entry is the client. The limits of sign-in count an IPv4 address or a /64 network of IPv6                                                                                                                                                                                       |
+| `SMTP_ADDR`                      | not set                        | mail server for letters, `smtp.example.com:587`. Without it the site sends none: nobody has to confirm an email, and a forgotten password cannot be reset. Port 465 uses TLS from the start, the others STARTTLS; in production a server without encryption is refused                                                                                          |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | not set                        | sign-in to the mail server                                                                                                                                                                                                                                                                                                                                      |
+| `MAIL_FROM`                      | required with `SMTP_ADDR`      | sender of the letters, `lumen-stream <no-reply@example.com>`                                                                                                                                                                                                                                                                                                    |
+| `MODERATION_URL`                 | not set                        | address of the moderation service for the worker and the API server; without it new videos, comments and names wait and are not published, and in the moderator queue only reports and appeals can be decided                                                                                                                                                   |
+| `MODERATION_API_KEY`             | required with `MODERATION_URL` | API key with the scopes `check,review,configure,admin`; the worker alone needs only `check`. Without `configure` everything works except the page of rules, and without `admin` except the page of moderation clients: they answer `502`                                                                                                                        |
 
 `make api` fills in the connection strings for the local Docker services.
 
@@ -154,7 +154,7 @@ Passwords are hashed with Argon2id. Sessions are random tokens in an `HttpOnly` 
 
 With a mail server (`SMTP_ADDR`) accounts get more:
 
-- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment or upload videos. Accounts from before this feature count as confirmed.
+- **Confirmation of the email.** A new user gets a link for 24 hours. Until it is opened, the user can watch, like and subscribe, but not comment, write posts or upload videos. Accounts from before this feature count as confirmed.
 - **Reset of a password.** The link works for one hour and once, a new one cancels the old one, and the change ends all sessions. The answer is the same for an unknown email.
 - **Letters about safety:** the password was changed, somebody signed in from a new device. A browser is known by its cookie `device`, an application by the name of its device.
 
@@ -220,12 +220,12 @@ docker compose -f infra/compose.yaml exec moderation \
 curl -H "Authorization: Bearer $KEY" http://localhost:8090/v1/thresholds
 ```
 
-| Scope | Allows |
-| --- | --- |
-| `check` | send content for a check and read the result |
-| `review` | read the moderator queue and store decisions |
+| Scope       | Allows                                       |
+| ----------- | -------------------------------------------- |
+| `check`     | send content for a check and read the result |
+| `review`    | read the moderator queue and store decisions |
 | `configure` | change the client's own thresholds and rules |
-| `admin` | manage all clients and keys |
+| `admin`     | manage all clients and keys                  |
 
 The database keeps only the hash and the first characters of a key. A revoked key or a disabled client stops working at once. A client that exceeds its requests per minute gets `429` with `Retry-After`; all keys of a client share the limit. If the last `admin` key is lost, add another client with the same command.
 
@@ -252,30 +252,30 @@ To let the platform use the service in Docker, create a client with `--scopes ch
 
 A new analyzer implements the `Analyzer` interface in `moderation/internal/analysis` and is added to `loadModels` in `moderation/cmd/moderation/main.go`.
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `MODERATION_ADDR` | `:8090` | listen address |
-| `APP_ENV` | `development` | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`) |
-| `METRICS_ADDR` | | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed |
-| `LOG_FORMAT` | | `json` writes JSON logs also in development |
-| `PREPARE_ON_START` | `true` | `false` leaves the database, the migrations and the bucket to the command `moderation prepare`, which runs once before several copies start |
-| `MODERATION_SHUTDOWN_TIMEOUT_SECONDS` | `10` | graceful shutdown timeout |
-| `DATABASE_URL` | required | PostgreSQL connection string of its own database; the user must be allowed to create it |
-| `REDIS_URL` | required | Redis connection string |
-| `S3_ENDPOINT` | required | object storage address for the service |
-| `S3_PUBLIC_URL` | required | address that opens the bucket in the browsers of moderators; links to images are signed for it. In Docker it is the address of the site, `MODERATION_S3_PUBLIC_URL` changes it |
-| `S3_ACCESS_KEY`, `S3_SECRET_KEY` | required | storage credentials; the keys must be allowed to create the bucket |
-| `S3_BUCKET`, `S3_REGION` | `moderation`, `us-east-1` | bucket and region; a missing bucket is created at the start |
-| `MODERATION_SKIP_IMAGES` | `false` | `true` lets images pass without a check while there is no model for them; not allowed in production, no effect with `MODERATION_IMAGE_MODEL` |
-| `MODERATION_SKIP_AUDIO` | `false` | the same for sound and `MODERATION_SPEECH_MODEL` |
-| `MODERATION_TEXT_MODEL` | not set | directory with the text model, `/models/text` in Docker; without it only the rules check texts, and the service writes a warning at the start |
-| `MODERATION_TEXT_MODEL_THREADS` | `4` | threads for one run of the model |
-| `MODERATION_TEXT_MODEL_PARALLEL` | `1` | runs at the same time; the model may take threads × runs processor cores |
-| `MODERATION_IMAGE_MODEL` | not set | directory with the image model, `/models/image` in Docker; without it images wait for a moderator, and the service writes a warning at the start |
-| `MODERATION_IMAGE_MODEL_THREADS`, `MODERATION_IMAGE_MODEL_PARALLEL` | `4`, `1` | the same as for the text model. The two models do not wait for each other, so together they may take 8 cores; with fewer cores lower the threads, the service warns about it at the start |
-| `MODERATION_SPEECH_MODEL` | not set | directory with the speech model, `/models/speech` in Docker; without it sound waits for a moderator, and the service writes a warning at the start |
-| `MODERATION_SPEECH_MODEL_THREADS` | `4` | threads of the speech model. It works on one excerpt at a time |
-| `MODERATION_ONNX_RUNTIME` | `/lib/libonnxruntime.so.1.31.0` | ONNX Runtime library; the Docker image has it |
+| Variable                                                            | Default                         | Purpose                                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MODERATION_ADDR`                                                   | `:8090`                         | listen address                                                                                                                                                                            |
+| `APP_ENV`                                                           | `development`                   | `development` (text logs) or `production` (JSON logs, no passwords from `.env.example`)                                                                                                   |
+| `METRICS_ADDR`                                                      |                                 | address of the numbers for the [monitoring](docs/monitoring.md), for example `:9091`; empty turns them off. Keep this port closed                                                         |
+| `LOG_FORMAT`                                                        |                                 | `json` writes JSON logs also in development                                                                                                                                               |
+| `PREPARE_ON_START`                                                  | `true`                          | `false` leaves the database, the migrations and the bucket to the command `moderation prepare`, which runs once before several copies start                                               |
+| `MODERATION_SHUTDOWN_TIMEOUT_SECONDS`                               | `10`                            | graceful shutdown timeout                                                                                                                                                                 |
+| `DATABASE_URL`                                                      | required                        | PostgreSQL connection string of its own database; the user must be allowed to create it                                                                                                   |
+| `REDIS_URL`                                                         | required                        | Redis connection string                                                                                                                                                                   |
+| `S3_ENDPOINT`                                                       | required                        | object storage address for the service                                                                                                                                                    |
+| `S3_PUBLIC_URL`                                                     | required                        | address that opens the bucket in the browsers of moderators; links to images are signed for it. In Docker it is the address of the site, `MODERATION_S3_PUBLIC_URL` changes it            |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | required                        | storage credentials; the keys must be allowed to create the bucket                                                                                                                        |
+| `S3_BUCKET`, `S3_REGION`                                            | `moderation`, `us-east-1`       | bucket and region; a missing bucket is created at the start                                                                                                                               |
+| `MODERATION_SKIP_IMAGES`                                            | `false`                         | `true` lets images pass without a check while there is no model for them; not allowed in production, no effect with `MODERATION_IMAGE_MODEL`                                              |
+| `MODERATION_SKIP_AUDIO`                                             | `false`                         | the same for sound and `MODERATION_SPEECH_MODEL`                                                                                                                                          |
+| `MODERATION_TEXT_MODEL`                                             | not set                         | directory with the text model, `/models/text` in Docker; without it only the rules check texts, and the service writes a warning at the start                                             |
+| `MODERATION_TEXT_MODEL_THREADS`                                     | `4`                             | threads for one run of the model                                                                                                                                                          |
+| `MODERATION_TEXT_MODEL_PARALLEL`                                    | `1`                             | runs at the same time; the model may take threads × runs processor cores                                                                                                                  |
+| `MODERATION_IMAGE_MODEL`                                            | not set                         | directory with the image model, `/models/image` in Docker; without it images wait for a moderator, and the service writes a warning at the start                                          |
+| `MODERATION_IMAGE_MODEL_THREADS`, `MODERATION_IMAGE_MODEL_PARALLEL` | `4`, `1`                        | the same as for the text model. The two models do not wait for each other, so together they may take 8 cores; with fewer cores lower the threads, the service warns about it at the start |
+| `MODERATION_SPEECH_MODEL`                                           | not set                         | directory with the speech model, `/models/speech` in Docker; without it sound waits for a moderator, and the service writes a warning at the start                                        |
+| `MODERATION_SPEECH_MODEL_THREADS`                                   | `4`                             | threads of the speech model. It works on one excerpt at a time                                                                                                                            |
+| `MODERATION_ONNX_RUNTIME`                                           | `/lib/libonnxruntime.so.1.31.0` | ONNX Runtime library; the Docker image has it                                                                                                                                             |
 
 #### Text model
 
@@ -350,14 +350,14 @@ make ps                # service status
 make down              # stop (data volumes are kept)
 ```
 
-| Service | Local address | Notes |
-| --- | --- | --- |
-| Web client | http://localhost:3000 | nginx, proxies `/api` to the API server |
-| API server | http://localhost:8080 | `GET /healthz`, `GET /api/v1/version` |
-| Moderation service | http://localhost:8090 | `GET /healthz`, `/v1` needs an API key |
-| PostgreSQL | localhost:5432 | user, password and database from `.env` |
-| Redis | localhost:6379 | append-only persistence |
-| S3 (SeaweedFS) | http://localhost:8333 | buckets `media` and `moderation`, keys from `.env` |
+| Service            | Local address         | Notes                                              |
+| ------------------ | --------------------- | -------------------------------------------------- |
+| Web client         | http://localhost:3000 | nginx, proxies `/api` to the API server            |
+| API server         | http://localhost:8080 | `GET /healthz`, `GET /api/v1/version`              |
+| Moderation service | http://localhost:8090 | `GET /healthz`, `/v1` needs an API key             |
+| PostgreSQL         | localhost:5432        | user, password and database from `.env`            |
+| Redis              | localhost:6379        | append-only persistence                            |
+| S3 (SeaweedFS)     | http://localhost:8333 | buckets `media` and `moderation`, keys from `.env` |
 
 Docker from snap stops the containers with `operation not permitted`. Install [Docker from docker.com](https://docs.docker.com/engine/install/) or, only for development, set `NO_NEW_PRIVILEGES=false` in `.env`.
 
@@ -419,10 +419,10 @@ The feed of short videos keeps at most three players: the video on the screen an
 
 There are two versions, which can be installed side by side:
 
-| Version | `APP_VARIANT` | Addresses |
-| --- | --- | --- |
-| lumen dev | `development` | also `http://`, for a computer in the home network |
-| lumen-stream | not set | only `https://`, Android itself refuses the others |
+| Version      | `APP_VARIANT` | Addresses                                          |
+| ------------ | ------------- | -------------------------------------------------- |
+| lumen dev    | `development` | also `http://`, for a computer in the home network |
+| lumen-stream | not set       | only `https://`, Android itself refuses the others |
 
 The application asks for the address of the site at the first start, and the account tab changes it. `LUMEN_SERVER_URL` during the build sets the first address. The key of the session is encrypted by the phone (`expo-secure-store`), belongs to one address and is not sent to another one.
 
@@ -502,12 +502,12 @@ Update the moderation service before the worker: the old one refuses a request w
 
 **Quality.** Wrong, missed and extra words in recordings of real people, compared with their published texts:
 
-| Recording | Words | Errors |
-| --- | --- | --- |
-| Ukrainian, read sentences, three recordings of 12 sentences ([FLEURS](https://huggingface.co/datasets/google/fleurs), CC BY 4.0) | 198, 213, 230 | 5.1 %, 9.9 %, 7.4 % |
-| English, a talk ([Wikimedia UK](https://commons.wikimedia.org/wiki/File:An_update_from_Scots_Wikipedia,_from_Wikimedia_UK.webm), CC BY 3.0) | 553 | 3.1 % |
-| English, an information video ([UK Parliament](https://commons.wikimedia.org/wiki/File:Your_voice_in_UK_Parliament.webm), CC BY 3.0) | 286 | 0.7 % |
-| English, the first four minutes of a film ([Elephants Dream](https://commons.wikimedia.org/wiki/File:Elephants_Dream.ogv), CC BY-SA 2.5) | 107 | 42.1 % |
+| Recording                                                                                                                                   | Words         | Errors              |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------- | ------------------- |
+| Ukrainian, read sentences, three recordings of 12 sentences ([FLEURS](https://huggingface.co/datasets/google/fleurs), CC BY 4.0)            | 198, 213, 230 | 5.1 %, 9.9 %, 7.4 % |
+| English, a talk ([Wikimedia UK](https://commons.wikimedia.org/wiki/File:An_update_from_Scots_Wikipedia,_from_Wikimedia_UK.webm), CC BY 3.0) | 553           | 3.1 %               |
+| English, an information video ([UK Parliament](https://commons.wikimedia.org/wiki/File:Your_voice_in_UK_Parliament.webm), CC BY 3.0)        | 286           | 0.7 %               |
+| English, the first four minutes of a film ([Elephants Dream](https://commons.wikimedia.org/wiki/File:Elephants_Dream.ogv), CC BY-SA 2.5)    | 107           | 42.1 %              |
 
 So clear speech is readable, names are often wrong, and the dialogue of a film is not. The Ukrainian recordings are read aloud by men; ordinary Ukrainian talk was not measured and is probably worse. Numbers written in another way ("11" and "eleven") count as errors. Of eleven pieces of music ten got no subtitles; the other one got four invented lines.
 
@@ -542,6 +542,16 @@ The pages `/studio/stats` and `/studio/videos/{id}/stats` show how a channel and
 - **Privacy**: nobody but the author gets the statistics; for others, moderators included, the answer is 404. The author never sees who watched. Watch time, the average share and retention need at least 5 different viewers besides the author. The same rule hides small groups: a source, an hour, a day of the week, a video in the table. When the hidden groups together have fewer than 5 people, the next smallest group is hidden too, so nobody finds the number by subtraction. A text of the search is shown when at least 5 different people typed it. Comparing many own periods can still narrow a group down, because the number of views of a day is not hidden.
 - **Speed**: one query reads the views of the period, and the rest is counted in memory. With 150 000 events of one channel the answer takes about 0.3 s, so nothing is counted beforehand.
 
+### Community posts
+
+An author writes posts between videos: a text with up to 4 images and a card of an own video, or a poll with 2–5 answers. They are on the tab “Спільнота” of the channel (`/channels/:id/community`) and, for subscribers, on `/community`. Likes and comments with replies are the same ones as under a video: a row of `comments` belongs either to a video or to a post.
+
+- **Check before others see it.** Every saved text is a new version (`post_versions`). Others see the last approved one, the author sees the newest with its state. The worker sends the text, every answer and every image of a version in one check, so a post is approved or hidden as a whole. The moderation service did not change for this: a post is only another set of texts and images. Reasons, appeals, reports and the queue work as for a video.
+- **Images.** The browser sends a JPEG, PNG or WebP file up to 10 MiB straight to the storage. FFmpeg in the worker makes a JPEG of at most 1600 px and 1 MiB without metadata, so the place of a photo does not leak, and the original is deleted. The links are signed. A link that somebody has already received works for up to about an hour after a post is hidden; the files of a deleted post are deleted at once. A file that no post uses is deleted after a day.
+- **Polls.** One person has one vote, and the primary key of `post_votes` keeps it so for parallel requests. The numbers come after the vote; the API never tells who has voted. The answers cannot change after the first publication.
+- **Limits.** 10 posts a day for a channel, deleted ones count too; 30 edits and 60 images an hour.
+- **Notifications.** Subscribers get one about the first publication of a post. “Налаштування” has a switch for them, which does not touch the news about videos.
+
 ### Notifications and live updates
 
 The worker stores notifications: for an author about a published, rejected or failed video, a rejected comment, the answer to an appeal and a new comment under a video, for a user whose comment is answered, for subscribers about the first publication of a video. An author of a video who is also the answered user gets one notification. They are deleted after 90 days.
@@ -574,25 +584,25 @@ One video and one comment stay in the moderator queue on purpose, and one commen
 
 The files are not in the repository. The command takes them from the addresses in `backend/cmd/demo/catalog.go`, checks their SHA-256 and keeps them in the cache folder of the user (`~/.cache/lumen-stream-demo`). The excerpts are shortened, scaled down to 720p and converted, and the description of every video names the author and the licence:
 
-| Film | Author | License |
-| --- | --- | --- |
-| [Sintel, trailer](https://durian.blender.org/sharing/) | © copyright Blender Foundation, durian.blender.org | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| [Elephants Dream](https://orange.blender.org/blog/creative-commons-license-2/) | © copyright 2006, Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/) |
-| [Zooming onto the galaxies NGC 1512 and NGC 1510](https://esahubble.org/videos/heic1712a/) | ESA/Hubble, Digitized Sky Survey, Nick Risinger (skysurvey.org) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Dancing Raisins](https://commons.wikimedia.org/wiki/File:Dancing_Raisins.webm) | Martin.Zapletal | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Frozen drop](https://commons.wikimedia.org/wiki/File:Frozen_drop.webm) | Maxim Bilovitskiy | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Additive colors](https://commons.wikimedia.org/wiki/File:Additive_colors.ogv) | Zátonyi Sándor (Fizped) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| [Tomato Juice Rainbow](https://commons.wikimedia.org/wiki/File:Tomato_Juice_Rainbow.webm) | Martin.Zapletal | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [2015-09-25-Fähre-Bamberg](https://commons.wikimedia.org/wiki/File:2015-09-25-F%C3%A4hre-Bamberg.webm) | Ermell | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
-| [Great Seto Bridge - Aug 17 2017](https://commons.wikimedia.org/wiki/File:Great_Seto_Bridge_-_Aug_17_2017.webm) | Nesnad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Sagano Scenic Railway - Aug 2017](https://commons.wikimedia.org/wiki/File:Sagano_Scenic_Railway_-_Aug_2017.webm) | Nesnad | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Tour de France 2023 - franchissement de la Garonne à Langon - Peloton](https://commons.wikimedia.org/wiki/File:Tour_de_France_2023_-_franchissement_de_la_Garonne_%C3%A0_Langon_-_Peloton.webm) | Philh-591 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [How to crochet sl st turning into ch](https://commons.wikimedia.org/wiki/File:How_to_crochet_sl_st_turning_into_ch.webm) | Bastique | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [Cooking Salmon 20200410 141528](https://commons.wikimedia.org/wiki/File:Cooking_Salmon_20200410_141528.webm) | Edvaldo LL Souza | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
-| [Cuisine au wok au Sun Sep (Beynost)](https://commons.wikimedia.org/wiki/File:Cuisine_au_wok_au_Sun_Sep_%28Beynost%29.webm) | Benoît Prieur | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| [A grazing horse at the Écomusée de la Bintinais](https://commons.wikimedia.org/wiki/File:A_grazing_horse_at_the_%C3%89comus%C3%A9e_de_la_Bintinais.webm) | Seb35 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| [Cat behaviour - self-grooming](https://commons.wikimedia.org/wiki/File:Cat_behaviour_-_self-grooming.webm) | Learnerktm | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| [German shepherd eating apple (1)](https://commons.wikimedia.org/wiki/File:German_shepherd_eating_apple_%281%29.webm) | Shadster | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| Film                                                                                                                                                                                             | Author                                                                                          | License                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [Sintel, trailer](https://durian.blender.org/sharing/)                                                                                                                                           | © copyright Blender Foundation, durian.blender.org                                              | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)       |
+| [Elephants Dream](https://orange.blender.org/blog/creative-commons-license-2/)                                                                                                                   | © copyright 2006, Blender Foundation / Netherlands Media Art Institute / www.elephantsdream.org | [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/)       |
+| [Zooming onto the galaxies NGC 1512 and NGC 1510](https://esahubble.org/videos/heic1712a/)                                                                                                       | ESA/Hubble, Digitized Sky Survey, Nick Risinger (skysurvey.org)                                 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Dancing Raisins](https://commons.wikimedia.org/wiki/File:Dancing_Raisins.webm)                                                                                                                  | Martin.Zapletal                                                                                 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Frozen drop](https://commons.wikimedia.org/wiki/File:Frozen_drop.webm)                                                                                                                          | Maxim Bilovitskiy                                                                               | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Additive colors](https://commons.wikimedia.org/wiki/File:Additive_colors.ogv)                                                                                                                   | Zátonyi Sándor (Fizped)                                                                         | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)       |
+| [Tomato Juice Rainbow](https://commons.wikimedia.org/wiki/File:Tomato_Juice_Rainbow.webm)                                                                                                        | Martin.Zapletal                                                                                 | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [2015-09-25-Fähre-Bamberg](https://commons.wikimedia.org/wiki/File:2015-09-25-F%C3%A4hre-Bamberg.webm)                                                                                           | Ermell                                                                                          | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)       |
+| [Great Seto Bridge - Aug 17 2017](https://commons.wikimedia.org/wiki/File:Great_Seto_Bridge_-_Aug_17_2017.webm)                                                                                  | Nesnad                                                                                          | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Sagano Scenic Railway - Aug 2017](https://commons.wikimedia.org/wiki/File:Sagano_Scenic_Railway_-_Aug_2017.webm)                                                                                | Nesnad                                                                                          | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Tour de France 2023 - franchissement de la Garonne à Langon - Peloton](https://commons.wikimedia.org/wiki/File:Tour_de_France_2023_-_franchissement_de_la_Garonne_%C3%A0_Langon_-_Peloton.webm) | Philh-591                                                                                       | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [How to crochet sl st turning into ch](https://commons.wikimedia.org/wiki/File:How_to_crochet_sl_st_turning_into_ch.webm)                                                                        | Bastique                                                                                        | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [Cooking Salmon 20200410 141528](https://commons.wikimedia.org/wiki/File:Cooking_Salmon_20200410_141528.webm)                                                                                    | Edvaldo LL Souza                                                                                | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| [Cuisine au wok au Sun Sep (Beynost)](https://commons.wikimedia.org/wiki/File:Cuisine_au_wok_au_Sun_Sep_%28Beynost%29.webm)                                                                      | Benoît Prieur                                                                                   | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)   |
+| [A grazing horse at the Écomusée de la Bintinais](https://commons.wikimedia.org/wiki/File:A_grazing_horse_at_the_%C3%89comus%C3%A9e_de_la_Bintinais.webm)                                        | Seb35                                                                                           | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)   |
+| [Cat behaviour - self-grooming](https://commons.wikimedia.org/wiki/File:Cat_behaviour_-_self-grooming.webm)                                                                                      | Learnerktm                                                                                      | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)       |
+| [German shepherd eating apple (1)](https://commons.wikimedia.org/wiki/File:German_shepherd_eating_apple_%281%29.webm)                                                                            | Shadster                                                                                        | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
 ### Similar videos
 
@@ -606,11 +616,11 @@ The home page is a feed of ordinary videos, `GET /feed`; [short ones](#short-vid
 
 Every ten places are filled in the same way. When a list ends, the next one takes its places:
 
-| Places | Videos |
-| --- | --- |
-| 7 of 10 | the largest sum of similarities to everything the user has voted for, the code that the evaluation below measures |
-| 2 of 10 | similar to each of the last three votes, so one more like is visible even after a thousand others |
-| 1 of 10 | new videos, at most 14 days old and with fewer than 3 votes, the topics of the user first |
+| Places   | Videos                                                                                                            |
+| -------- | ----------------------------------------------------------------------------------------------------------------- |
+| 7 of 10  | the largest sum of similarities to everything the user has voted for, the code that the evaluation below measures |
+| 2 of 10  | similar to each of the last three votes, so one more like is visible even after a thousand others                 |
+| 1 of 10  | new videos, at most 14 days old and with fewer than 3 votes, the topics of the user first                         |
 | the rest | popular videos: by votes of the last 30 days, then by all votes, by views and by date; favourite categories first |
 
 - **Guests and new users** have no votes, so they get the popular and the new videos.
@@ -676,13 +686,13 @@ read -rs REVIEWS_OWNER_PASSWORD && export REVIEWS_OWNER_PASSWORD   # at least 10
 go run .   # http://localhost:8070, the page of the owner is /owner with any user name
 ```
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `REVIEWS_ADDR` | `127.0.0.1:8070` | listen address |
-| `REVIEWS_DATA_DIR` | `data` | directory for the reviews and photos |
-| `REVIEWS_MODERATION_URL` | `http://localhost:8090` | address of the moderation service |
-| `REVIEWS_MODERATION_KEY` | required | API key with the scopes `check,review` |
-| `REVIEWS_OWNER_PASSWORD` | required | password for the page `/owner` |
+| Variable                 | Default                 | Purpose                                |
+| ------------------------ | ----------------------- | -------------------------------------- |
+| `REVIEWS_ADDR`           | `127.0.0.1:8070`        | listen address                         |
+| `REVIEWS_DATA_DIR`       | `data`                  | directory for the reviews and photos   |
+| `REVIEWS_MODERATION_URL` | `http://localhost:8090` | address of the moderation service      |
+| `REVIEWS_MODERATION_KEY` | required                | API key with the scopes `check,review` |
+| `REVIEWS_OWNER_PASSWORD` | required                | password for the page `/owner`         |
 
 The password goes with every request to `/owner`, so outside of localhost the site needs HTTPS. Photos are published as they are, together with their EXIF data.
 

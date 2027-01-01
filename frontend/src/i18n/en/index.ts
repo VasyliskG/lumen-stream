@@ -4,6 +4,7 @@ import { admin } from './admin.ts';
 import { auth } from './auth.tsx';
 import { catalog } from './catalog.tsx';
 import { common } from './common.ts';
+import { community } from './community.ts';
 import { format } from './format.ts';
 import { history } from './history.ts';
 import { interests } from './interests.tsx';
@@ -24,6 +25,7 @@ export const messages: Messages = {
   watch,
   social,
   shorts,
+  community,
   playlists,
   history,
   interests,

@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Comment } from '../api/client.ts';
 import {
   commentsQuery,
@@ -7,6 +7,7 @@ import {
   reload,
   repliesKey,
   threadsKey,
+  type Subject,
 } from '../api/queries.ts';
 import { openStream } from '../live/stream.ts';
 import { useVisible } from '../live/useLive.ts';
@@ -14,16 +15,18 @@ import { useVisible } from '../live/useLive.ts';
 const pollInterval = 30_000;
 
 /**
- * The comments of a video. New ones of other people do not get into the list by
+ * The comments on a video or a post. New ones of other people do not get into the list by
  * themselves, because they would move the text that the user reads or writes.
  * Guests have no stream and see them after a reload. Open threads read their
  * replies again after the same signal.
  */
-export function useComments(videoId: string, userId: string | undefined) {
+export function useComments({ kind, id }: Subject, userId: string | undefined) {
+  // The caller may make the object anew every time, and the stream must stay open.
+  const subject = useMemo(() => ({ kind, id }), [kind, id]);
   const queryClient = useQueryClient();
   const isVisible = useVisible();
-  const list = useInfiniteQuery(commentsQuery(videoId));
-  const { data: latest, refetch } = useQuery({ ...latestCommentsQuery(videoId), enabled: false });
+  const list = useInfiniteQuery(commentsQuery(subject));
+  const { data: latest, refetch } = useQuery({ ...latestCommentsQuery(subject), enabled: false });
   const [isShowing, setShowing] = useState(false);
 
   // A hidden tab gives its connection back, see shareStream.
@@ -31,13 +34,13 @@ export function useComments(videoId: string, userId: string | undefined) {
     if (!userId || !isVisible) return undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     // The first request may be older than the signal, so it is not waited for.
-    const { queryKey } = latestCommentsQuery(videoId);
+    const { queryKey } = latestCommentsQuery(subject);
     const refresh = () => {
       void queryClient.cancelQueries({ queryKey }).then(() => refetch());
-      void reload(queryClient, repliesKey(videoId));
-      void reload(queryClient, threadsKey(videoId));
+      void reload(queryClient, repliesKey(subject));
+      void reload(queryClient, threadsKey(subject));
     };
-    const close = openStream(`/videos/${videoId}/comments/stream`, {
+    const close = openStream(`/${kind}s/${id}/comments/stream`, {
       onEvent: refresh,
       onLive: (live) => {
         clearInterval(timer);
@@ -49,7 +52,7 @@ export function useComments(videoId: string, userId: string | undefined) {
       clearInterval(timer);
       close();
     };
-  }, [queryClient, videoId, userId, isVisible, refetch]);
+  }, [queryClient, kind, id, subject, userId, isVisible, refetch]);
 
   const latestById = new Map((userId ? latest?.items : undefined)?.map((item) => [item.id, item]));
   const comments = new Map<string, Comment>();
@@ -79,7 +82,7 @@ export function useComments(videoId: string, userId: string | undefined) {
     setShowing(true);
     const { data, isSuccess } = await list.refetch();
     const first = data?.pages[0];
-    if (isSuccess && first) queryClient.setQueryData(latestCommentsQuery(videoId).queryKey, first);
+    if (isSuccess && first) queryClient.setQueryData(latestCommentsQuery(subject).queryKey, first);
     setShowing(false);
   }
 
