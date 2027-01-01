@@ -35,6 +35,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
 	"github.com/VasyliskG/lumen-stream/backend/internal/letter"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation"
+	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/backend/internal/notification"
 	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 	"github.com/VasyliskG/lumen-stream/backend/internal/playlist"
@@ -142,6 +143,8 @@ func serve(ctx context.Context, cfg config.Config) error {
 	} else {
 		logger.Warn("SMTP_ADDR is not set: nobody has to confirm an email, and a forgotten password cannot be reset")
 	}
+
+	go monitor.Serve(ctx, cfg.MetricsAddr, logger)
 
 	srv := &http.Server{
 		Addr: cfg.Addr,

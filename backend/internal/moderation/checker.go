@@ -77,7 +77,7 @@ func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) erro
 
 	content, err := c.begin(ctx, event)
 	if errors.Is(err, errStale) {
-		log.Info("skip the check", "reason", err)
+		log.InfoContext(ctx, "skip the check", "reason", err)
 		return nil
 	}
 	if err != nil {
@@ -107,7 +107,7 @@ func (c *Checker) HandleVideo(ctx context.Context, payload json.RawMessage) erro
 func (c *Checker) checkSeen(ctx context.Context, event outbox.VideoEvent, v content, log *slog.Logger) (outcome, error) {
 	result, err := c.check(ctx, event, v)
 	if errors.Is(err, ErrContent) {
-		log.Error("the video needs a moderator", "error", err)
+		log.ErrorContext(ctx, "the video needs a moderator", "error", err)
 		return notChecked(videoReasons), nil
 	}
 	if err != nil {
@@ -120,13 +120,13 @@ func (c *Checker) checkSeen(ctx context.Context, event outbox.VideoEvent, v cont
 func (c *Checker) conclude(ctx context.Context, event outbox.VideoEvent, result outcome, log *slog.Logger) error {
 	err := c.finish(ctx, event, result)
 	if errors.Is(err, errStale) {
-		log.Info("ignore the verdict", "reason", err)
+		log.InfoContext(ctx, "ignore the verdict", "reason", err)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	log.Info("video checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
+	log.InfoContext(ctx, "video checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
 	return nil
 }
 

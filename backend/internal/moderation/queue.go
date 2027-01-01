@@ -169,7 +169,7 @@ func (s *Queue) List(
 			if check, ok := checks[*r.ExternalID]; ok {
 				item.addDetails(check)
 			} else {
-				s.logger.Warn("the moderation service does not know a check", "check", r.ID, "external", *r.ExternalID)
+				s.logger.WarnContext(ctx, "the moderation service does not know a check", "check", r.ID, "external", *r.ExternalID)
 			}
 		}
 		for _, excerpt := range excerpts {
@@ -250,7 +250,7 @@ func (s *Queue) details(
 // unavailable hides the reason from the moderator and keeps it in the log.
 func unavailable(ctx context.Context, logger *slog.Logger, err error) error {
 	if !errors.Is(ctx.Err(), context.Canceled) { // otherwise the moderator has left, and nothing is broken
-		logger.Error("moderation request failed", "error", err)
+		logger.ErrorContext(ctx, "moderation request failed", "error", err)
 	}
 	return ErrUnavailable
 }
@@ -399,7 +399,7 @@ func (s *Queue) Decide(ctx context.Context, moderatorID, id uuid.UUID, outcome V
 		stored, err = s.client.Decide(callCtx, *check.ExternalID, wanted)
 		if errors.Is(err, errUnknownCheck) {
 			// The content would wait forever, so the platform decides alone.
-			s.logger.Warn("the decision is not saved in the moderation service", "check", id, "error", err)
+			s.logger.WarnContext(ctx, "the decision is not saved in the moderation service", "check", id, "error", err)
 			stored = wanted
 		} else if err != nil {
 			return unavailable(ctx, s.logger, err)
@@ -434,7 +434,7 @@ func (s *Queue) decideAudio(
 	for _, excerpt := range audio {
 		stored, err := s.client.Decide(ctx, excerpt.ExternalID, decision)
 		if errors.Is(err, errUnknownCheck) || err == nil && stored != decision {
-			s.logger.Warn("the decision about the sound is not saved in the moderation service",
+			s.logger.WarnContext(ctx, "the decision about the sound is not saved in the moderation service",
 				"check", id, "external", excerpt.ExternalID, "error", err)
 			continue
 		}

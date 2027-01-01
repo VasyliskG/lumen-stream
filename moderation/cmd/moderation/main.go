@@ -35,6 +35,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/moderation/internal/config"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/database"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/httpapi"
+	"github.com/VasyliskG/lumen-stream/moderation/internal/monitor"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/nsfw"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/onnx"
 	"github.com/VasyliskG/lumen-stream/moderation/internal/policy"
@@ -132,6 +133,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		logger.Warn("MODERATION_SKIP_AUDIO is on: sound passes without a check")
 	}
 	settings := policy.NewService(pool)
+	go monitor.Serve(ctx, cfg.MetricsAddr, logger)
 
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
@@ -186,19 +188,20 @@ func prepare(ctx context.Context, cfg config.Config) error {
 func loadModels(cfg config.Config, logger *slog.Logger) (*analysis.Dispatcher, error) {
 	var analyzers []analysis.Analyzer
 	cores := 0
-	report := func(name string, model onnx.Config, started time.Time) {
+	report := func(name string, model onnx.Config, started time.Time, memory int64) {
+		monitor.ModelMemory(name, memory)
 		cores += model.Threads * model.Parallel
 		logger.Info("the model is ready", "analyzer", name, "threads", model.Threads,
 			"parallel", model.Parallel, "took", time.Since(started))
 	}
 	add := func(name string, model onnx.Config, load func() (analysis.Analyzer, error)) error {
-		started := time.Now()
+		started, memory := time.Now(), monitor.Memory()
 		analyzer, err := load()
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
 		analyzers = append(analyzers, analyzer)
-		report(analyzer.Name(), model, started)
+		report(analyzer.Name(), model, started, memory)
 		return nil
 	}
 
@@ -220,13 +223,13 @@ func loadModels(cfg config.Config, logger *slog.Logger) (*analysis.Dispatcher, e
 	if cfg.SpeechModel.Dir == "" {
 		logger.Warn("MODERATION_SPEECH_MODEL is not set: nothing listens to sound")
 	} else {
-		started := time.Now()
+		started, memory := time.Now(), monitor.Memory()
 		recognizer, err := speech.Load(cfg.SpeechModel)
 		if err != nil {
 			return nil, fmt.Errorf("MODERATION_SPEECH_MODEL: %w", err)
 		}
 		transcriber = recognizer
-		report(recognizer.Name(), cfg.SpeechModel, started)
+		report(recognizer.Name(), cfg.SpeechModel, started, memory)
 	}
 	if available := runtime.GOMAXPROCS(0); cores > available {
 		logger.Warn("the models may take more processor cores than there are, so they will slow each other down",

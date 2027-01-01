@@ -51,7 +51,7 @@ func (c *Checker) queueAudio(ctx context.Context, event outbox.VideoEvent, log *
 		return outbox.Add(ctx, tx, outbox.VideoAudioQueued, event)
 	})
 	if errors.Is(err, errStale) {
-		log.Info("skip the sound", "reason", err)
+		log.InfoContext(ctx, "skip the sound", "reason", err)
 		return nil
 	}
 	return err
@@ -75,7 +75,7 @@ func (c *Checker) HandleVideoAudio(ctx context.Context, payload json.RawMessage)
 		err = c.checkAudio(ctx, event, log)
 	}
 	if errors.Is(err, errStale) {
-		log.Info("skip the sound", "reason", err)
+		log.InfoContext(ctx, "skip the sound", "reason", err)
 		return nil
 	}
 	if err != nil {
@@ -121,7 +121,7 @@ func (c *Checker) checkAudio(ctx context.Context, event outbox.VideoEvent, log *
 		}
 		result, err := c.listen(ctx, event, e, dir)
 		if errors.Is(err, ErrContent) {
-			log.Error("the sound needs a moderator", "start", e.startMs, "error", err)
+			log.ErrorContext(ctx, "the sound needs a moderator", "start", e.startMs, "error", err)
 			result = notChecked(videoReasons)
 		} else if err != nil {
 			return fmt.Errorf("check the sound of the video %s from %d ms: %w", event.VideoID, e.startMs, err)

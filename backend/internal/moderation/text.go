@@ -27,7 +27,7 @@ func (c *Checker) checkTexts(ctx context.Context, s submission) error {
 
 	items, err := s.begin(ctx)
 	if errors.Is(err, errStale) {
-		log.Info("skip the check", "reason", err)
+		log.InfoContext(ctx, "skip the check", "reason", err)
 		return nil
 	}
 	if err != nil {
@@ -36,7 +36,7 @@ func (c *Checker) checkTexts(ctx context.Context, s submission) error {
 
 	result, err := c.send(ctx, fmt.Sprintf("%s:%s", s.kind, s.id), s.version, items, s.reasons)
 	if errors.Is(err, ErrContent) {
-		log.Error("the content needs a moderator", "error", err)
+		log.ErrorContext(ctx, "the content needs a moderator", "error", err)
 		result = notChecked(s.reasons)
 	} else if err != nil {
 		return fmt.Errorf("check %s %s: %w", s.kind, s.id, err)
@@ -44,13 +44,13 @@ func (c *Checker) checkTexts(ctx context.Context, s submission) error {
 
 	err = s.finish(ctx, result)
 	if errors.Is(err, errStale) {
-		log.Info("ignore the verdict", "reason", err)
+		log.InfoContext(ctx, "ignore the verdict", "reason", err)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	log.Info("content checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
+	log.InfoContext(ctx, "content checked", "verdict", result.verdict, "check", result.checkID, "categories", result.categories)
 	return nil
 }
 

@@ -11,6 +11,10 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/logs"
+	"github.com/VasyliskG/lumen-stream/backend/internal/monitor"
+	"github.com/VasyliskG/lumen-stream/backend/internal/outbox"
 )
 
 const (
@@ -101,6 +105,11 @@ func (c *Consumer) createGroup(ctx context.Context) error {
 func (c *Consumer) handle(ctx context.Context, m redis.XMessage) error {
 	log := c.Logger.With("stream", c.Stream, "message", m.ID)
 	payload, _ := m.Values["payload"].(string)
+	// The lines of the handler get the number of the request that has made the event.
+	if id := outbox.RequestID([]byte(payload)); id != "" {
+		ctx = logs.WithRequest(ctx, id)
+	}
+	started := time.Now()
 
 	stop := c.keep(ctx, m.ID)
 	err := c.Handler(ctx, json.RawMessage(payload))
@@ -114,14 +123,19 @@ func (c *Consumer) handle(ctx context.Context, m redis.XMessage) error {
 		if countErr != nil {
 			return countErr
 		}
-		log.Error("handle event", "error", err, "try", tries)
+		log.ErrorContext(ctx, "handle event", "error", err, "try", tries, "payload", payload)
 		if tries < c.Deliveries {
+			monitor.Event(c.Stream, c.Group, monitor.EventRepeated)
 			return nil
 		}
 		dead := &redis.XAddArgs{Stream: c.Stream + ":dead", MaxLen: 1000, Approx: true, Values: []any{"payload", payload, "error", err.Error()}}
 		if err := c.Redis.XAdd(ctx, dead).Err(); err != nil {
 			return fmt.Errorf("move to the dead stream: %w", err)
 		}
+		monitor.Event(c.Stream, c.Group, monitor.EventDead)
+	} else {
+		monitor.Event(c.Stream, c.Group, monitor.EventDone)
+		log.InfoContext(ctx, "event handled", "took", time.Since(started).Round(time.Millisecond))
 	}
 	if err := c.Redis.XAck(ctx, c.Stream, c.Group, m.ID).Err(); err != nil {
 		return fmt.Errorf("confirm message: %w", err)

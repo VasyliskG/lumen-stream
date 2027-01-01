@@ -10,6 +10,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/VasyliskG/lumen-stream/backend/internal/logs"
 )
 
 // Topic names an event.
@@ -132,12 +134,13 @@ func AddVideoStatus(ctx context.Context, tx pgx.Tx, event VideoStatusEvent) erro
 	return Add(ctx, tx, VideoStatusChanged, event)
 }
 
-// Add stores an event in the transaction.
+// Add stores an event in the transaction, together with the number of the request.
 func Add(ctx context.Context, tx pgx.Tx, topic Topic, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("encode event %s: %w", topic, err)
 	}
+	body = withRequest(body, logs.Request(ctx))
 	if _, err := tx.Exec(ctx, "INSERT INTO outbox_events (topic, payload) VALUES ($1, $2)", string(topic), body); err != nil {
 		return fmt.Errorf("store event %s: %w", topic, err)
 	}
