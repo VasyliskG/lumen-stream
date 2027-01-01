@@ -70,7 +70,7 @@ watch() {
   list=$(as "$1" GET "$hls/master.m3u8" | grep -m 1 '\.m3u8$')
   segment=$(as "$1" GET "$hls/$list" | grep -m 1 '^http')
   curl -fsS -o "$work/segment" "$segment"
-  [[ $(head -c 1 "$work/segment") == G ]] # MPEG-TS starts with 0x47
+  grep -q moof "$work/segment" # a fragment of MP4
 }
 
 # The pods that convert a video now, one line for each FFmpeg.

@@ -83,7 +83,11 @@ INSERT INTO video_tags (video_id, tag_id)
 SELECT sqlc.arg(video_id), t.id FROM tags t WHERE t.name = ANY (sqlc.arg(names)::text[]);
 
 -- name: ListUnprocessed :many
-SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id;
+-- The conversion goes on after the first quality, when the video has left these statuses.
+SELECT v.id FROM videos v
+WHERE v.status IN ('uploaded', 'processing')
+   OR EXISTS (SELECT 1 FROM transcode_jobs j WHERE j.video_id = v.id AND j.status IN ('queued', 'running'))
+ORDER BY v.created_at, v.id;
 
 -- name: LockQueue :exec
 -- Two workers choose the next video one after another, otherwise both could take
@@ -100,7 +104,7 @@ WITH jobs AS (
            j.status = 'running' AND j.updated_at > now() - sqlc.arg(lease)::interval AS is_active
     FROM videos v
     JOIN transcode_jobs j ON j.video_id = v.id
-    WHERE v.status IN ('uploaded', 'processing') AND j.status IN ('queued', 'running')
+    WHERE j.status IN ('queued', 'running')
 ), authors AS (
     SELECT channel_id, min(updated_at) AS waits_since
     FROM jobs
@@ -158,7 +162,22 @@ UPDATE videos SET width = $2, height = $3, is_short = $4 WHERE id = $1 AND width
 DELETE FROM video_renditions WHERE video_id = $1;
 
 -- name: AddRendition :exec
-INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALUES ($1, $2, $3, $4);
+INSERT INTO video_renditions (video_id, height, codec, codecs, bitrate_kbps, playlist_key)
+VALUES ($1, $2, $3, $4, $5, $6);
+
+-- name: ListOldFormat :many
+-- Videos with segments in MPEG-TS that nothing else works on now.
+SELECT v.id FROM videos v
+JOIN transcode_jobs j ON j.video_id = v.id
+WHERE j.status = 'done'
+  AND EXISTS (SELECT 1 FROM video_renditions r WHERE r.video_id = v.id AND r.codecs IS NULL)
+ORDER BY v.created_at, v.id;
+
+-- name: ReplaceFiles :execrows
+-- No row means that the quality is gone or has other files already.
+UPDATE video_renditions SET playlist_key = sqlc.arg(new_key), codecs = sqlc.arg(codecs)::text
+WHERE video_id = sqlc.arg(video_id) AND height = sqlc.arg(height) AND codec = sqlc.arg(codec)
+  AND playlist_key = sqlc.arg(old_key);
 
 -- name: GetWatchable :one
 -- Everyone sees published videos. Their author and moderators also see the ones
@@ -183,6 +202,6 @@ WHERE v.id = sqlc.arg(id)
            AND (c.owner_id = sqlc.narg(viewer_id) OR sqlc.arg(is_moderator)::boolean)));
 
 -- name: ListRenditions :many
-SELECT height, bitrate_kbps, playlist_key FROM video_renditions
+SELECT height, codec, codecs, bitrate_kbps, playlist_key FROM video_renditions
 WHERE video_id = $1
-ORDER BY height DESC;
+ORDER BY codec DESC, height DESC;

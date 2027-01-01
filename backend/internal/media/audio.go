@@ -41,10 +41,10 @@ func audioArgs(path string) []string {
 	}
 }
 
-// Sound cuts the sound of a file with segments that Convert has made. The result is
+// Sound cuts the sound of a file with all the segments of one quality. The result is
 // empty for a video without sound.
 func Sound(ctx context.Context, path, dir string) ([]Excerpt, error) {
-	limits := []string{"-v", "error", "-protocol_whitelist", "file", "-format_whitelist", "mpegts"}
+	limits := []string{"-v", "error", "-protocol_whitelist", "file", "-format_whitelist", segmentFormats}
 	found, err := run(ctx, "ffprobe", append(limits,
 		"-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", path)...)
 	if err != nil {

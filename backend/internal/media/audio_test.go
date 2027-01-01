@@ -71,10 +71,7 @@ func TestConvertKeepsTheTimeOfSound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(t.Context(), source, info, t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	out := convert(t, source, info)
 	if len(out.Audio) != 1 {
 		t.Fatalf("excerpts = %v", out.Audio)
 	}

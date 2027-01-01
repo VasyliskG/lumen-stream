@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/VasyliskG/lumen-stream/backend/internal/media"
 	"github.com/VasyliskG/lumen-stream/backend/internal/video/videodb"
 )
 
@@ -132,20 +132,28 @@ func (s *Service) MasterPlaylist(ctx context.Context, viewer Viewer, id uuid.UUI
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-INDEPENDENT-SEGMENTS\n")
 	for _, r := range renditions {
 		// The bitrate is a limit for a two-second window, so the peak is close to it.
-		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d,NAME=\"%dp\"\n%d.m3u8\n",
-			(r.BitrateKbps+audioKbps)*1000, r.Height, r.Height)
+		fmt.Fprintf(&b, "#EXT-X-STREAM-INF:BANDWIDTH=%d", (r.BitrateKbps+audioKbps)*1000)
+		if r.Codecs != nil {
+			fmt.Fprintf(&b, ",CODECS=%q", *r.Codecs)
+		}
+		fmt.Fprintf(&b, ",NAME=\"%dp\"\n%s.m3u8\n", r.Height, renditionName(r.Height, r.Codec))
 	}
 	return b.String(), nil
 }
 
-// Playlist returns the segments of one quality with signed links.
-func (s *Service) Playlist(ctx context.Context, viewer Viewer, id uuid.UUID, quality int16) (string, error) {
+func renditionName(height int16, codec string) string {
+	return media.Rendition{Codec: media.Codec(codec), Quality: int(height)}.Name()
+}
+
+// Playlist returns the segments of one quality with signed links. The name is the one from
+// the main playlist, without the extension.
+func (s *Service) Playlist(ctx context.Context, viewer Viewer, id uuid.UUID, name string) (string, error) {
 	renditions, err := s.renditions(ctx, viewer, id)
 	if err != nil {
 		return "", err
 	}
 	for _, r := range renditions {
-		if r.Height == quality {
+		if renditionName(r.Height, r.Codec) == name {
 			return s.signPlaylist(ctx, r.PlaylistKey)
 		}
 	}
@@ -176,6 +184,14 @@ func (s *Service) signPlaylist(ctx context.Context, key string) (string, error) 
 	lines := strings.Split(string(stored), "\n")
 	for i, line := range lines {
 		line = strings.TrimSpace(line)
+		if before, name, after, ok := cutInit(line); ok {
+			link, err := s.files.DownloadURL(ctx, folder+name, segmentTTL)
+			if err != nil {
+				return "", err
+			}
+			lines[i] = before + link + after
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -186,16 +202,14 @@ func (s *Service) signPlaylist(ctx context.Context, key string) (string, error) 
 	return strings.Join(lines, "\n"), nil
 }
 
-// ParsePlaylistName reads names like "720.m3u8". The master playlist has the
-// quality 0.
-func ParsePlaylistName(name string) (quality int16, ok bool) {
-	base, found := strings.CutSuffix(name, ".m3u8")
+// cutInit finds the name of the file with the properties of the stream, which stands in a
+// tag and not on its own line.
+func cutInit(line string) (before, name, after string, ok bool) {
+	const tag = `#EXT-X-MAP:URI="`
+	rest, found := strings.CutPrefix(line, tag)
 	if !found {
-		return 0, false
+		return "", "", "", false
 	}
-	if base == "master" {
-		return 0, true
-	}
-	n, err := strconv.ParseInt(base, 10, 16)
-	return int16(n), err == nil && n > 0
+	name, after, ok = strings.Cut(rest, `"`)
+	return tag, name, `"` + after, ok
 }

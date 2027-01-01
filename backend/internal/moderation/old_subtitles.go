@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +16,7 @@ import (
 	"github.com/VasyliskG/lumen-stream/backend/internal/media"
 	"github.com/VasyliskG/lumen-stream/backend/internal/moderation/moderationdb"
 	"github.com/VasyliskG/lumen-stream/backend/internal/subtitle"
+	"github.com/VasyliskG/lumen-stream/backend/internal/video"
 )
 
 const (
@@ -143,43 +142,9 @@ func (c *Checker) sound(ctx context.Context, v moderationdb.ListUnheardVideosRow
 	if len(parts) > 0 {
 		return parts, nil
 	}
-	whole := filepath.Join(dir, "whole.ts")
-	if err := c.joinSegments(ctx, v.PlaylistKey, whole, filepath.Join(dir, "segment.ts")); err != nil {
+	whole := filepath.Join(dir, "whole")
+	if err := video.JoinSegments(ctx, c.files, v.PlaylistKey, whole); err != nil {
 		return nil, err
 	}
 	return media.Sound(ctx, whole, dir)
-}
-
-// joinSegments writes the segments of a playlist one after another, which is a valid
-// file of this format.
-func (c *Checker) joinSegments(ctx context.Context, playlistKey, target, part string) (err error) {
-	playlist, err := c.files.Read(ctx, playlistKey)
-	if err != nil {
-		return err
-	}
-	out, err := os.Create(target) //nolint:gosec // our own temporary file
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, out.Close()) }()
-	for line := range strings.Lines(string(playlist)) {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if err := c.files.Download(ctx, path.Join(path.Dir(playlistKey), line), part); err != nil {
-			return err
-		}
-		segment, err := os.Open(part) //nolint:gosec // our own temporary file
-		if err != nil {
-			return err
-		}
-		if _, err := io.Copy(out, segment); err != nil {
-			return errors.Join(err, segment.Close())
-		}
-		if err := segment.Close(); err != nil {
-			return err
-		}
-	}
-	return nil
 }
