@@ -40,7 +40,7 @@ scrape_configs:
   - job_name: pods
     scheme: https
     bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
-    tls_config: { insecure_skip_verify: true } # kubelet signs its certificate itself
+    tls_config: { ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt } # k3s signs the one of kubelet too
     kubernetes_sd_configs: [{ role: node }]
     metrics_path: /metrics/cadvisor
     scrape_interval: 30s
