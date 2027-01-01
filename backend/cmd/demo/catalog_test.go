@@ -178,3 +178,40 @@ func videoByKey(t *testing.T, key string) demoVideo {
 	}
 	return demoVideos[i]
 }
+
+func TestPublicCatalog(t *testing.T) {
+	c := publicCatalog()
+	if len(c.Rules) != 0 {
+		t.Error("the rules would judge the texts of real users")
+	}
+	users, videos := map[string]bool{}, map[string]bool{}
+	for _, u := range c.Users {
+		users[u.Key] = true
+		if u.Role != "" {
+			t.Errorf("%s has the role %s", u.Key, u.Role)
+		}
+	}
+	for _, v := range c.Videos {
+		videos[v.Key] = true
+		if !users[v.Author] {
+			t.Errorf("%s: the author %s is left out", v.Key, v.Author)
+		}
+		checkRules(t, v.Key, v.Title+"\n"+v.Description, false, false)
+	}
+	for _, comment := range c.Comments {
+		if !users[comment.Author] || !videos[comment.Video] {
+			t.Errorf("%q has no author or video", comment.Body)
+		}
+		checkRules(t, comment.Body, comment.Body, false, false)
+	}
+	for _, p := range c.Playlists {
+		for _, key := range p.Videos {
+			if !users[p.Owner] || !videos[key] {
+				t.Errorf("%s has no owner or no video %s", p.Title, key)
+			}
+		}
+	}
+	if len(c.Videos) != len(demoVideos)-1 || len(c.Comments) != len(demoComments)-2 {
+		t.Errorf("%d videos and %d comments are left", len(c.Videos), len(c.Comments))
+	}
+}

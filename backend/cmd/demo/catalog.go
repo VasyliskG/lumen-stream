@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/VasyliskG/lumen-stream/backend/internal/identity"
@@ -95,6 +97,48 @@ const demoModerator = "demo-moderator"
 var demoRules = []demoRule{
 	{"промокод", "review"},
 	{"казино", "reject"},
+}
+
+// catalog is what one run adds.
+type catalog struct {
+	Users     []demoUser
+	Videos    []demoVideo
+	Comments  []demoComment
+	Playlists []demoPlaylist
+	Rules     []demoRule
+}
+
+// fullCatalog is for development: it also shows the work of a moderator.
+func fullCatalog() catalog {
+	return catalog{Users: demoUsers, Videos: demoVideos, Comments: demoComments, Playlists: demoPlaylists, Rules: demoRules}
+}
+
+// publicCatalog is for a site with real users. Nobody gets rights over their data, and
+// no rule is added that would also judge what they write. Without the rules the content
+// that they stop would be published, so it is left out.
+func publicCatalog() catalog {
+	c := catalog{Playlists: demoPlaylists}
+	for _, u := range demoUsers {
+		if u.Role == "" {
+			c.Users = append(c.Users, u)
+		}
+	}
+	for _, v := range demoVideos {
+		if !v.Held {
+			c.Videos = append(c.Videos, v)
+		}
+	}
+	for _, comment := range demoComments {
+		if !stopped(comment.Body) {
+			c.Comments = append(c.Comments, comment)
+		}
+	}
+	return c
+}
+
+// stopped tells whether a demo rule catches the text.
+func stopped(text string) bool {
+	return slices.ContainsFunc(demoRules, func(r demoRule) bool { return strings.Contains(strings.ToLower(text), r.Word) })
 }
 
 const (

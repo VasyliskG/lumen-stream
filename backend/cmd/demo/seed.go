@@ -79,13 +79,22 @@ type (
 type seeder struct {
 	apiURL   string
 	password string
-	films    *library
-	roles    roleGranter
-	rules    *client // the moderation service
-	logger   *slog.Logger
+	catalog  catalog
+	// uploadURL takes the files in place of the address that they are signed for.
+	uploadURL string
+	films     *library
+	roles     roleGranter
+	rules     *client // the moderation service
+	logger    *slog.Logger
 
 	users    map[string]*account
 	videoIDs map[string]string
+	public   map[string]bool // keys of the videos that everybody can watch
+}
+
+// hasModerator is false on a site with real users: its own moderator decides there.
+func (s *seeder) hasModerator() bool {
+	return s.users[demoModerator] != nil
 }
 
 func (s *seeder) run(ctx context.Context) error {
@@ -111,12 +120,25 @@ func (s *seeder) run(ctx context.Context) error {
 			return fmt.Errorf("%s: %w", step.name, err)
 		}
 	}
+	if waiting := len(s.catalog.Videos) - countPublic(s.public); waiting > 0 && !s.hasModerator() {
+		s.logger.Warn("some videos are not public: decide about them in the moderator queue and repeat the command", "videos", waiting)
+	}
 	s.logger.Info("the demo data is ready", "took", time.Since(start).Round(time.Second))
 	return nil
 }
 
+func countPublic(public map[string]bool) int {
+	count := 0
+	for _, ok := range public {
+		if ok {
+			count++
+		}
+	}
+	return count
+}
+
 func (s *seeder) addRules(ctx context.Context) error {
-	for _, r := range demoRules {
+	for _, r := range s.catalog.Rules {
 		err := s.rules.call(ctx, http.MethodPost, "/v1/rules", map[string]any{
 			"kind": "stop_word", "value": r.Word, "action": r.Action, "isEnabled": true,
 		}, nil)
@@ -135,7 +157,7 @@ func (s *seeder) addRules(ctx context.Context) error {
 }
 
 func (s *seeder) addUsers(ctx context.Context) error {
-	for _, u := range demoUsers {
+	for _, u := range s.catalog.Users {
 		c, err := newClient(s.apiURL, "", s.logger)
 		if err != nil {
 			return fmt.Errorf("DEMO_API_URL: %w", err)
@@ -180,6 +202,9 @@ func (s *seeder) signIn(ctx context.Context, c *client, u demoUser) (userAnswer,
 
 // checkQueue finds a platform without moderation before the long downloads.
 func (s *seeder) checkQueue(ctx context.Context) error {
+	if !s.hasModerator() {
+		return nil
+	}
 	err := s.users[demoModerator].call(ctx, http.MethodGet, "/api/v1/moderation/queue?limit=1", nil, nil)
 	if hasStatus(err, http.StatusBadGateway) {
 		return errors.New("the API cannot reach the moderation service: set MODERATION_URL and MODERATION_API_KEY " +
@@ -189,7 +214,7 @@ func (s *seeder) checkQueue(ctx context.Context) error {
 }
 
 func (s *seeder) addChannels(ctx context.Context) error {
-	for _, u := range demoUsers {
+	for _, u := range s.catalog.Users {
 		a := s.users[u.Key]
 		if u.Channel == nil || a.channelID != "" {
 			continue
@@ -213,7 +238,7 @@ func (s *seeder) addVideos(ctx context.Context) error {
 		ID   int16  `json:"id"`
 		Slug string `json:"slug"`
 	}
-	if err := s.users[demoModerator].call(ctx, http.MethodGet, "/api/v1/categories", nil, &categories); err != nil {
+	if err := s.users[s.catalog.Users[0].Key].call(ctx, http.MethodGet, "/api/v1/categories", nil, &categories); err != nil {
 		return err
 	}
 	categoryIDs := map[string]int16{}
@@ -222,7 +247,7 @@ func (s *seeder) addVideos(ctx context.Context) error {
 	}
 
 	own := map[string][]videoAnswer{}
-	for _, v := range demoVideos {
+	for _, v := range s.catalog.Videos {
 		if _, known := own[v.Author]; !known {
 			list, err := listAll[videoAnswer](ctx, s.users[v.Author].client, "/api/v1/studio/videos")
 			if err != nil {
@@ -284,7 +309,7 @@ func (s *seeder) addVideo(ctx context.Context, v demoVideo, own []videoAnswer, c
 	if err != nil {
 		return err
 	}
-	if err := putFile(ctx, target.URL, output, contentType); err != nil {
+	if err := putFile(ctx, target.URL, s.uploadURL, output, contentType); err != nil {
 		return err
 	}
 	if err := author.call(ctx, http.MethodPost, address+"/complete", nil, nil); err != nil {
@@ -295,11 +320,12 @@ func (s *seeder) addVideo(ctx context.Context, v demoVideo, own []videoAnswer, c
 	return nil
 }
 
-// publishVideos waits for the worker and approves the videos as the moderator.
+// publishVideos waits for the worker and approves the videos as the moderator. Without
+// one a video that needs a decision stays in the queue, and the next steps skip it.
 func (s *seeder) publishVideos(ctx context.Context) error {
 	return s.settle(ctx, func(ctx context.Context) ([]content, error) {
-		found := make([]content, 0, len(demoVideos))
-		for _, v := range demoVideos {
+		found := make([]content, 0, len(s.catalog.Videos))
+		for _, v := range s.catalog.Videos {
 			var current videoAnswer
 			if err := s.users[v.Author].call(ctx, http.MethodGet, "/api/v1/studio/videos/"+s.videoIDs[v.Key], nil, &current); err != nil {
 				return nil, err
@@ -309,6 +335,7 @@ func (s *seeder) publishVideos(ctx context.Context) error {
 				c.reason = *current.Reason
 			}
 			found = append(found, c)
+			s.public[v.Key] = current.Status == video.StatusPublished
 		}
 		return found, nil
 	})
@@ -329,7 +356,7 @@ const (
 )
 
 // settle waits until all content has a final status. The moderator approves
-// everything that is not held.
+// everything that is not held; without one the queue is final too.
 func (s *seeder) settle(ctx context.Context, load func(context.Context) ([]content, error)) error {
 	var before []content
 	changedAt := time.Now()
@@ -350,7 +377,7 @@ func (s *seeder) settle(ctx context.Context, load func(context.Context) ([]conte
 			case statusFailed:
 				return fmt.Errorf("the platform could not process %q: %s", c.name, c.reason)
 			case statusReview:
-				if !c.held {
+				if !c.held && s.hasModerator() {
 					approve[c.id] = true
 				}
 			default:
@@ -427,15 +454,15 @@ func (s *seeder) patiently(ctx context.Context, do func() error) error {
 }
 
 func (s *seeder) addReactions(ctx context.Context) error {
-	for _, u := range demoUsers {
+	for _, u := range s.catalog.Users {
 		a := s.users[u.Key]
 		for _, author := range u.Follows {
 			if err := a.call(ctx, http.MethodPut, "/api/v1/channels/"+s.users[author].channelID+"/subscription", nil, nil); err != nil {
 				return err
 			}
 		}
-		for _, v := range demoVideos {
-			if v.Held || !slices.Contains(v.LikedBy, u.Key) {
+		for _, v := range s.catalog.Videos {
+			if !s.public[v.Key] || !slices.Contains(v.LikedBy, u.Key) {
 				continue
 			}
 			if err := a.call(ctx, http.MethodPut, "/api/v1/videos/"+s.videoIDs[v.Key]+"/like", nil, nil); err != nil {
@@ -447,7 +474,7 @@ func (s *seeder) addReactions(ctx context.Context) error {
 }
 
 func (s *seeder) addPlaylists(ctx context.Context) error {
-	for _, p := range demoPlaylists {
+	for _, p := range s.catalog.Playlists {
 		owner := s.users[p.Owner]
 		var own []playlistAnswer
 		if err := owner.call(ctx, http.MethodGet, "/api/v1/playlists", nil, &own); err != nil {
@@ -461,6 +488,9 @@ func (s *seeder) addPlaylists(ctx context.Context) error {
 			return err
 		}
 		for _, key := range p.Videos {
+			if !s.public[key] {
+				continue
+			}
 			if err := owner.call(ctx, http.MethodPut, "/api/v1/playlists/"+current.ID+"/videos/"+s.videoIDs[key], nil, nil); err != nil {
 				return err
 			}
@@ -473,12 +503,12 @@ func (s *seeder) addPlaylists(ctx context.Context) error {
 // a view depends only on the user and the video, so the platform ignores the
 // events of the next run.
 func (s *seeder) addViews(ctx context.Context) error {
-	for _, v := range demoVideos {
-		if v.Held {
+	for _, v := range s.catalog.Videos {
+		if !s.public[v.Key] {
 			continue
 		}
 		id := s.videoIDs[v.Key]
-		for _, u := range demoUsers {
+		for _, u := range s.catalog.Users {
 			watched := slices.Contains(v.LikedBy, u.Key) || slices.Contains(v.SeenBy, u.Key)
 			if !watched && u.StoppedAt != v.Key {
 				continue
@@ -501,8 +531,9 @@ func (s *seeder) addViews(ctx context.Context) error {
 }
 
 func (s *seeder) addComments(ctx context.Context) error {
-	ids := make([]string, len(demoComments))
-	for i, c := range demoComments {
+	comments := slices.DeleteFunc(slices.Clone(s.catalog.Comments), func(c demoComment) bool { return !s.public[c.Video] })
+	ids := make([]string, len(comments))
+	for i, c := range comments {
 		found, err := s.findComment(ctx, c)
 		if err != nil {
 			return err
@@ -515,8 +546,8 @@ func (s *seeder) addComments(ctx context.Context) error {
 		ids[i] = found.ID
 	}
 	return s.settle(ctx, func(ctx context.Context) ([]content, error) {
-		items := make([]content, 0, len(demoComments))
-		for i, c := range demoComments {
+		items := make([]content, 0, len(comments))
+		for i, c := range comments {
 			found, err := s.findComment(ctx, c)
 			if err != nil {
 				return nil, err

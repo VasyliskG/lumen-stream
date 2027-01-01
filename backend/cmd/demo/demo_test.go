@@ -45,7 +45,8 @@ func TestCheckSettings(t *testing.T) {
 		want     string // part of the error
 	}{
 		{"ready", ready, "secret password", ""},
-		{"production", production, "secret password", "APP_ENV"},
+		{"a short password in production", production, "nineteen characters", "20 characters"},
+		{"production", production, "exactly 20 character", ""},
 		{"no password", ready, "", "DEMO_PASSWORD"},
 		{"no moderation", alone, "secret password", "MODERATION_URL"},
 	}
@@ -56,6 +57,40 @@ func TestCheckSettings(t *testing.T) {
 				t.Errorf("checkSettings() = %v, want an error about %q", err, tt.want)
 			}
 		})
+	}
+}
+
+func TestProductionNeedsPermission(t *testing.T) {
+	production := config.Config{Env: "production"}
+	for _, allowed := range []string{"", "no", "true"} {
+		if err := checkPermission(production, allowed); err == nil || !strings.Contains(err.Error(), "DEMO_ALLOW_PRODUCTION") {
+			t.Errorf("checkPermission(production, %q) = %v, want a refusal", allowed, err)
+		}
+	}
+	if err := checkPermission(production, "yes"); err != nil {
+		t.Error(err)
+	}
+	if err := checkPermission(config.Config{Env: "development"}, ""); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPutFileThroughAnotherAddress(t *testing.T) {
+	var host, query, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		host, query, body = r.Host, r.URL.RawQuery, string(data)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(path, []byte("video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := putFile(t.Context(), "https://site.example/media/a?X-Amz-Signature=abc", srv.URL, path, "video/mp4"); err != nil {
+		t.Fatal(err)
+	}
+	if host != "site.example" || query != "X-Amz-Signature=abc" || body != "video" {
+		t.Errorf("got host %q, query %q, body %q", host, query, body)
 	}
 }
 
@@ -130,7 +165,7 @@ func TestPutFileHidesTheSignature(t *testing.T) {
 	if err := os.WriteFile(path, []byte("video"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := putFile(t.Context(), address+"/media?X-Amz-Signature=abc", path, "video/mp4")
+	err := putFile(t.Context(), address+"/media?X-Amz-Signature=abc", "", path, "video/mp4")
 	if err == nil || strings.Contains(err.Error(), "abc") {
 		t.Errorf("putFile() error = %v, want one without the signature", err)
 	}
@@ -145,6 +180,7 @@ func TestSettle(t *testing.T) {
 		{"held content stays in the queue", []content{
 			{id: "1", status: statusPublished}, {id: "2", status: statusReview, held: true}, {id: "3", status: statusRejected},
 		}, ""},
+		{"without a moderator the queue is final", []content{{id: "1", status: statusReview}}, ""},
 		{"a broken video stops the run", []content{{id: "1", name: "Вок", status: statusFailed, reason: "no picture"}}, "no picture"},
 	}
 	for _, tt := range tests {
