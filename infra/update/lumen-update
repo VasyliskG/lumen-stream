@@ -1,0 +1,725 @@
+#!/usr/bin/env bash
+# Installs new versions of main by itself, on the home server and on the VPS, and returns to
+# the version before when the new one does not work. More in docs/update.md.
+#
+#   lumen-update install home|vps   put this command and its timer in place, can be repeated
+#   lumen-update status             what is installed, what waits and why
+#   lumen-update now                look for a new version at once, also when the site is down
+#   lumen-update pause [REASON]     install nothing until "resume", also after a restart
+#   lumen-update resume
+#   lumen-update back               return to the version before this one
+#   lumen-update continue           the steps by hand that it waits for are done
+#   lumen-update uninstall          remove the command and the timer, the site stays as it is
+#
+# The timer runs "tick". A new version of this command uses "units".
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+readonly program=/usr/local/sbin/lumen-update
+readonly config=/etc/lumen-update/update.conf
+readonly state=/var/lib/lumen-update
+readonly units=/etc/systemd/system
+readonly repository=$state/repository
+readonly releases=$state/releases # the manifests of the versions that are or were installed
+readonly keep=3                   # this version and two before it
+readonly services=(backend worker moderation frontend)
+readonly is_commit='^[0-9a-f]{40}$'
+
+reason='' # why the last step has failed
+forced='' # a person asks, not the timer
+
+fail() {
+  echo "lumen-update: $*" >&2
+  exit 1
+}
+
+# Not "source": a value is only text. The file is not in the repository, so a new version
+# cannot change where the code and the images come from.
+load_config() {
+  ROLE='' REPOSITORY='' API='' REGISTRY='' IMAGES='' SITE='' VARIANT=home
+  TELEGRAM_URL=https://api.telegram.org CHECK_SECONDS=180 READY_TIMEOUT=300s
+  [[ -r $config ]] || fail "it is not installed, or you are not root"
+  local line
+  while IFS= read -r line; do
+    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ $line =~ ^([A-Z_]+)=(.*)$ && -v ${BASH_REMATCH[1]} ]] || fail "$config: not a setting: ${line%%=*}"
+    printf -v "${BASH_REMATCH[1]}" '%s' "${BASH_REMATCH[2]}"
+  done <"$config"
+  [[ $ROLE == home || $ROLE == vps ]] || fail "$config: ROLE must be home or vps"
+  [[ $CHECK_SECONDS =~ ^[1-9][0-9]{0,3}$ ]] || fail "$config: CHECK_SECONDS must be a whole number"
+}
+
+# A power cut in the middle leaves the old file, not a half of the new one.
+write_file() { # path, content
+  printf '%s\n' "$2" >"$1.new"
+  sync "$1.new"
+  mv "$1.new" "$1"
+}
+
+lock() {
+  exec 9>"$state/lock"
+  flock -n 9 || fail "an update runs now, see: journalctl -fu lumen-update"
+}
+
+k() { k3s kubectl -n lumen "$@"; }
+git_() { git --git-dir="$repository" -c core.quotePath=false "$@"; }
+short() { echo "${1:0:7}"; }
+title() { git_ show -s --format=%s "$1" 2>/dev/null || true; }
+version_at() { { tac "$state/history" 2>/dev/null || true; } | sed -n "$1{s/ .*//p;q}"; } # 1 is the installed one
+is_ancestor() { git_ merge-base --is-ancestor "$1" "$2" 2>/dev/null; }
+has() { [[ " $1 " == *" $2 "* ]]; }
+
+# --- Messages ------------------------------------------------------------------------
+
+notify() {
+  local token chat
+  echo "$*"
+  if [[ $ROLE == vps ]]; then
+    lumen-edge notify "$*" || true
+    return 0
+  fi
+  # The same bot as the one of the monitoring. Without it there is only the journal.
+  token=$(k3s kubectl -n monitoring get secret telegram -o go-template='{{.data.token | base64decode}}' 2>/dev/null) || return 0
+  chat=$(k3s kubectl -n monitoring get secret telegram -o go-template='{{.data.chat | base64decode}}' 2>/dev/null) || return 0
+  # The token is a part of the address, and arguments are visible in the list of processes.
+  curl -fs -m 10 -o /dev/null --data-urlencode "chat_id=$chat" --data-urlencode "text=$*" \
+    -K - <<<"url = \"$TELEGRAM_URL/bot$token/sendMessage\"" || echo "the message was not sent to Telegram" >&2
+}
+
+# The timer meets the same obstacle every five minutes, one message about it is enough.
+notify_once() { # key, text
+  [[ $(cat "$state/said" 2>/dev/null) != "$1" ]] || return 0
+  notify "$2"
+  write_file "$state/said" "$1"
+}
+
+name_of_server() { if [[ $ROLE == home ]]; then echo Дім; else echo VPS; fi; }
+
+# hold KIND COMMIT TEXT: why nothing is installed now, for "status" and the panel
+hold() {
+  write_file "$state/waiting" "$1 $2
+$3"
+  echo "$(short "$2") waits: $3"
+}
+
+# For the panel of the monitoring. On the VPS the folder exists while the monitoring is on.
+report() {
+  local folder=/srv/lumen-stream/metrics kind='' current since
+  [[ $ROLE == home ]] || folder=/var/lib/lumen-edge/metrics
+  [[ $ROLE == vps || -d $folder ]] || install -d -m 755 "$folder"
+  [[ -d $folder ]] || return 0
+  current=$(version_at 1)
+  since=$(tail -n 1 "$state/history" | cut -d ' ' -f 2)
+  read -r kind _ 2>/dev/null <"$state/waiting" || true
+  cat >"$folder/.update.new" <<END
+lumen_update_info{version="$(short "$current")"} 1
+lumen_update_installed_timestamp_seconds $since
+lumen_update_paused $([[ -e $state/paused ]] && echo 1 || echo 0)
+lumen_update_needs_person $([[ $kind =~ ^(manual|images|history|broken)$ ]] && echo 1 || echo 0)
+END
+  chmod 644 "$folder/.update.new"
+  mv "$folder/.update.new" "$folder/update.prom"
+}
+
+# --- What is new ---------------------------------------------------------------------
+
+# The last commit of main for which CI has ended well. Only this workflow and only a push:
+# a pull request of a stranger runs the same workflow.
+newest_green() {
+  local answer commit
+  answer=$(curl -fsS -m 20 -H 'Accept: application/vnd.github+json' \
+    "$API/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1") || return 1
+  commit=$(jq -r '.workflow_runs[0] | select(.event == "push" and .head_branch == "main" and .conclusion == "success") | .head_sha' \
+    <<<"$answer") || return 1
+  [[ $commit =~ $is_commit ]] && echo "$commit"
+}
+
+fetch() { git_ fetch -q --no-tags origin +refs/heads/main:refs/heads/main; }
+
+# parts_of FROM TO: what has changed between two versions and runs somewhere
+parts_of() {
+  local path parts=''
+  while IFS= read -r path; do
+    case $path in
+      *.md | *_test.go | *.test.ts | *.test.tsx | */testdata/* | */test/* | infra/*/ci/*) ;;
+      backend/cmd/demo/* | backend/cmd/receval/*) ;;
+      infra/k8s/lumen-backup) parts+=' backup' ;;
+      infra/k8s/demo.sh | infra/k8s/pin-images.sh | infra/k8s/kube-linter.yaml | infra/k8s/home/k3s.yaml | infra/k8s/home/secret.env.example) ;;
+      backend/* | moderation/* | frontend/* | infra/k8s/*) parts+=' platform' ;;
+      infra/monitoring/*) parts+=' monitoring' ;;
+      infra/edge/compose.yaml | infra/edge/templates/http/*) ;;
+      infra/edge/*) parts+=' edge' ;;
+    esac
+  done < <(git_ diff --no-renames --name-only "$1" "$2")
+  echo "$parts"
+}
+
+my_parts() {
+  local parts part mine=''
+  parts=$(parts_of "$1" "$2")
+  for part in $([[ $ROLE == home ]] && echo platform monitoring backup || echo edge); do
+    ! has "$parts" "$part" || mine+="$part "
+  done
+  echo "$mine"
+}
+
+manual_number() { { git_ show "$1:infra/update/manual" 2>/dev/null || true; } | awk '/^[0-9]+$/ && !found { found = 1; number = $0 } END { print number + 0 }'; }
+
+# manual_steps COMMIT: the steps for this server that nobody has confirmed yet
+manual_steps() {
+  { git_ show "$1:infra/update/manual" 2>/dev/null || true; } |
+    awk -v done="$(cat "$state/manual")" -v role="$ROLE" '
+      /^## / { shown = $2 + 0 > done + 0 && index(" " $0 " ", " " role " ") }
+      shown'
+}
+
+# The names of the images without their versions.
+image_names() { # commit
+  local folder=$releases/$1/infra
+  if [[ $ROLE == vps ]]; then
+    sed -n 's/^readonly [a-z_]*image=\([^:@]*\).*/\1/p' "$folder/edge/lumen-edge" | sort -u
+    return
+  fi
+  { k kustomize "$folder/k8s/installed" && k kustomize "$folder/monitoring/$VARIANT"; } |
+    sed -n 's/^ *\(- \)\?image: *"\?\([^@" ]*\).*/\2/p' | sed 's|:[^:/]*$||' | sort -u
+}
+
+# --- Preparation: nothing that works is touched --------------------------------------
+
+digest_of() { # service, commit
+  local path=${IMAGES#*/}-$1 token digest
+  token=$(curl -fsS -m 20 "$REGISTRY/token?scope=repository:$path:pull" | jq -r '.token // empty') || return 1
+  digest=$(curl -fsSI -m 20 -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' "$REGISTRY/v2/$path/manifests/$2" |
+    tr -d '\r' | sed -n 's/^docker-content-digest: //Ip') || return 1
+  [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] && echo "$digest"
+}
+
+# export_release COMMIT [OLD]: the files of a version. With OLD the images stay the ones of
+# that version, because only something else has changed.
+export_release() {
+  local part=$releases/.unfinished service digest
+  [[ ! -d $releases/$1 ]] || return 0
+  rm -rf "$part"
+  mkdir -p "$part" || return 1
+  git_ archive "$1" infra | tar -x -C "$part" || return 1
+  if [[ $ROLE == home ]]; then
+    if [[ -n ${2:-} ]]; then
+      cp "$releases/$2/images" "$part/images" || return 1
+    else
+      for service in "${services[@]}"; do
+        digest=$(digest_of "$service" "$1") || return 1
+        echo "$service $digest" >>"$part/images"
+      done
+    fi
+    mkdir "$part/infra/k8s/installed" || return 1
+    {
+      printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [../%s]\nimages:\n' "$VARIANT"
+      while read -r service digest; do printf '  - { name: "%s-%s", digest: "%s" }\n' "$IMAGES" "$service" "$digest"; done <"$part/images"
+    } >"$part/infra/k8s/installed/kustomization.yaml"
+  fi
+  sync -f "$part" || return 1
+  mv "$part" "$releases/$1"
+}
+
+# The images come before the update, so a slow or broken network costs the site nothing.
+pull_images() { # commit
+  local service digest
+  while read -r service digest; do
+    [[ -n $(k3s crictl images -q "$IMAGES-$service@$digest" 2>/dev/null) ]] ||
+      k3s crictl pull "$IMAGES-$service@$digest" >/dev/null || return 1
+  done <"$releases/$1/images"
+}
+
+# --- The home server -----------------------------------------------------------------
+
+page() { curl -fsS -m 10 "$SITE$1" "${@:2}" 2>/dev/null; }
+pages_work() { [[ $(page /) == *'<html'* ]] && page /api/v1/videos | jq -e '.items | type == "array"' >/dev/null; }
+
+# An ordinary account without rights. It is made once, while the old version works.
+sign_in_works() {
+  local token
+  if [[ ! -s $state/account ]]; then
+    write_file "$state/account" "lumen-update-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')@example.com $(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+  fi
+  account() { jq -Rc "split(\" \") | {email: .[0], password: .[1]} + $1" "$state/account"; }
+  get_token() {
+    account '{deviceName: "lumen-update"}' |
+      page /api/v1/auth/token -H 'Content-Type: application/json' -d @- | jq -er .token
+  }
+  token=$(get_token) || {
+    account '{displayName: "Перевірка оновлень"}' |
+      page /api/v1/auth/register -H 'Content-Type: application/json' -d @- -o /dev/null || return 1
+    token=$(get_token) || return 1
+  }
+  page /api/v1/me -H @- <<<"Authorization: Bearer $token" | jq -e .id >/dev/null || return 1
+  page /api/v1/auth/logout -X POST -H @- <<<"Authorization: Bearer $token"
+}
+
+restarts() {
+  k get pods -l 'app in (api,worker,moderation,web)' \
+    -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].restartCount}{"\n"}{end}' | sort
+}
+
+# The same border as in the alert of the monitoring. It works without the monitoring too.
+many_errors() { # since
+  k logs -l app=web --since-time="$1" --tail=-1 2>/dev/null |
+    awk '$5 ~ /^[1-5][0-9][0-9]$/ { all++ } $5 ~ /^5/ { bad++ } END { exit !(bad > 10 && bad > all * 0.05) }'
+}
+
+check_home() { # seconds
+  local end failed=0 start before now i
+  start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  for ((i = 1; ; i++)); do
+    ! sign_in_works || break
+    ((i < 3)) || { reason="nobody can sign in" && return 1; }
+    sleep 5
+  done
+  before=$(restarts) || { reason="the cluster does not answer" && return 1; }
+  end=$((SECONDS + $1))
+  while ((SECONDS < end)); do
+    # One lost answer is not a reason to go back.
+    if pages_work; then failed=0; else failed=$((failed + 1)); fi
+    ((failed < 3)) || { reason="the page or the list of videos does not open" && return 1; }
+    now=$(restarts) || now=$before
+    if [[ -n $(join -a 2 -e 0 -o 0,1.2,2.2 <(echo "$before") <(echo "$now") | awk '$3 + 0 > $2 + 0') ]]; then
+      reason="a service restarts"
+      return 1
+    fi
+    sleep 5
+  done
+  ! many_errors "$start" || { reason="many answers are errors of the server" && return 1; }
+  sign_in_works || { reason="nobody can sign in" && return 1; }
+}
+
+install_home() { # commit, parts
+  local folder=$releases/$1/infra
+  if has "$2" platform; then
+    (umask 022 && KUBECTL="k3s kubectl" READY_TIMEOUT=$READY_TIMEOUT "$folder/k8s/deploy.sh" installed) ||
+      { reason="the platform does not start" && return 1; }
+  fi
+  if has "$2" monitoring && k3s kubectl get namespace monitoring >/dev/null 2>&1; then
+    (umask 022 && KUBECTL="k3s kubectl" VARIANT=$VARIANT "$folder/monitoring/lumen-monitor" install) ||
+      { reason="the monitoring does not start" && return 1; }
+  fi
+  if has "$2" backup; then
+    "$folder/k8s/lumen-backup" install || { reason="lumen-backup is not installed" && return 1; }
+  fi
+}
+
+# The cluster deletes images only when the disk is almost full, and that is too late here.
+clean_images() {
+  local wanted id
+  wanted=$(cat "$releases"/*/images | cut -d ' ' -f 2 | jq -Rn '[inputs]')
+  k3s crictl images -o json |
+    jq -r --argjson wanted "$wanted" --arg ours "$IMAGES-" '.images[]
+      | select(any(.repoDigests[]?; startswith($ours)))
+      | select(all(.repoDigests[]?; split("@")[1] as $digest | $wanted | index($digest) | not)) | .id' |
+    while read -r id; do k3s crictl rmi "$id" >/dev/null 2>&1 || true; done
+}
+
+# --- The VPS -------------------------------------------------------------------------
+
+home_version() {
+  local upstream
+  upstream=$(sed -n 's/^HOME_UPSTREAM=//p' /etc/lumen-edge/edge.conf)
+  curl -fsS -m 5 "http://$upstream/api/v1/version" 2>/dev/null | jq -r .version
+}
+
+# The gateway may use what only the new site has, so home is first. The old gateway works with
+# the new site anyway: it does so for some minutes in every update.
+home_is_ready() { # commit
+  local version
+  version=$(home_version) || return 1
+  [[ $version =~ $is_commit ]] || return 1
+  git_ cat-file -e "$version^{commit}" 2>/dev/null || return 1
+  is_ancestor "$1" "$version" || ! has "$(parts_of "$version" "$1")" platform
+}
+
+restarts_of_gateway() { docker inspect -f '{{.Id}} {{.RestartCount}}' lumen-edge 2>/dev/null; }
+
+check_vps() { # seconds
+  local end failed=0 before output
+  before=$(restarts_of_gateway) || { reason="the gateway does not run" && return 1; }
+  end=$((SECONDS + $1))
+  while ((SECONDS < end)); do
+    if output=$(lumen-edge check 2>&1); then failed=0; else failed=$((failed + 1)); fi
+    ((failed < 3)) || { reason=$output && return 1; }
+    [[ $(restarts_of_gateway) == "$before" ]] || { reason="the gateway restarts" && return 1; }
+    sleep 5
+  done
+}
+
+install_vps() { # commit
+  (umask 022 && "$releases/$1/infra/edge/lumen-edge" upgrade) || { reason="lumen-edge does not accept the new version" && return 1; }
+}
+
+# --- Update and return ---------------------------------------------------------------
+
+site_works() { if [[ $ROLE == home ]]; then pages_work; else lumen-edge check >/dev/null 2>&1 && home_version >/dev/null; fi; }
+
+is_up() {
+  if [[ $ROLE == home ]]; then k3s kubectl get --raw /readyz >/dev/null 2>&1; else docker info >/dev/null 2>&1; fi
+}
+
+clean() {
+  local name versions
+  versions=$(for ((i = 1; i <= keep; i++)); do version_at $i; done)
+  for name in "$releases"/*; do
+    grep -qxF "${name##*/}" <<<"$versions" || rm -rf "$name"
+  done
+  [[ $ROLE != home ]] || clean_images || echo "old images are not deleted" >&2
+}
+
+# The file "running" stays after a power cut, and the next start goes on from it.
+perform() { # commit, attempt
+  local current parts
+  current=$(version_at 1)
+  parts=$(my_parts "$current" "$1")
+  echo "$(short "$1"), attempt $2: $parts"
+  # The copy is made before the first attempt. Later the database may already be a new one.
+  if [[ $2 == 1 ]] && has "$parts" platform; then
+    if ! pull_images "$1"; then
+      hold network "$1" "the images cannot be downloaded"
+      return 0
+    fi
+    if ! lumen-backup now && ! { sleep 15 && lumen-backup now; }; then
+      hold backup "$1" "the databases were not copied, see: journalctl -u lumen-update"
+      notify_once "backup $1" "🔴 $(name_of_server): оновлення до $(short "$1") не почато, бо не вдалося зробити копію бази"
+      return 0
+    fi
+  fi
+  write_file "$state/running" "update $1 $2"
+  if "install_$ROLE" "$1" "$parts" && "check_$ROLE" "$CHECK_SECONDS"; then
+    write_file "$state/history" "$(tail -n $((keep - 1)) "$state/history")
+$1 $(date +%s)"
+    git_ update-ref "refs/installed/$1" "$1"
+    rm -f "$state/running" "$state/said"
+    notify "🟢 $(name_of_server) оновлено до $(short "$1"): $(title "$1")"
+    clean
+  else
+    echo "$(short "$1") does not work: $reason" >&2
+    go_back "$1" "$current" 1 "$reason"
+  fi
+}
+
+go_back() { # bad version, good version, attempt, why
+  local parts
+  # It must not be installed again, also when the way back is interrupted.
+  grep -qs "^$1 " "$state/bad" || echo "$1 $(date +%s) $4" >>"$state/bad"
+  write_file "$state/running" "back $1 $3 $2"
+  parts=$(my_parts "$2" "$1")
+  if "install_$ROLE" "$2" "$parts" && "check_$ROLE" 30; then
+    write_file "$state/history" "$(sed "/^$2 /q" "$state/history")"
+    rm -f "$state/running" "$state/said"
+    notify "🔴 $(name_of_server) повернуто до $(short "$2"), версія $(short "$1") не працює. Чому: sudo lumen-update status"
+    clean
+    return 0
+  fi
+  echo "the way back to $(short "$2") has failed: $reason" >&2
+  if [[ $ROLE == vps ]]; then
+    # Nobody knows whether the limits work, so the site is closed. SSH and the tunnel stay.
+    systemctl stop lumen-edge || true
+    nft flush set inet lumen_edge web || true
+  fi
+  hold broken "$1" "the way back to $(short "$2") has failed: $reason"
+  notify_once "broken $1" "🔴🔴 $(name_of_server): версія $(short "$1") не працює, і повернути $(short "$2") не вдалося. Потрібна людина: sudo lumen-update status"
+}
+
+# After a power cut. The first time the update goes on, the second time it may be its fault.
+finish_interrupted() {
+  local mode commit attempt good
+  read -r mode commit attempt good <"$state/running"
+  if ! is_up; then
+    echo "an update was interrupted, it goes on when the server is ready"
+    return 0
+  fi
+  if [[ $mode == update && $attempt == 1 ]]; then
+    perform "$commit" 2
+  elif [[ $mode == update ]]; then
+    go_back "$commit" "$(version_at 1)" 1 "the update was interrupted twice"
+  elif ((attempt < 3)) || [[ -n $forced ]]; then
+    go_back "$commit" "$good" $((attempt + 1)) "the way back was interrupted"
+  fi
+}
+
+look() {
+  local target current parts number steps names
+  current=$(version_at 1)
+  # Without a connection or above the limit of GitHub the next look is in five minutes.
+  if ! target=$(newest_green) || ! fetch; then
+    echo "GitHub does not answer"
+    return 0
+  fi
+  write_file "$state/newest" "$target $(date +%s)"
+  rm -f "$state/waiting"
+
+  if ! is_ancestor "$current" main && ! is_ancestor "$(cat "$state/accepted-history" 2>/dev/null)" main; then
+    hold history "$(git_ rev-parse main)" "the history of main was rewritten: $(short "$current") is not in it any more"
+    notify_once "history $(git_ rev-parse main)" "🔴 $(name_of_server): історію main переписано, оновлення зупинено. Якщо це зробили ви: sudo lumen-update continue"
+    return 0
+  fi
+  # After a rewritten history the last green commit can be one of the old ones.
+  if ! is_ancestor "$target" main || is_ancestor "$target" "$current"; then
+    echo "$(short "$current") is the newest version"
+    return 0
+  fi
+  if grep -qs "^$target " "$state/bad"; then
+    hold bad "$target" "it did not work and is not installed again, the next version will be"
+    return 0
+  fi
+
+  number=$(manual_number "$target")
+  steps=$(manual_steps "$target")
+  if ((number > $(cat "$state/manual"))) && [[ -n $steps ]]; then
+    hold manual "$target" "do these steps, then: sudo lumen-update continue
+$steps"
+    notify_once "manual $number" "🟡 $(name_of_server): версія $(short "$target") потребує ручних кроків: sudo lumen-update status"
+    return 0
+  fi
+
+  parts=$(my_parts "$current" "$target")
+  if [[ -n ${parts// /} ]]; then
+    if [[ $ROLE == vps ]] && ! home_is_ready "$target"; then
+      hold home "$target" "home does not have this version yet, or does not answer"
+      return 0
+    fi
+    if [[ -z $forced ]] && ! site_works; then
+      hold site "$target" "the site does not work already now. To install anyway: sudo lumen-update now"
+      return 0
+    fi
+    if ! { if has "$parts" platform; then export_release "$target"; else export_release "$target" "$current"; fi; }; then
+      hold network "$target" "the files or the images are not there, or the disk is full"
+      return 0
+    fi
+    names=$(comm -13 <({ image_names "$current" && cat "$state/accepted-images" 2>/dev/null; } | sort -u) <(image_names "$target"))
+    if [[ -n $names ]]; then
+      hold images "$target" "it brings images from new places, if they are right: sudo lumen-update continue
+$names"
+      notify_once "images $target" "🟡 $(name_of_server): версія $(short "$target") бере образи з нових місць, їх треба підтвердити: sudo lumen-update status"
+      return 0
+    fi
+    perform "$target" 1
+    [[ $(version_at 1) == "$target" ]] || return 0
+  fi
+  update_itself "$target"
+}
+
+# The last step, with the new version that works. What does not start is not installed.
+update_itself() { # commit
+  local new=$state/program.new
+  git_ show "$1:infra/update/lumen-update" >"$new" 2>/dev/null || return 0
+  ! cmp -s "$new" "$program" || return 0
+  chmod 755 "$new"
+  cp -p "$program" "$state/program.old"
+  if bash -n "$new" && timeout 60 "$new" status >/dev/null && install -m 755 "$new" "$program.new" &&
+    mv "$program.new" "$program" && timeout 60 "$program" units; then
+    echo "lumen-update itself is now from $(short "$1")"
+  else
+    cp -p "$state/program.old" "$program.new" && mv "$program.new" "$program"
+    notify_once "itself $1" "🔴 $(name_of_server): нова версія lumen-update ($(short "$1")) не запускається, лишилася стара"
+  fi
+}
+
+tick() {
+  lock
+  trap report EXIT
+  if [[ -s $state/running ]]; then
+    finish_interrupted
+  elif [[ -e $state/paused ]]; then
+    [[ -z $forced ]] || fail "paused: $(cat "$state/paused"). First: sudo lumen-update resume"
+    echo "paused: $(cat "$state/paused")"
+  else
+    look
+  fi
+}
+
+# --- Commands ------------------------------------------------------------------------
+
+when() { date -d "@$1" '+%F %H:%M'; }
+
+status() {
+  local commit since why
+  while read -r commit since; do
+    echo "Installed: $(short "$commit") since $(when "$since"), $(title "$commit")"
+  done < <(tail -n 1 "$state/history")
+  [[ ! -r $releases/$(version_at 1)/images ]] || sed 's/^/  /' "$releases/$(version_at 1)/images"
+  commit=$(version_at 2)
+  [[ -z $commit ]] || echo "Before:    $(short "$commit"), lumen-update back returns to it"
+  if [[ -r $state/newest ]]; then
+    read -r commit since <"$state/newest"
+    echo "Newest:    $(short "$commit") with a green CI, looked at $(when "$since")"
+  fi
+  [[ ! -e $state/paused ]] || echo "PAUSED:    $(cat "$state/paused")"
+  [[ ! -s $state/running ]] || echo "Running:   $(cat "$state/running")"
+  [[ ! -s $state/waiting ]] || { echo "Waits:" && sed 1d "$state/waiting" | sed 's/^/  /'; }
+  [[ ! -s $state/bad ]] || {
+    echo "Not installed again:"
+    tail -n 5 "$state/bad" | while read -r commit since why; do echo "  $(short "$commit"), $(when "$since"): $why"; done
+  }
+}
+
+pause() {
+  write_file "$state/paused" "${*:-by hand}"
+  report
+  echo "Nothing is installed until: sudo lumen-update resume"
+  [[ ! -s $state/running ]] || echo "The update that runs now goes on to its end."
+}
+
+resume() {
+  rm -f "$state/paused"
+  report
+  echo "The next look is within five minutes, or at once: sudo lumen-update now"
+}
+
+back() {
+  local current previous
+  lock
+  trap report EXIT
+  [[ ! -s $state/running ]] || fail "an update was interrupted, first: sudo lumen-update now"
+  current=$(version_at 1) previous=$(version_at 2)
+  [[ -n $previous ]] || fail "there is no version before $(short "$current")"
+  go_back "$current" "$previous" 1 "returned by hand"
+}
+
+# Only what "status" has shown is confirmed. If main has moved on, its new steps wait again.
+continue_() {
+  local kind commit
+  [[ -s $state/waiting ]] || fail "nothing waits"
+  read -r kind commit <"$state/waiting"
+  case $kind in
+    manual) write_file "$state/manual" "$(manual_number "$commit")" ;;
+    images) sed 1,2d "$state/waiting" >>"$state/accepted-images" ;;
+    history) write_file "$state/accepted-history" "$commit" ;;
+    *) fail "nothing waits for you, see: lumen-update status" ;;
+  esac
+  tick
+}
+
+install_units() {
+  install -m 644 /dev/stdin "$units/lumen-update.service" <<END
+[Unit]
+Description=New versions of lumen-stream
+After=network-online.target k3s.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$program tick
+Environment=HOME=/root
+TimeoutStartSec=3h
+END
+  install -m 644 /dev/stdin "$units/lumen-update.timer" <<'END'
+[Unit]
+Description=New versions of lumen-stream, every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+
+[Install]
+WantedBy=timers.target
+END
+  systemctl daemon-reload
+}
+
+# The version that works now. Home says it itself, and the gateway is compared with the
+# history, because its files are all that the VPS has.
+find_installed() {
+  local commit file
+  if [[ $ROLE == home ]]; then
+    commit=$(page /api/v1/version | jq -r .version) || fail "the site does not answer on $SITE"
+    { [[ $commit =~ $is_commit ]] && is_ancestor "$commit" main; } || fail "the site has \"$commit\" and not a version of main, install one first: docs/kubernetes.md"
+    echo "$commit"
+    return
+  fi
+  while read -r commit; do
+    for file in lumen-edge nginx.conf edge.js; do
+      [[ $(git_ rev-parse "$commit:infra/edge/$file") == "$(git hash-object --no-filters "/opt/lumen-edge/$file")" ]] || continue 2
+    done
+    echo "$commit"
+    return
+  done < <(git_ log --format=%H main -- infra/edge)
+  fail "the gateway is not from main, first: sudo infra/edge/lumen-edge install"
+}
+
+install_all() {
+  local role=${1:-} commit command missing=()
+  [[ $role == home || $role == vps ]] || fail "say home or vps"
+  for command in git curl jq; do command -v "$command" >/dev/null || missing+=("$command"); done
+  [[ ${#missing[@]} == 0 ]] || { apt-get update -q && apt-get install -yq --no-install-recommends "${missing[@]}"; }
+  if [[ $role == home ]]; then
+    [[ -x /usr/local/sbin/lumen-backup ]] || fail "there are no copies of the databases, first: sudo infra/k8s/lumen-backup install"
+  else
+    grep -q '^  upgrade)' /opt/lumen-edge/lumen-edge 2>/dev/null || fail "the gateway is too old, first: sudo infra/edge/lumen-edge install"
+  fi
+  install -d -m 700 /etc/lumen-update "$state" "$releases"
+  if [[ ! -e $config ]]; then
+    write_file "$config" "# Where new versions come from. Only a person changes this file, docs/update.md.
+ROLE=$role
+REPOSITORY=https://github.com/VasyliskG/lumen-stream.git
+API=https://api.github.com/repos/VasyliskG/lumen-stream
+REGISTRY=https://ghcr.io
+IMAGES=ghcr.io/vasyliskg/lumen-stream
+SITE=http://localhost:30080"
+  fi
+  load_config
+  [[ $ROLE == "$role" ]] || fail "$config says that this server is $ROLE"
+
+  if [[ ! -s $state/history ]]; then
+    rm -rf "$repository"
+    git init -q --bare -b main "$repository"
+    git_ remote add origin "$REPOSITORY"
+    # Files are downloaded only for the versions that are installed.
+    git_ config remote.origin.promisor true
+    git_ config remote.origin.partialclonefilter blob:none
+    fetch
+    commit=$(find_installed)
+    export_release "$commit" || fail "the files or the images of $(short "$commit") are not there"
+    git_ update-ref "refs/installed/$commit" "$commit"
+    write_file "$state/manual" "$(manual_number "$commit")"
+    write_file "$state/history" "$commit $(date +%s)"
+  fi
+  [[ $(readlink -f "$0") == "$program" ]] || install -m 755 "$0" "$program"
+  install_units
+  systemctl enable -q --now lumen-update.timer
+  report
+  status
+  echo "New versions install themselves. To look now: sudo lumen-update now"
+}
+
+uninstall_all() {
+  lock
+  systemctl disable -q --now lumen-update.timer || true
+  rm -f "$units/lumen-update.service" "$units/lumen-update.timer" "$program" \
+    /srv/lumen-stream/metrics/update.prom /var/lib/lumen-edge/metrics/update.prom
+  rm -rf "$state" /etc/lumen-update
+  systemctl daemon-reload
+  echo "Removed. The site works with the version that it has."
+}
+
+command=${1:-}
+[[ $# -eq 0 ]] || shift
+case $command in
+  install | status | now | pause | resume | back | continue | uninstall | tick | units) ;;
+  *)
+    sed -n 's/^#   //p' "$0" >&2
+    exit 1
+    ;;
+esac
+[[ $EUID == 0 ]] || fail "run it with sudo"
+if [[ $command == install ]]; then
+  install_all "$@"
+  exit
+fi
+load_config
+case $command in
+  now) forced=yes && tick ;;
+  continue) continue_ ;;
+  units) install_units ;;
+  uninstall) uninstall_all ;;
+  *) "$command" "$@" ;;
+esac

@@ -66,7 +66,7 @@ Then open `http://localhost:3300`. The port 3300 must not be forwarded in the ro
 
 ## The panels
 
-- **Огляд** — every service of both servers, the tunnel, the certificate, the last copy, the disks, the traffic of the VPS.
+- **Огляд** — every service of both servers, the tunnel, the certificate, the last copy, the disks, the traffic of the VPS, the version of each server and whether its [updates](update.md) are paused or need a person.
 - **Що відбувається зараз** — videos in conversion with the stage, the queues, repeats and failed tasks with the video and the reason.
 - **Помилки** — errors of all services, the same texts together. A click opens the full log and the lines around it.
 - **Сайт** — requests, times (p50, p95), slow addresses, the cache and the blocked bots.

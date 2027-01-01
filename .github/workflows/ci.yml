@@ -226,6 +226,10 @@ jobs:
         run: shellcheck infra/edge/lumen-edge
       - name: Lint the commands of the home server
         run: shellcheck infra/k8s/lumen-backup infra/k8s/demo.sh infra/monitoring/lumen-monitor infra/monitoring/base/grafana/prepare.sh
+      - name: Lint the command of the updates
+        run: shellcheck infra/update/lumen-update infra/update/check-manual.sh
+      - name: Steps by hand before an update are described
+        run: infra/update/check-manual.sh
 
   migrations:
     name: Migrations (Squawk)
@@ -452,6 +456,26 @@ jobs:
             infra/k8s/test/cluster.sh kubectl -n monitoring logs -l "app=$app" --all-containers --prefix --tail=60
           done
           docker exec lumen-vps journalctl -n 100 --no-pager || true
+
+  update:
+    name: Updates of the servers
+    needs: [backend, moderation, frontend]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [home, vps]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the tools
+        run: scripts/install-tools.sh k3d kubectl
+      - name: Good and bad versions, a power cut, a pause, steps by hand
+        run: infra/update/test/${{ matrix.server }}.sh
+      - name: State and logs
+        if: failure()
+        run: |
+          docker exec lumen-update-${{ matrix.server }} lumen-update status || true
+          docker exec lumen-update-${{ matrix.server }} journalctl -n 200 --no-pager || true
 
   images:
     name: Docker images

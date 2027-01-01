@@ -374,7 +374,7 @@ make k8s-test     # an own cluster in Docker: rights, upload, copies, update und
 make k8s-deploy   # install or update the home server
 ```
 
-Installation, updates, return to the previous version, copies of the database and measurements: [docs/kubernetes.md](docs/kubernetes.md).
+Installation, updates, return to the previous version, copies of the database and measurements: [docs/kubernetes.md](docs/kubernetes.md). Both servers take new versions of `main` themselves: [docs/update.md](docs/update.md).
 
 ### Monitoring
 
