@@ -366,7 +366,7 @@ The home server runs the same images in k3s: updates without a stop, two workers
 ```bash
 make tools        # once: k3d, kubectl, kubeconform, kube-linter
 make k8s-lint     # check the manifests
-make k8s-test     # an own cluster in Docker: rights, upload, update under load, failures
+make k8s-test     # an own cluster in Docker: rights, upload, copies, update under load, failures
 make k8s-deploy   # install or update the home server
 ```
 
@@ -556,7 +556,7 @@ If the platform already has a client, add a key with these scopes to it (`POST /
 
 All accounts use this password, and it is not stored anywhere else. Authors are `demo-olena`, `demo-taras`, `demo-marko` and `demo-sofiia`, viewers are `demo-ivan`, `demo-nadiia` and `demo-petro`, and there are `demo-moderator` and `demo-admin`; the addresses end with `@example.com`.
 
-One video and one comment stay in the moderator queue on purpose, and one comment is rejected by a rule. A repeated run adds only what is missing, so after a failure just start it again. With `APP_ENV=production` the command refuses to work. For servers started with `make api`, `make worker`, `make moderation` and `make web`, set `MODERATION_URL=http://localhost:8090`; `make web` is needed because uploads go through the site. `DEMO_API_URL` changes the address of the API.
+One video and one comment stay in the moderator queue on purpose, and one comment is rejected by a rule. A repeated run adds only what is missing, so after a failure just start it again. With `APP_ENV=production` the command refuses to work; for the real site see [docs/kubernetes.md](docs/kubernetes.md#demo-data). `make demo ARGS=remove` deletes the demo accounts and all they have made, but not the two rules. For servers started with `make api`, `make worker`, `make moderation` and `make web`, set `MODERATION_URL=http://localhost:8090`; `make web` is needed because uploads go through the site. `DEMO_API_URL` changes the address of the API.
 
 The files are not in the repository. The command takes them from the addresses in `backend/cmd/demo/catalog.go`, checks their SHA-256 and keeps them in the cache folder of the user (`~/.cache/lumen-stream-demo`). The excerpts are shortened, scaled down to 720p and converted, and the description of every video names the author and the licence:
 

@@ -224,6 +224,8 @@ jobs:
         run: .tools/hadolint backend/Dockerfile moderation/Dockerfile frontend/Dockerfile
       - name: Lint the command of the gateway
         run: shellcheck infra/edge/lumen-edge
+      - name: Lint the commands of the home server
+        run: shellcheck infra/k8s/lumen-backup infra/k8s/demo.sh
 
   migrations:
     name: Migrations (Squawk)
@@ -400,6 +402,8 @@ jobs:
         run: infra/k8s/test/security.sh
       - name: Sign in, upload two videos at once and watch them
         run: infra/k8s/test/smoke.sh
+      - name: The databases return from a copy
+        run: infra/k8s/test/backup.sh
       - name: An update under load loses no request
         run: infra/k8s/test/update.sh
       - name: The platform recovers after failures

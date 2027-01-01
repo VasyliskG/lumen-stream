@@ -159,8 +159,9 @@ func listAll[T any](ctx context.Context, c *client, path string) ([]T, error) {
 }
 
 // putFile uploads a file to a signed address. The address gives access to the
-// storage, so it stays out of the errors.
-func putFile(ctx context.Context, target, path, contentType string) error {
+// storage, so it stays out of the errors. The file goes to the address via, if there is
+// one: the signature covers only the name of the site, which stays in the header.
+func putFile(ctx context.Context, target, via, path, contentType string) error {
 	file, err := os.Open(path) //nolint:gosec // our own temporary file
 	if err != nil {
 		return err
@@ -173,6 +174,14 @@ func putFile(ctx context.Context, target, path, contentType string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, file)
 	if err != nil {
 		return errors.New("the upload address is not valid")
+	}
+	if via != "" {
+		to, err := url.Parse(via)
+		if err != nil {
+			return fmt.Errorf("the address for uploads: %w", err)
+		}
+		req.Host = req.URL.Host
+		req.URL.Scheme, req.URL.Host = to.Scheme, to.Host
 	}
 	req.ContentLength = info.Size()
 	req.Header.Set("Content-Type", contentType)

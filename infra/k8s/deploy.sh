@@ -56,3 +56,12 @@ fi
 
 apply app
 ready deployment/api deployment/worker deployment/web
+
+# A failed copy of the databases must not wait until somebody needs it.
+if [[ $variant == home ]]; then
+  if ! systemctl is-active -q lumen-backup.timer; then
+    echo "WARNING: nothing copies the databases, run: sudo infra/k8s/lumen-backup install" >&2
+  elif systemctl is-failed -q lumen-backup.service; then
+    echo "WARNING: the last copy of the databases failed, see: journalctl -u lumen-backup" >&2
+  fi
+fi

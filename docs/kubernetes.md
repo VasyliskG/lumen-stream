@@ -103,30 +103,75 @@ Migrations are not rolled back. Old copies work with the new tables during every
 
 After a change of a secret restart the servers: `kubectl -n lumen rollout restart deployment`. Changed settings restart them by themselves.
 
-## Copy of the database
+## Copies of the databases
+
+Once, and again after a change of `infra/k8s/lumen-backup`:
+
+```bash
+sudo infra/k8s/lumen-backup install     # the command and a timer, every night about 03:30
+sudo systemctl start lumen-backup       # the first daily copy now
+sudo lumen-backup status
+```
+
+A copy is a folder in `/srv/lumen-stream/backups` with a dump of each database and their SHA-256. Only root can open it: there are emails and hashes of passwords inside. It is a timer of the computer and not a CronJob, because the namespace has no pods with root, and a broken pod cannot reach the copies this way.
+
+The newest copies of 7 days stay, and the last one of each of 4 weeks before them. A copy gets its name only after it is read to the end and has users and clients of moderation inside. Only then the old ones are deleted, so failed or empty copies never push out good ones.
+
+| Command | What it does |
+| --- | --- |
+| `sudo lumen-backup now` | a copy by hand, for example before an update; it stays for a week |
+| `sudo lumen-backup status` | shows the copies, an error if the last daily one is older than 26 hours |
+| `sudo lumen-backup check [COPY]` | reads a whole copy again, the newest one by default |
+| `sudo lumen-backup restore COPY` | returns to a copy |
+
+A failed copy is repeated three times, every 10 minutes. After that `systemctl --failed` shows `lumen-backup`, the reason is in `journalctl -u lumen-backup`, and `make k8s-deploy` prints a warning. No letter is sent.
+
+**Return.** Everything written after the copy disappears from the site, so the command asks for the name of the copy. It fills new databases while the site works, stops the servers, replaces both databases in one transaction, runs the migrations and starts the servers again. If a step before the replacement fails, the site keeps the old data. The replaced databases stay as `lumen_before_<time>` and `moderation_before_<time>`. When nobody needs them:
+
+```bash
+sudo k3s kubectl -n lumen exec postgres-0 -- psql -U lumen -d postgres -c 'DROP DATABASE lumen_before_<time>'
+```
+
+**The copies are on the same computer.** They help after a mistake or a broken database, not after the loss of the disk. Copy the folder to another disk or computer, encrypted. Keep the secrets apart, in a password manager: without `moderation-client` a new cluster gets another client without your rules, and the restored database does not know its key.
+
+```bash
+for name in lumen moderation-client mail edge; do sudo k3s kubectl -n lumen get secret $name -o yaml; done
+```
+
+### Videos
+
+Videos and thumbnails are in the volume of `s3`, not in these copies. The databases are small and change all the time; the videos are large and only appear or disappear, so they are copied apart, to another disk:
 
 ```bash
 k() { sudo k3s kubectl -n lumen "$@"; }
-umask 077
-for db in lumen moderation; do k exec postgres-0 -- pg_dump -U lumen -Fc $db >$db.dump; done
+volume=$(k get pvc data-s3-0 -o jsonpath='{.spec.volumeName}')
+folder=$(k get pv "$volume" -o jsonpath='{.spec.local.path}{.spec.hostPath.path}')
+sudo rsync -a --delete "$folder/" /mnt/other-disk/lumen-s3/   # most of the time, the site works
+k scale statefulset/s3 --replicas=0 && k wait pod/s3-0 --for=delete --timeout=60s
+sudo rsync -a --delete "$folder/" /mnt/other-disk/lumen-s3/   # the rest, videos do not play
+k scale statefulset/s3 --replicas=1
 ```
 
-Return from the copy. **Everything written after the copy is lost.**
+To return, copy the folder back in the same way while `s3` is scaled to 0. Make this copy after the one of the databases: a file without a row only takes space, a row without a file is a video that does not play.
+
+Without a copy of the videos the accounts, comments, likes and descriptions come back, but no video plays and the thumbnails are empty. The platform cannot make them again, because the uploaded files are in the same volume: the authors have to upload them once more. The same happens to single videos that were deleted after the copy of the database.
+
+## Demo data
+
+[`make demo`](../README.md#demo-data) refuses to work with `APP_ENV=production`. For the real site there is an own command, and it needs a permission every time. Go and FFmpeg must be on the home server.
 
 ```bash
-k scale deployment/api deployment/worker deployment/moderation --replicas=0
-k wait pod -l 'app in (api,worker,moderation)' --for=delete --timeout=60s
-for db in lumen moderation; do
-  k exec -i postgres-0 -- pg_restore -U lumen -d $db --clean --if-exists --single-transaction --exit-on-error <$db.dump
-done
-make k8s-deploy   # starts the servers again
+DEMO_ALLOW_PRODUCTION=yes infra/k8s/demo.sh add      # asks for a password, at least 20 characters
+DEMO_ALLOW_PRODUCTION=yes infra/k8s/demo.sh remove
 ```
 
-The videos are not in this copy: they are in the volume of `s3`. Copy its folder from `/var/lib/rancher/k3s/storage` while `s3` is scaled to 0, and keep both copies from the same time. Volumes stay on the disk even when the namespace is deleted (`reclaimPolicy: Retain`), but a new installation does not find them by itself.
+Here the command adds no moderator, no administrator and no moderation rules: the rules would also judge real users. So the video and the comments for the queue are left out. If the models send a video to the queue, decide about it as the moderator and run `add` again: it adds the likes and comments that are missing. The files go straight to the site on this computer, not through the gateway, and the closed mode does not stop them.
+
+`remove` needs no password. It deletes the accounts `demo-...@example.com` with all they have made; the worker then deletes the files. What real users wrote under the demo videos disappears with the videos. Everything else stays. If a real user has answered a comment of a demo account under a real video, the account stays too, otherwise the answer would be lost; the command names it.
 
 ## Measurements
 
-k3s 1.37.4 in k3d on one computer with 8 threads and 10 GB of memory, 27 December 2026. `make k8s-test` repeats all but the marked ones; its second run differed by at most 1 s and also had no errors.
+k3s 1.37.4 in k3d on one computer with 8 threads and 10 GB of memory, 27 December 2026. `make k8s-test` repeats all but the marked ones, with its own port 30081, so it can also run on the home server; its second run differed by at most 1 s and also had no errors.
 
 | What | Result |
 | --- | --- |
@@ -139,7 +184,7 @@ k3s 1.37.4 in k3d on one computer with 8 threads and 10 GB of memory, 27 Decembe
 | `worker` replaced during a conversion (by hand) | the attempt is given back, the video is published after 71.7 s |
 | Two workers, two videos | converted at the same time |
 | Open page while `api` is replaced (by hand, Chromium) | live updates are back 3 s after the stream ends |
-| Return from a copy of the database (by hand, 3 videos) | 13 s with the start of the servers |
+| Return from a copy of the databases, almost empty (1 January 2027) | 13 s with the start of the servers |
 
 A video waits about a minute after its worker is gone, because Redis gives an event to another worker only after a minute without a confirmation. The video is not lost: the state is in PostgreSQL.
 
@@ -175,4 +220,4 @@ The rest is for `psql`, `pg_dump` and the 3 places that PostgreSQL keeps for the
 - `postgres`, `redis` and `s3` have one copy each, and their update is a short stop.
 - Pods may ask the DNS server of the cluster about names outside it. This is not a connection to the internet, but a broken worker could pass a little data in such names.
 - The disk size in a claim is not a limit: the volumes are folders on the disk of the server.
-- Nothing makes copies of the database by a schedule.
+- Copies of the databases stay on the same computer, and nobody gets a letter when they fail.
