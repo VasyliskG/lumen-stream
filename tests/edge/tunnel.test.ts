@@ -19,8 +19,8 @@ const save = (file: string, content: string, mode = 0o644) => {
 const at = (place: string, script: string) => docker('exec', `${name}-${place}`, 'bash', '-ec', script);
 const addressOf = (place: string, network: string) =>
   docker('inspect', `${name}-${place}`, '-f', `{{(index .NetworkSettings.Networks "${network}").IPAddress}}`);
-const isOpen = (address: string, port: number) =>
-  at('server', `curl -s -m 2 http://${address}:${port}/ || true`) === `port ${port}`;
+const isOpen = (address: string, port: number, options = '') =>
+  at('server', `curl -s -m 2 ${options} http://${address}:${port}/ || true`) === `port ${port}`;
 /** Seconds until the site at home answers through the tunnel. */
 async function recovery(limit: number): Promise<number> {
   const start = Date.now();
@@ -37,8 +37,9 @@ let lan = '';
 
 before(() => {
   save('edge.conf', '');
-  save('ports.conf', [22, 6443, 10250, 30080]
+  save('ports.conf', [22, 3300, 6443, 10250, 30080, 30090]
     .map((port) => `server { listen ${port}; location / { return 200 "port ${port}"; } }`).join('\n'));
+  save('numbers.conf', 'server { listen 9100; location / { return 200 numbers; } }');
   // There is no systemd in a container.
   save('systemctl', `#!/bin/sh
     case "$*" in "restart wg-quick@"*) name=\${2#*@}; wg-quick down $name; wg-quick up $name ;; esac`, 0o755);
@@ -72,7 +73,7 @@ before(() => {
 });
 
 after(() => {
-  for (const part of ['edge', 'home-web', 'neighbour-web', 'server', 'home', 'neighbour']) {
+  for (const part of ['edge', 'numbers', 'home-web', 'neighbour-web', 'server', 'home', 'neighbour']) {
     spawnSync('docker', ['rm', '-fv', `${name}-${part}`]);
   }
   spawnSync('docker', ['volume', 'rm', name]);
@@ -102,16 +103,21 @@ test('home connects with the printed settings', async () => {
   await recovery(10);
 });
 
-test('the VPS reaches only the site, even when somebody has broken into it', () => {
+test('the VPS reaches only the site and the door for its log, even when somebody has broken into it', () => {
   at('server', `wg set lumen-home peer ${homeKey} allowed-ips 0.0.0.0/0; ip route add ${lan} dev lumen-home`);
   const closed: [string, number][] = [
-    ...[22, 6443, 10250].map((port) => ['10.8.0.2', port] as [string, number]),
+    ...[22, 3300, 6443, 10250].map((port) => ['10.8.0.2', port] as [string, number]),
     [addressOf('home', `${name}-lan`), 30080],
     ...[22, 30080].map((port) => [lan, port] as [string, number]),
   ];
   at('server', `ip route add ${addressOf('home', `${name}-lan`)} dev lumen-home`);
   assert.ok(isOpen('10.8.0.2', 30080));
-  for (const [address, port] of closed) assert.ok(!isOpen(address, port), `${address}:${port} is open`);
+  assert.ok(isOpen('10.8.0.2', 30090));
+  for (const [address, port] of closed) {
+    assert.ok(!isOpen(address, port), `${address}:${port} is open`);
+    // Home accepts packets from the port with the numbers of the VPS, but not the first one.
+    assert.ok(!isOpen(address, port, '--local-port 9100 --interface 10.8.0.1'), `${address}:${port} is open from 9100`);
+  }
   // Without the rules of the printed settings all of them answer, so the checks above mean something.
   at('home', 'nft delete table inet lumen_tunnel');
   for (const [address, port] of closed) assert.ok(isOpen(address, port), `${address}:${port} should answer`);
@@ -120,6 +126,15 @@ test('the VPS reaches only the site, even when somebody has broken into it', () 
   // Computers next to home do not get around the gateway either.
   at('neighbour', `ip route replace 10.8.0.2 via ${addressOf('home', `${name}-lan`)}`);
   assert.equal(at('neighbour', 'curl -s -m 2 http://10.8.0.2:30080/ || true'), '');
+});
+
+test('home takes the numbers of the VPS, and nobody else does', () => {
+  docker(...['run', '-d', '--name', `${name}-numbers`, '--network', `container:${name}-server`, '--user', '0'],
+    ...['-v', `${files}/numbers.conf:/etc/nginx/conf.d/default.conf:ro`, image]);
+  const get = (place: string, address: string) =>
+    at(place, `curl -s -m 2 --retry 5 --retry-connrefused --retry-delay 1 http://${address}:9100/ || true`);
+  assert.equal(get('home', '10.8.0.1'), 'numbers');
+  assert.equal(get('home', addressOf('server', name)), '');
 });
 
 test('packets fit into a connection with PPPoE', () => {

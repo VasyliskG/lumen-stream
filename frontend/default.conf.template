@@ -12,16 +12,17 @@ map $http_x_request_id $request_number {
 }
 
 # The log has no parameters, because signed links and searches are private, and only the
-# network of a viewer. Addresses of the own network stay.
+# network of a viewer. Addresses of the own network stay. Behind the gateway the viewer is the
+# last one in its header.
 map $request_uri $request_path {
     default -;
     "~^(?<path>[^?]*)" $path;
 }
-map $remote_addr $client_network {
+map "$remote_addr, $http_x_forwarded_for" $client_network {
     default -;
-    "~^(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\." $remote_addr;
-    "~^(?<net4>\d+\.\d+\.\d+)\." $net4.0;
-    "~^(?<net6>[0-9a-f]+:[0-9a-f]+):" $net6::;
+    "~(^|, )(?<own>(10|127|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+)(, )?$" $own;
+    "~(^|, )(?<net4>\d+\.\d+\.\d+)\.\d+(, )?$" $net4.0;
+    "~(^|, )(?<net6>[0-9a-f]+:[0-9a-f]+):[0-9a-f:]*(, )?$" $net6::;
 }
 log_format site '$client_network [$time_iso8601] $request_method $request_path $status $body_bytes_sent '
                 'server=$upstream_status time=$request_time request=$request_number';
