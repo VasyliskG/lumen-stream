@@ -23,6 +23,9 @@ published() {
   watch guest "$video" || fail "the video does not play"
 }
 
+# The video is published with its first quality, and AV1 is the last one.
+complete() { [[ $(as author GET "$site/api/v1/videos/$video/hls/master.m3u8") == *-av1.m3u8* ]]; }
+
 for what in "$@"; do
   case $what in
     api)
@@ -43,6 +46,7 @@ for what in "$@"; do
       echo "database: works again after $(since "$start") s"
       published
       echo "database: the video is published after $(since "$start") s"
+      until_ok 600 complete # the next check needs a worker that has nothing else to do
       ;;
     worker)
       long_video
@@ -56,6 +60,8 @@ for what in "$@"; do
       echo "worker: works again after $(since "$start") s"
       published
       echo "worker: the video is published after $(since "$start") s"
+      until_ok 600 complete
+      echo "worker: all qualities are ready after $(since "$start") s"
       ;;
     *) fail "unknown server: $what" ;;
   esac
