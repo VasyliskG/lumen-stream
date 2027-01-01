@@ -91,6 +91,8 @@ Thumbnails on an own address need `S3_THUMBNAIL_URL` in `home/kustomization.yaml
 
 ## Update and return
 
+[`lumen-update`](update.md) installs every green version of `main` by itself and returns when it does not work. By hand, for example before it is installed or when it is broken; otherwise run `sudo lumen-update pause` first:
+
 ```bash
 infra/k8s/pin-images.sh <commit of main>
 git commit -am "DYP-<N>: update the home server"
@@ -123,6 +125,8 @@ The newest copies of 7 days stay, and the last one of each of 4 weeks before the
 | `sudo lumen-backup status` | shows the copies, an error if the last daily one is older than 26 hours |
 | `sudo lumen-backup check [COPY]` | reads a whole copy again, the newest one by default |
 | `sudo lumen-backup restore COPY` | returns to a copy |
+
+[`lumen-update`](update.md) makes a copy by hand before every update of the platform.
 
 A failed copy is repeated three times, every 10 minutes. After that `systemctl --failed` shows `lumen-backup`, the reason is in `journalctl -u lumen-backup`, and `make k8s-deploy` prints a warning. No letter is sent.
 

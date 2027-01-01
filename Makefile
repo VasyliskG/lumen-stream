@@ -1,4 +1,4 @@
-.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e edge-test e2e-models load k8s-lint k8s-test k8s-deploy monitoring-lint monitoring-test monitoring lint audit fmt build up down logs ps
+.PHONY: help services mail api worker grant-role demo moderation moderation-client moderation-model moderation-model-test web install hooks tools sqlc test coverage e2e edge-test e2e-models load k8s-lint k8s-test k8s-deploy monitoring-lint monitoring-test monitoring update-test lint audit fmt build up down logs ps
 
 -include .env
 
@@ -162,6 +162,12 @@ monitoring-test: ## Check the monitoring with a VPS in a container, about 20 min
 
 monitoring: ## Install or update the monitoring on the home server, see docs/monitoring.md
 	KUBECTL="$(or $(KUBECTL),sudo k3s kubectl)" infra/monitoring/lumen-monitor install $(ADDRESS)
+
+# After a failure the servers stay for a look, "infra/update/test/home.sh down" removes them.
+update-test: ## Check how both servers update themselves, about 30 minutes (needs make tools)
+	infra/update/check-manual.sh
+	infra/update/test/home.sh
+	infra/update/test/vps.sh
 
 lint: ## Run linters and type checks
 	cd backend && go vet ./...

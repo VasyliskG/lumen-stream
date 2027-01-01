@@ -121,6 +121,8 @@ All settings are in `/etc/lumen-edge/edge.conf`. Limits of traffic change within
 
 To see the log and the numbers of this server at home: `sudo lumen-edge monitoring on`, more in [monitoring.md](monitoring.md).
 
+`sudo lumen-edge check` tells whether the firewall, the counter and the gateway work and the site answers. New versions of the gateway install themselves with [`lumen-update`](update.md), and it asks the same.
+
 ## Closed mode
 
 The site is closed unless it was opened. Then the gateway asks for a code and answers everything itself: pages, the API, thumbnails, segments, uploads. No request goes home. The right code gives a signed cookie for 30 days; a new code in the settings ends all cookies. Ten wrong codes from one address stop it for ten minutes.
@@ -191,4 +193,5 @@ At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 
 - `limits.test.ts`: the real counter, firewall and speed limit in a container, a new day and a new month;
 - `https.test.ts`: a certificate from Pebble, a small copy of Let's Encrypt, its change during a download, and the same rules for HTTP/1.1, HTTP/2 and HTTP/3;
 - `tunnel.test.ts`: the tunnel between two containers with the printed settings, a broken VPS, a new address and restarts. It takes three minutes, because it waits for WireGuard;
+- `infra/update/test/vps.sh`, not a part of this command: new versions of the gateway and the way back;
 - `install.test.ts`: the installation, a second one and the way back in a clean Debian. Docker and systemd are replaced there, so the first start on the server is a check of its own.

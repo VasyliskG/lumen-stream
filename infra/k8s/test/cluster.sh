@@ -7,10 +7,13 @@
 #   infra/k8s/test/cluster.sh up            builds the images and starts the platform
 #   infra/k8s/test/cluster.sh kubectl ...   any kubectl command for this cluster
 #   infra/k8s/test/cluster.sh down          removes the cluster with its data
+#
+# LUMEN_CLUSTER, LUMEN_SITE_PORT and LUMEN_PANELS_PORT give a second cluster its own name and
+# ports, LUMEN_REGISTRIES is a file with other places to take images from.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
-name=lumen-k8s
+name=${LUMEN_CLUSTER:-lumen-k8s}
 # The version is the same as in docs/kubernetes.md.
 k3s=rancher/k3s:v1.37.4-k3s1@sha256:df13d70f3ae9f8b4fc60516ef6c78d6f7da7367e41016611ed9a7f2e9b804f9a
 export KUBECONFIG=$PWD/infra/k8s/test/kubeconfig KUBECTL=$PWD/.tools/kubectl
@@ -25,12 +28,13 @@ case ${1:-} in
       docker build -q -t $images-moderation:ci moderation
       docker build -q -t $images-frontend:ci frontend
     fi
-    .tools/k3d cluster delete $name
-    .tools/k3d cluster create $name --image "$k3s" --no-lb --wait --timeout 180s \
-      --kubeconfig-update-default=false --port 127.0.0.1:30081:30080@server:0:direct \
-      --port 127.0.0.1:30301:3300@server:0:direct \
+    .tools/k3d cluster delete "$name"
+    .tools/k3d cluster create "$name" --image "$k3s" --no-lb --wait --timeout 180s \
+      ${LUMEN_REGISTRIES:+--registry-config "$LUMEN_REGISTRIES"} \
+      --kubeconfig-update-default=false --port "127.0.0.1:${LUMEN_SITE_PORT:-30081}:30080@server:0:direct" \
+      --port "127.0.0.1:${LUMEN_PANELS_PORT:-30301}:3300@server:0:direct" \
       --k3s-arg '--disable=traefik,servicelb,metrics-server@server:0'
-    (umask 077 && .tools/k3d kubeconfig get $name >"$KUBECONFIG")
+    (umask 077 && .tools/k3d kubeconfig get "$name" >"$KUBECONFIG")
     infra/k8s/test/import.sh $images-{backend,worker,moderation,frontend}:ci
     "$KUBECTL" apply -f infra/k8s/base/data/namespace.yaml
     "$KUBECTL" -n lumen create secret generic lumen --from-env-file=infra/k8s/home/secret.env.example
@@ -38,7 +42,7 @@ case ${1:-} in
     ;;
   kubectl) exec "$KUBECTL" -n lumen "${@:2}" ;;
   down)
-    .tools/k3d cluster delete $name
+    .tools/k3d cluster delete "$name"
     rm -f "$KUBECONFIG"
     ;;
   *)

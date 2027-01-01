@@ -1,0 +1,8 @@
+# Steps that only a person can do before a version is installed: a new secret, a new model, a new
+# file of the tunnel. Increase the number below by one and write the steps under it, with the
+# servers that need them. lumen-update stops before this version, sends a message and waits for
+# "sudo lumen-update continue". Old steps stay: a server that was off needs them later.
+#
+#   ## 1 home          or "vps", or "home vps"
+#   sudo k3s kubectl -n lumen create secret generic ...
+0

@@ -12,7 +12,7 @@ read -ra kubectl <<<"${KUBECTL:-kubectl}"
 k() { "${kubectl[@]}" -n lumen "$@"; }
 manifests=$(k kustomize "$variant")
 apply() { k apply -l "lumen-stream/stage=$1" -f - <<<"$manifests"; }
-ready() { for name in "$@"; do k rollout status "$name" --timeout=600s; done; }
+ready() { for name in "$@"; do k rollout status "$name" --timeout="${READY_TIMEOUT:-600s}"; done; }
 
 if ! k get secret lumen >/dev/null; then
   echo "Create the secret with the passwords first, see docs/kubernetes.md." >&2
