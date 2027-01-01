@@ -19,9 +19,10 @@ down() {
 up() {
   local address key printed
   down
+  scripts/retry.sh docker pull -q debian:13-slim >/dev/null
   docker build -q -t lumen-vps-test - >/dev/null <<'END'
 FROM debian:13-slim
-RUN apt-get update -q && apt-get install -yq --no-install-recommends systemd systemd-sysv dbus nftables \
+RUN apt-get -o Acquire::Retries=5 update -q && apt-get -o Acquire::Retries=5 install -yq --no-install-recommends systemd systemd-sysv dbus nftables \
   iproute2 curl unattended-upgrades tzdata openssl certbot wireguard-tools openssh-server procps \
   docker.io docker-cli ca-certificates iputils-ping
 RUN useradd -m admin && install -d /home/admin/.ssh && echo key >/home/admin/.ssh/authorized_keys

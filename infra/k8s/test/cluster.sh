@@ -28,6 +28,7 @@ case ${1:-} in
       docker build -q -t $images-moderation:ci moderation
       docker build -q -t $images-frontend:ci frontend
     fi
+    scripts/retry.sh docker pull -q "$k3s"
     .tools/k3d cluster delete "$name"
     .tools/k3d cluster create "$name" --image "$k3s" --no-lb --wait --timeout 180s \
       ${LUMEN_REGISTRIES:+--registry-config "$LUMEN_REGISTRIES"} \

@@ -9,6 +9,7 @@
 #   tests/scripts/stack.sh compose ...   any docker compose command for this stack
 #   tests/scripts/stack.sh down          removes the stack with its data
 #
+# SKIP_BUILD=1 takes the images that are already there.
 # With EDGE=1 before any of them the site is behind the gateway of infra/edge.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -24,6 +25,8 @@ if [[ -n ${EDGE:-} ]]; then
   # The gateway takes the address of the site and is one more proxy.
   export EDGE_PORT=3100 WEB_PORT=3101 API_TRUSTED_PROXIES=3
 fi
+build=--build
+[[ -z ${SKIP_BUILD:-} ]] || build=--no-build
 compose() { docker compose -p lumen-tests "${files[@]}" "$@"; }
 
 case ${1:-} in
@@ -41,12 +44,13 @@ case ${1:-} in
     fi
     # A key is shown only once, so every start is from the beginning.
     compose --profile mail down -v --remove-orphans
-    compose up -d --build --wait --wait-timeout 300 moderation
+    scripts/retry.sh docker compose -p lumen-tests "${files[@]}" pull -q --ignore-buildable
+    compose up -d "$build" --wait --wait-timeout 300 moderation
     MODERATION_API_KEY=$(compose exec -T moderation /moderation create-client platform \
       --scopes check,review,configure,admin --requests-per-minute 10000)
     [[ -z ${GITHUB_ACTIONS:-} ]] || echo "::add-mask::$MODERATION_API_KEY"
     export MODERATION_API_KEY MODERATION_URL=http://moderation:8090
-    compose up -d --build --wait --wait-timeout 300
+    compose up -d "$build" --wait --wait-timeout 300
     ;;
   demo)
     # The rules of the demo belong to the client whose key the worker has.

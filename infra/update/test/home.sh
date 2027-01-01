@@ -3,6 +3,7 @@
 # pause, steps by hand. Uses its own cluster next to the one of the other tests.
 #
 #   infra/update/test/home.sh         about 20 minutes, needs make tools
+#   infra/update/test/home.sh 1|2     only a half: 1 is ordinary and bad versions, 2 is the rest
 #   infra/update/test/home.sh down    after a failure everything stays for a look
 set -euo pipefail
 export LUMEN_CLUSTER=lumen-update LUMEN_SITE_PORT=${LUMEN_SITE_PORT:-30082} LUMEN_PANELS_PORT=${LUMEN_PANELS_PORT:-30302}
@@ -14,6 +15,7 @@ down() {
 }
 down
 [[ ${1:-} != down ]] || exit 0
+part=${1:-}
 
 printf 'mirrors:\n  ghcr.io:\n    endpoint: ["http://%s:5000"]\n' "$registry" >"$work/registries.yaml"
 LUMEN_REGISTRIES=$work/registries.yaml infra/k8s/test/cluster.sh up >"$work/up" 2>&1 || fail "$(tail -n 30 "$work/up")"
@@ -80,9 +82,10 @@ on '/src/infra/k8s/lumen-backup install' >/dev/null
 says "Installed: ${new:0:7}" on '/src/infra/update/lumen-update install home'
 on 'systemctl is-enabled -q lumen-update.timer && systemctl stop lumen-update.timer
   printf "[Timer]\nOnBootSec=\nOnBootSec=15s\n" | install -D /dev/stdin /etc/systemd/system/lumen-update.timer.d/test.conf'
-base=$new
+base=$new good_version=$new
 ok "installed with the version that works"
 
+if [[ $part != 2 ]]; then
 # --- Nothing to do
 before=$(pods)
 echo red >"$source/backend/change"
@@ -182,6 +185,11 @@ is_installed "$good_version"
 message 1 "не вдалося зробити копію бази"
 on 'rm /usr/local/sbin/lumen-backup && mv /root/lumen-backup /usr/local/sbin/'
 ok "no update without a copy"
+else
+good "the next version"
+fi
+
+if [[ $part != 1 ]]; then
 
 # --- A pause and a restart of the computer
 update pause defense >/dev/null
@@ -280,6 +288,8 @@ message 1 'історію main переписано'
 update continue >"$work/output" 2>&1
 is_installed "$new"
 ok "three versions on the disk, a rewritten history waits for a person"
+
+fi
 
 update uninstall >/dev/null
 left=$(on 'ls -d /usr/local/sbin/lumen-update /etc/lumen-update /var/lib/lumen-update /etc/systemd/system/lumen-update.{service,timer} 2>/dev/null || true')
