@@ -539,7 +539,7 @@ export interface paths {
     };
     /**
      * HLS playlist with signed segment URLs
-     * @description The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone; the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is requested again. An application sends its key with every playlist of an unpublished video. Addresses of qualities are relative, links to segments are absolute and need no key.
+     * @description The player starts with `master.m3u8`, which lists the qualities. Published videos are open to everyone; the owner and moderators can also play unpublished ones. The links work for two hours, then the playlist is requested again. An application sends its key with every playlist of an unpublished video. Addresses of qualities are relative, links to segments are absolute and need no key. A quality may be listed twice, in H.264 and as `720-av1.m3u8` in AV1, which needs less traffic; `CODECS` tells which one a device can play. New qualities may appear for a while after the publication.
      */
     get: operations['getHlsPlaylist'];
     put?: never;

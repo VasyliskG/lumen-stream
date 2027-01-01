@@ -5,6 +5,7 @@
 //
 //	worker healthcheck     check that the running worker is alive (container probe)
 //	worker measure-videos  store the size of the videos processed before it was kept
+//	worker repack-videos   move the videos in MPEG-TS to the smaller format without encoding them
 //	worker subtitle-videos make subtitles for the videos processed before the platform had them
 package main
 
@@ -55,16 +56,24 @@ func dispatch(args []string) error {
 		return healthcheck(aliveFile(), time.Now())
 	case args[0] == "measure-videos" && len(args) == 1:
 		return measureVideos()
+	case args[0] == "repack-videos" && len(args) == 1:
+		return repackVideos()
 	case args[0] == "subtitle-videos" && len(args) == 1:
 		return subtitleVideos()
 	default:
-		return errors.New("usage: worker [healthcheck | measure-videos | subtitle-videos]")
+		return errors.New("usage: worker [healthcheck | measure-videos | repack-videos | subtitle-videos]")
 	}
 }
 
 func measureVideos() error {
 	return withStorage(func(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, files *storage.Storage) error {
 		return video.NewProcessor(pool, files, cfg.Logger()).MeasureOld(ctx)
+	})
+}
+
+func repackVideos() error {
+	return withStorage(func(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, files *storage.Storage) error {
+		return video.NewProcessor(pool, files, cfg.Logger()).RepackOld(ctx)
 	})
 }
 

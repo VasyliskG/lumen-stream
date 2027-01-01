@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
-	"strconv"
-	"strings"
+	"runtime"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,11 +76,19 @@ type Processor struct {
 	logger *slog.Logger
 	// heartbeat is jobHeartbeat outside of tests.
 	heartbeat time.Duration
+	// repackPause is the constant outside of tests.
+	repackPause time.Duration
+	// cores is how many processors the worker may use.
+	cores int
 }
 
 // NewProcessor returns a processor for the worker.
 func NewProcessor(pool *pgxpool.Pool, files *storage.Storage, logger *slog.Logger) *Processor {
-	return &Processor{pool: pool, q: videodb.New(pool), files: files, logger: logger, heartbeat: jobHeartbeat}
+	return &Processor{
+		pool: pool, q: videodb.New(pool), files: files, logger: logger,
+		heartbeat: jobHeartbeat, repackPause: repackPause,
+		cores: runtime.GOMAXPROCS(0), // Go knows the limit of the container
+	}
 }
 
 // timeLimit is the longest conversion of a video, together with the upload of the
@@ -128,24 +137,21 @@ func (p *Processor) convert(ctx context.Context, id uuid.UUID, attempt int16) er
 	jobCtx, stop := p.keep(ctx, id, attempt)
 	// Links to files are cached, so a repeated conversion never writes into the files of
 	// another one: a worker that has lost the video may still finish an upload.
-	version := uuid.NewString()[:8]
-	result, err := p.process(jobCtx, id, version)
+	c := conversion{Processor: p, log: log, id: id, attempt: attempt, version: uuid.NewString()[:8]}
+	err := c.run(jobCtx)
 	stop()
 	if errors.Is(context.Cause(jobCtx), errStale) {
 		// Tells a deleted video from one that another worker has taken.
 		err = p.current(ctx, id, attempt, func(pgx.Tx, *videodb.Queries, videodb.LockForProcessingRow) error { return errStale })
 	}
-	if err == nil {
-		err = p.finish(ctx, id, attempt, result)
-	}
 
 	switch reason := failureReason(err); {
 	case err == nil:
-		log.Info("video processed", "took", time.Since(started).Round(time.Millisecond), "renditions", len(result.renditions))
-		return errors.Join(p.files.Delete(ctx, SourceKey(id)), p.deleteOtherVersions(ctx, id, version))
+		log.Info("video processed", "took", time.Since(started).Round(time.Millisecond))
+		return p.clean(ctx, id)
 	case errors.Is(err, errStale):
 		log.Warn("another attempt has taken over", "attempt", attempt)
-		return p.deleteVersion(ctx, id, version)
+		return p.cleanStale(ctx, id, c.version)
 	case errors.Is(err, errDeleted):
 		return p.files.DeletePrefix(ctx, FilePrefix(id))
 	case ctx.Err() != nil:
@@ -170,25 +176,72 @@ func thumbnailKey(id uuid.UUID, version string) string {
 	return FilePrefix(id) + "thumbnails/" + version + ".jpg"
 }
 
-func (p *Processor) deleteVersion(ctx context.Context, id uuid.UUID, version string) error {
-	return errors.Join(p.files.DeletePrefix(ctx, hlsPrefix(id, version)), p.files.Delete(ctx, thumbnailKey(id, version)))
+// partsPrefix is for finished parts, which a repeated attempt does not make again.
+func partsPrefix(id uuid.UUID) string {
+	return FilePrefix(id) + "parts/"
 }
 
-// deleteOtherVersions removes what earlier attempts have left. Only the attempt that
-// has saved its result may call it.
-func (p *Processor) deleteOtherVersions(ctx context.Context, id uuid.UUID, version string) error {
-	for _, kind := range []string{"hls/", "thumbnail"} {
-		keys, err := p.files.Keys(ctx, FilePrefix(id)+kind)
-		if err != nil {
+// clean removes everything that only the conversion needed. The job must be over.
+func (p *Processor) clean(ctx context.Context, id uuid.UUID) error {
+	return errors.Join(
+		p.files.Delete(ctx, SourceKey(id)),
+		p.files.DeletePrefix(ctx, partsPrefix(id)),
+		p.deleteUnused(ctx, id, ""),
+	)
+}
+
+// deleteUnused removes the streams that no quality of the video refers to. An attempt that
+// has lost the video may look only into the folder of its own version, because the others
+// belong to an attempt that is still at work.
+func (p *Processor) deleteUnused(ctx context.Context, id uuid.UUID, folder string) error {
+	renditions, err := p.q.ListRenditions(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list renditions: %w", err)
+	}
+	keys, err := p.files.Keys(ctx, FilePrefix(id)+"hls/"+folder)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		isUsed := slices.ContainsFunc(renditions, func(r videodb.ListRenditionsRow) bool { return path.Dir(r.PlaylistKey) == path.Dir(key) })
+		if isUsed {
+			continue
+		}
+		if err := p.files.Delete(ctx, key); err != nil {
 			return err
 		}
-		for _, key := range keys {
-			if strings.HasPrefix(key, hlsPrefix(id, version)) || key == thumbnailKey(id, version) {
-				continue
-			}
-			if err := p.files.Delete(ctx, key); err != nil {
-				return err
-			}
+	}
+	return nil
+}
+
+// cleanStale removes the files of an attempt that has lost the video. The parts help the
+// other attempt, unless it is over too.
+func (p *Processor) cleanStale(ctx context.Context, id uuid.UUID, version string) error {
+	if err := p.deleteUnused(ctx, id, version+"/"); err != nil {
+		return err
+	}
+	row, err := lock(ctx, p.q, id)
+	if err != nil {
+		return err
+	}
+	if row.JobStatus == jobDone || row.JobStatus == jobFailed {
+		return p.files.DeletePrefix(ctx, partsPrefix(id))
+	}
+	return nil
+}
+
+// deleteOtherThumbnails removes what earlier attempts have left.
+func (p *Processor) deleteOtherThumbnails(ctx context.Context, id uuid.UUID, version string) error {
+	keys, err := p.files.Keys(ctx, FilePrefix(id)+"thumbnail")
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if key == thumbnailKey(id, version) {
+			continue
+		}
+		if err := p.files.Delete(ctx, key); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -277,14 +330,17 @@ func (p *Processor) begin(ctx context.Context) (id uuid.UUID, attempt int16, err
 			return err
 		}
 		status := Status(row.Status)
-		if status != StatusUploaded && status != StatusProcessing {
+		if status != StatusUploaded && status != StatusProcessing && !status.processed() {
 			return errStale
 		}
 		attempt = row.Attempts + 1
-		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusProcessing)}); err != nil {
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobRunning, Attempts: attempt}); err != nil {
 			return err
 		}
-		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobRunning, Attempts: attempt}); err != nil {
+		if status.processed() {
+			return nil // it has a quality already, only the others are missing
+		}
+		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusProcessing)}); err != nil {
 			return err
 		}
 		return addStatus(ctx, tx, id, row.ContentVersion, StatusProcessing)
@@ -303,7 +359,8 @@ func (p *Processor) current(
 		if err != nil {
 			return err
 		}
-		if Status(row.Status) != StatusProcessing || row.Attempts != attempt || row.JobStatus != jobRunning {
+		status := Status(row.Status)
+		if status != StatusProcessing && !status.processed() || row.Attempts != attempt || row.JobStatus != jobRunning {
 			return errStale
 		}
 		return fn(tx, q, row)
@@ -321,39 +378,17 @@ func lock(ctx context.Context, q *videodb.Queries, id uuid.UUID) (videodb.LockFo
 	return row, nil
 }
 
-func (p *Processor) finish(ctx context.Context, id uuid.UUID, attempt int16, r processed) error {
-	return p.current(ctx, id, attempt, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
-		if err := q.DeleteRenditions(ctx, id); err != nil {
-			return fmt.Errorf("clear renditions: %w", err)
-		}
-		for _, rendition := range r.renditions {
-			rendition.VideoID = id
-			if err := q.AddRendition(ctx, rendition); err != nil {
-				return fmt.Errorf("add rendition: %w", err)
-			}
-		}
-		if err := q.SaveProcessed(ctx, videodb.SaveProcessedParams{
-			ID: id, DurationMs: &r.durationMs, ThumbnailKey: &r.thumbnailKey,
-			Width: &r.width, Height: &r.height, IsShort: r.isShort,
-		}); err != nil {
-			return fmt.Errorf("save video: %w", err)
-		}
-		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobDone, Attempts: attempt}); err != nil {
-			return fmt.Errorf("finish job: %w", err)
-		}
-		if err := addStatus(ctx, tx, id, row.ContentVersion, StatusModeration); err != nil {
-			return err
-		}
-		return outbox.Add(ctx, tx, outbox.VideoProcessed, outbox.VideoEvent{VideoID: id, ContentVersion: row.ContentVersion})
-	})
-}
-
+// fail ends the work on the video. One that has a quality already stays as it is.
 func (p *Processor) fail(ctx context.Context, id uuid.UUID, attempt int16, reason string) error {
+	isWatchable := false
 	err := p.current(ctx, id, attempt, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
-		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusFailed)}); err != nil {
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobFailed, Attempts: attempt, LastError: &reason}); err != nil {
 			return err
 		}
-		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobFailed, Attempts: attempt, LastError: &reason}); err != nil {
+		if isWatchable = Status(row.Status).processed(); isWatchable {
+			return nil
+		}
+		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusFailed)}); err != nil {
 			return err
 		}
 		return outbox.AddVideoStatus(ctx, tx, outbox.VideoStatusEvent{
@@ -366,15 +401,21 @@ func (p *Processor) fail(ctx context.Context, id uuid.UUID, attempt int16, reaso
 	if err != nil && !errors.Is(err, errDeleted) {
 		return fmt.Errorf("save the failure: %w", err)
 	}
+	if err == nil && isWatchable {
+		return p.clean(ctx, id)
+	}
 	return p.files.DeletePrefix(ctx, FilePrefix(id))
 }
 
 func (p *Processor) release(ctx context.Context, id uuid.UUID, attempt int16) error {
 	err := p.current(ctx, id, attempt, func(tx pgx.Tx, q *videodb.Queries, row videodb.LockForProcessingRow) error {
-		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusUploaded)}); err != nil {
+		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobQueued, Attempts: attempt - 1}); err != nil {
 			return err
 		}
-		if err := q.SetJob(ctx, videodb.SetJobParams{VideoID: id, Status: jobQueued, Attempts: attempt - 1}); err != nil {
+		if Status(row.Status).processed() {
+			return nil
+		}
+		if err := q.SetStatus(ctx, videodb.SetStatusParams{ID: id, Status: string(StatusUploaded)}); err != nil {
 			return err
 		}
 		return addStatus(ctx, tx, id, row.ContentVersion, StatusUploaded)
@@ -407,105 +448,4 @@ func CleanTemp() error {
 		}
 	}
 	return nil
-}
-
-type processed struct {
-	durationMs   int32
-	thumbnailKey string
-	width        int32
-	height       int32
-	isShort      bool
-	renditions   []videodb.AddRenditionParams
-}
-
-var errTooLong = fmt.Errorf("the video is longer than %s", MaxDuration)
-
-// process downloads the source, converts it and uploads the results.
-func (p *Processor) process(ctx context.Context, id uuid.UUID, version string) (processed, error) {
-	dir, err := os.MkdirTemp("", tempPrefix)
-	if err != nil {
-		return processed{}, err
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-
-	info, source, err := p.download(ctx, id, dir)
-	if err != nil {
-		return processed{}, err
-	}
-	if info.Duration > MaxDuration+durationTolerance {
-		return processed{}, errTooLong
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeLimit(info.Duration))
-	defer cancel()
-	out, err := media.Convert(ctx, source, info, dir)
-	if err != nil {
-		return processed{}, err
-	}
-	return p.upload(ctx, id, version, info, out)
-}
-
-func (p *Processor) download(ctx context.Context, id uuid.UUID, dir string) (info media.Info, source string, err error) {
-	ctx, cancel := context.WithTimeout(ctx, downloadTimeout)
-	defer cancel()
-	source = filepath.Join(dir, "source")
-	if err := p.files.Download(ctx, SourceKey(id), source); err != nil {
-		return info, "", err
-	}
-	info, err = media.Probe(ctx, source)
-	return info, source, err
-}
-
-func (p *Processor) upload(ctx context.Context, id uuid.UUID, version string, info media.Info, out media.Output) (processed, error) {
-	prefix := FilePrefix(id)
-	// A previous attempt may have left more samples than this one.
-	for _, old := range []string{"frames/", "audio/"} {
-		if err := p.files.DeletePrefix(ctx, prefix+old); err != nil {
-			return processed{}, err
-		}
-	}
-
-	result := processed{
-		durationMs:   int32(max(1, info.Duration.Milliseconds())), //nolint:gosec // at most 15 minutes
-		thumbnailKey: thumbnailKey(id, version),
-		width:        int32(info.Width),  //nolint:gosec // Probe limits the sides
-		height:       int32(info.Height), //nolint:gosec // the same
-		isShort:      info.IsShort(),
-	}
-	for i, frame := range out.Frames {
-		if err := p.files.Upload(ctx, fmt.Sprintf("%sframes/%02d.jpg", prefix, i+1), frame, "image/jpeg"); err != nil {
-			return processed{}, err
-		}
-	}
-	for _, excerpt := range out.Audio {
-		if err := p.files.Upload(ctx, AudioKey(id, excerpt.Start), excerpt.Path, "audio/wav"); err != nil {
-			return processed{}, err
-		}
-	}
-	// The first frame is often black, so the second one is the preview.
-	preview := out.Frames[min(1, len(out.Frames)-1)]
-	if err := p.files.Upload(ctx, result.thumbnailKey, preview, "image/jpeg"); err != nil {
-		return processed{}, err
-	}
-
-	for _, r := range out.Renditions {
-		key := hlsPrefix(id, version) + strconv.Itoa(r.Quality) + "/"
-		segments, err := filepath.Glob(filepath.Join(filepath.Dir(r.Playlist), "*.ts"))
-		if err != nil {
-			return processed{}, err
-		}
-		for _, segment := range segments {
-			if err := p.files.Upload(ctx, key+filepath.Base(segment), segment, "video/mp2t"); err != nil {
-				return processed{}, err
-			}
-		}
-		if err := p.files.Upload(ctx, key+"index.m3u8", r.Playlist, "application/vnd.apple.mpegurl"); err != nil {
-			return processed{}, err
-		}
-		result.renditions = append(result.renditions, videodb.AddRenditionParams{
-			Height:      int16(r.Quality),     //nolint:gosec // at most 1080
-			BitrateKbps: int32(r.BitrateKbps), //nolint:gosec // at most 5000
-			PlaylistKey: key + "index.m3u8",
-		})
-	}
-	return result, nil
 }

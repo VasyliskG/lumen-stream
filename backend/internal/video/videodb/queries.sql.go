@@ -14,12 +14,15 @@ import (
 )
 
 const addRendition = `-- name: AddRendition :exec
-INSERT INTO video_renditions (video_id, height, bitrate_kbps, playlist_key) VALUES ($1, $2, $3, $4)
+INSERT INTO video_renditions (video_id, height, codec, codecs, bitrate_kbps, playlist_key)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type AddRenditionParams struct {
 	VideoID     uuid.UUID
 	Height      int16
+	Codec       string
+	Codecs      *string
 	BitrateKbps int32
 	PlaylistKey string
 }
@@ -28,6 +31,8 @@ func (q *Queries) AddRendition(ctx context.Context, arg AddRenditionParams) erro
 	_, err := q.db.Exec(ctx, addRendition,
 		arg.VideoID,
 		arg.Height,
+		arg.Codec,
+		arg.Codecs,
 		arg.BitrateKbps,
 		arg.PlaylistKey,
 	)
@@ -272,6 +277,35 @@ func (q *Queries) KeepJob(ctx context.Context, arg KeepJobParams) (int64, error)
 	return result.RowsAffected(), nil
 }
 
+const listOldFormat = `-- name: ListOldFormat :many
+SELECT v.id FROM videos v
+JOIN transcode_jobs j ON j.video_id = v.id
+WHERE j.status = 'done'
+  AND EXISTS (SELECT 1 FROM video_renditions r WHERE r.video_id = v.id AND r.codecs IS NULL)
+ORDER BY v.created_at, v.id
+`
+
+// Videos with segments in MPEG-TS that nothing else works on now.
+func (q *Queries) ListOldFormat(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOldFormat)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOwnVideos = `-- name: ListOwnVideos :many
 SELECT v.id, v.title, v.description, v.category_id, v.status, v.source_key, v.thumbnail_key,
        v.duration_ms, v.is_short, v.view_count, v.like_count, v.created_at, v.published_at,
@@ -362,13 +396,15 @@ func (q *Queries) ListOwnVideos(ctx context.Context, arg ListOwnVideosParams) ([
 }
 
 const listRenditions = `-- name: ListRenditions :many
-SELECT height, bitrate_kbps, playlist_key FROM video_renditions
+SELECT height, codec, codecs, bitrate_kbps, playlist_key FROM video_renditions
 WHERE video_id = $1
-ORDER BY height DESC
+ORDER BY codec DESC, height DESC
 `
 
 type ListRenditionsRow struct {
 	Height      int16
+	Codec       string
+	Codecs      *string
 	BitrateKbps int32
 	PlaylistKey string
 }
@@ -382,7 +418,13 @@ func (q *Queries) ListRenditions(ctx context.Context, videoID uuid.UUID) ([]List
 	var items []ListRenditionsRow
 	for rows.Next() {
 		var i ListRenditionsRow
-		if err := rows.Scan(&i.Height, &i.BitrateKbps, &i.PlaylistKey); err != nil {
+		if err := rows.Scan(
+			&i.Height,
+			&i.Codec,
+			&i.Codecs,
+			&i.BitrateKbps,
+			&i.PlaylistKey,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -455,9 +497,13 @@ func (q *Queries) ListUnmeasured(ctx context.Context) ([]ListUnmeasuredRow, erro
 }
 
 const listUnprocessed = `-- name: ListUnprocessed :many
-SELECT id FROM videos WHERE status IN ('uploaded', 'processing') ORDER BY created_at, id
+SELECT v.id FROM videos v
+WHERE v.status IN ('uploaded', 'processing')
+   OR EXISTS (SELECT 1 FROM transcode_jobs j WHERE j.video_id = v.id AND j.status IN ('queued', 'running'))
+ORDER BY v.created_at, v.id
 `
 
+// The conversion goes on after the first quality, when the video has left these statuses.
 func (q *Queries) ListUnprocessed(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listUnprocessed)
 	if err != nil {
@@ -567,7 +613,7 @@ WITH jobs AS (
            j.status = 'running' AND j.updated_at > now() - $1::interval AS is_active
     FROM videos v
     JOIN transcode_jobs j ON j.video_id = v.id
-    WHERE v.status IN ('uploaded', 'processing') AND j.status IN ('queued', 'running')
+    WHERE j.status IN ('queued', 'running')
 ), authors AS (
     SELECT channel_id, min(updated_at) AS waits_since
     FROM jobs
@@ -606,6 +652,37 @@ SET status = 'queued', attempts = 0, last_error = NULL, updated_at = now()
 func (q *Queries) QueueTranscoding(ctx context.Context, videoID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, queueTranscoding, videoID)
 	return err
+}
+
+const replaceFiles = `-- name: ReplaceFiles :execrows
+UPDATE video_renditions SET playlist_key = $1, codecs = $2::text
+WHERE video_id = $3 AND height = $4 AND codec = $5
+  AND playlist_key = $6
+`
+
+type ReplaceFilesParams struct {
+	NewKey  string
+	Codecs  string
+	VideoID uuid.UUID
+	Height  int16
+	Codec   string
+	OldKey  string
+}
+
+// No row means that the quality is gone or has other files already.
+func (q *Queries) ReplaceFiles(ctx context.Context, arg ReplaceFilesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, replaceFiles,
+		arg.NewKey,
+		arg.Codecs,
+		arg.VideoID,
+		arg.Height,
+		arg.Codec,
+		arg.OldKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const saveProcessed = `-- name: SaveProcessed :exec

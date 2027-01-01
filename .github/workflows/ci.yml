@@ -341,10 +341,16 @@ jobs:
           jq -e '.status == "moderation" and .durationMs == 10000' <<<"$video"
           curl -fsS -o /dev/null "$(jq -er .thumbnailUrl <<<"$video")"
           hls="$site/api/v1/videos/$id/hls"
-          grep -q '^360.m3u8$' <<<"$(call "$hls/master.m3u8")"
+          # The smallest quality comes first, the others are added later.
+          for _ in $(seq 1 60); do
+            master=$(call "$hls/master.m3u8")
+            if grep -q '^360.m3u8$' <<<"$master"; then break; fi
+            sleep 2
+          done
+          grep -q '^360.m3u8$' <<<"$master"
           segment=$(grep -m 1 '^http' <<<"$(call "$hls/360.m3u8")")
-          curl -fsS -o /tmp/segment.ts "$segment"
-          test "$(head -c 1 /tmp/segment.ts)" = G # MPEG-TS starts with 0x47
+          curl -fsS -o /tmp/segment.m4s "$segment"
+          grep -q moof /tmp/segment.m4s # a fragment of MP4
           test "$(curl -s -o /dev/null -w '%{http_code}' "$hls/360.m3u8")" = 404 # not published
       - name: Worker log
         if: always()

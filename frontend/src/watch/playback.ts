@@ -54,6 +54,7 @@ export function play(
   let recoveries = 0;
   let hasLoaded = false;
   let quality = automatic;
+  let playing = -1;
   let isPreview = options.isPreview ?? false;
   let fullBuffer: number | undefined;
 
@@ -70,6 +71,19 @@ export function play(
     } else if (fullBuffer !== undefined) {
       player.config.maxMaxBufferLength = fullBuffer;
     }
+  }
+  /**
+   * A quality may exist in two codecs. The list shows it once, and the choice keeps the
+   * codec that plays now, because the library has found it suitable for the device.
+   */
+  function levelOf(index: number) {
+    const levels = player?.levels ?? [];
+    const wanted = levels[index];
+    const codec = levels[playing]?.codecSet;
+    const same = levels.findIndex(
+      (level) => level.name === wanted?.name && level.codecSet === codec,
+    );
+    return same < 0 ? index : same;
   }
   const fail = () => update({ ...initialState, failed: true });
 
@@ -120,10 +134,17 @@ export function play(
     }
 
     hls.on(Hls.Events.MANIFEST_PARSED, (_event, { levels }) => {
-      if (quality !== automatic) hls.nextLevel = quality;
-      update({ qualities: levels.map((level, index) => ({ index, label: level.name })).reverse() });
+      if (quality !== automatic) hls.nextLevel = levelOf(quality);
+      const qualities = levels
+        .map((level, index) => ({ index, label: level.name }))
+        .filter(({ label }, index, all) => all.findIndex((q) => q.label === label) === index);
+      update({ qualities: qualities.reverse() });
     });
-    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, { level }) => update({ current: level }));
+    hls.on(Hls.Events.LEVEL_SWITCHED, (_event, { level }) => {
+      playing = level;
+      const label = hls.levels[level]?.name;
+      update({ current: state.qualities.find((q) => q.label === label)?.index ?? level });
+    });
     hls.on(Hls.Events.FRAG_BUFFERED, () => {
       recoveries = 0;
       hasLoaded = true;
@@ -149,7 +170,7 @@ export function play(
   return {
     setQuality(index) {
       quality = index;
-      if (player) player.nextLevel = index;
+      if (player) player.nextLevel = index === automatic ? automatic : levelOf(index);
     },
     setPreview(next) {
       isPreview = next;

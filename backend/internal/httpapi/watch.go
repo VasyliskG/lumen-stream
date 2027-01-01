@@ -3,6 +3,7 @@ package httpapi
 import (
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,7 +83,7 @@ func (s *server) getPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	quality, ok := video.ParsePlaylistName(r.PathValue("playlist"))
+	name, ok := strings.CutSuffix(r.PathValue("playlist"), ".m3u8")
 	if !ok {
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -91,10 +92,10 @@ func (s *server) getPlaylist(w http.ResponseWriter, r *http.Request) {
 		playlist string
 		err      error
 	)
-	if quality == 0 {
+	if name == "master" {
 		playlist, err = s.Videos.MasterPlaylist(r.Context(), currentViewer(r), id)
 	} else {
-		playlist, err = s.Videos.Playlist(r.Context(), currentViewer(r), id, quality)
+		playlist, err = s.Videos.Playlist(r.Context(), currentViewer(r), id, name)
 	}
 	if err != nil {
 		s.fail(w, r, err)
