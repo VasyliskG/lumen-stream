@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # A cluster for tests: k3s inside Docker, with its own settings file and the site on
-# http://localhost:30080. It does not touch other clusters and stacks.
+# http://localhost:30081. It does not touch other clusters and stacks. The port is not the
+# one of the home server: k3s on the same computer takes 30080 before Docker, and the tests
+# would write into the real site.
 #
 #   infra/k8s/test/cluster.sh up            builds the images and starts the platform
 #   infra/k8s/test/cluster.sh kubectl ...   any kubectl command for this cluster
@@ -25,7 +27,7 @@ case ${1:-} in
     fi
     .tools/k3d cluster delete $name
     .tools/k3d cluster create $name --image "$k3s" --no-lb --wait --timeout 180s \
-      --kubeconfig-update-default=false --port 127.0.0.1:30080:30080@server:0:direct \
+      --kubeconfig-update-default=false --port 127.0.0.1:30081:30080@server:0:direct \
       --k3s-arg '--disable=traefik,servicelb,metrics-server@server:0'
     (umask 077 && .tools/k3d kubeconfig get $name >"$KUBECONFIG")
     infra/k8s/test/import.sh $images-{backend,worker,moderation,frontend}:ci

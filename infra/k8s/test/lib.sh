@@ -2,7 +2,7 @@
 # shellcheck shell=bash
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 
-site=http://localhost:30080
+site=http://localhost:30081
 node=k3d-lumen-k8s-server-0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

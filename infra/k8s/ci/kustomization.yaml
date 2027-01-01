@@ -18,7 +18,7 @@ configMapGenerator:
     behavior: merge
     literals:
       - APP_ENV=development
-      - S3_PUBLIC_URL=http://localhost:30080
+      - S3_PUBLIC_URL=http://localhost:30081
       # The tests write the address of every person in place of a gateway.
       - API_TRUSTED_PROXIES=2
       - MODERATION_SKIP_IMAGES=true
