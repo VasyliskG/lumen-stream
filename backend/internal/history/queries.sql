@@ -39,8 +39,10 @@ SET position_ms = excluded.position_ms, is_finished = excluded.is_finished, watc
 -- name: CountView :exec
 -- The view counts when it is finished, or when both the clock and the position
 -- have moved far enough from its first event: a pause or a jump is not watching.
+-- Only a counted event keeps where the viewer came from: nothing else needs it.
 WITH counted AS (
-    UPDATE watch_events e SET is_counted = true
+    UPDATE watch_events e
+    SET is_counted = true, source = sqlc.narg(source), search_query = sqlc.narg(search_query)
     FROM (SELECT f.created_at, f.position_ms FROM watch_events f
           WHERE f.user_id = sqlc.arg(user_id) AND f.video_id = sqlc.arg(video_id)
             AND f.view_id = sqlc.arg(view_id)

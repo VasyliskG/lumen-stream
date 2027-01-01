@@ -1818,7 +1818,22 @@ export interface components {
        */
       kind: 'start' | 'progress' | 'finish' | 'skip';
       positionMs: number;
+      /** @description From where the viewer came to the video. Only the statistics of the author use it, as a number without names. `other` is any other page of the site; leave it out when the application does not know. */
+      source?: components['schemas']['ViewSource'] | null;
+      /** @description What the viewer searched for, only with the source `search`. The author sees a text that at least 5 different people typed. */
+      searchQuery?: string | null;
     };
+    /** @enum {string} */
+    ViewSource:
+      | 'home'
+      | 'similar'
+      | 'shorts'
+      | 'search'
+      | 'subscriptions'
+      | 'channel'
+      | 'playlist'
+      | 'external'
+      | 'other';
     HistoryItem: {
       video: components['schemas']['VideoCard'];
       positionMs: number;
@@ -2219,8 +2234,8 @@ export interface components {
       /** @description Views of all videos of the channel for all time */
       viewCount: number;
       current: components['schemas']['ChannelTotals'];
-      /** @description The same number of days before, until the same time of the day */
-      previous: components['schemas']['ChannelTotals'];
+      /** @description The same number of days before, until the same time of the day; null for all time */
+      previous: components['schemas']['ChannelTotals'] | null;
       /** @description Every day of the period, the oldest first */
       daily: components['schemas']['DayViews'][];
       /** @description Up to 5 videos with the most views in the period */
@@ -2230,14 +2245,89 @@ export interface components {
         title: string;
         views: number;
       }[];
+      /** @description Places from where the viewers came, without those that gave no views */
+      sources: {
+        /** @description `unknown` is for views that were recorded without a source */
+        source: components['schemas']['ViewSource'] | 'unknown';
+        views: components['schemas']['GroupViews'];
+      }[];
+      /** @description null means that a group has fewer than 5 viewers or could be found by subtraction */
+      audience: {
+        /** @description Viewers who have not watched the channel before the period; null for all time */
+        newViewers: number | null;
+        /** @description Viewers who have watched the channel before the period; null for all time */
+        returningViewers: number | null;
+        /** @description Part of the views from people who were subscribed at that moment, from 0 to 1. Who left before `leftCountedFrom` counts as not subscribed. */
+        subscriberShare: number | null;
+      };
+      subscribers: {
+        /** @description Subscriptions of the period, also of those who have left since then */
+        joined: number;
+        /** @description Cancelled subscriptions; null when the whole period is before they were recorded */
+        left: number | null;
+        /**
+         * Format: date-time
+         * @description Cancelled subscriptions are known only from this moment; null when it is the whole period
+         */
+        leftCountedFrom: string | null;
+      };
+      /** @description Views by the day of the week, Monday first */
+      weekdays: components['schemas']['GroupViews'][];
+      /** @description Views by the hour of the clock in the time zone of the request, midnight first */
+      hours: components['schemas']['GroupViews'][];
+      formats: {
+        regular: components['schemas']['FormatStats'];
+        short: components['schemas']['FormatStats'];
+      };
+      /** @description All videos that were published, the newest first */
+      videos: {
+        /** Format: uuid */
+        id: string;
+        title: string;
+        isShort: boolean;
+        /** Format: date-time */
+        publishedAt: string;
+        views: number;
+        watching: components['schemas']['Watching'];
+        likes: number;
+        comments: number;
+        /** @description Who subscribed within 24 hours after a view of this video, if it was the last one before the subscription; null for too few viewers */
+        newSubscribers: number | null;
+      }[];
     };
+    /** @description null means that the group has fewer than 5 viewers besides the author, or that its number could be found by subtraction */
+    GroupViews: number | null;
+    FormatStats: {
+      views: number;
+      watching: components['schemas']['Watching'];
+    };
+    /** @description null without views, for fewer than 5 viewers besides the author, and when the number could be found by subtraction */
+    Watching: {
+      watchedMinutes: number;
+      /** @description Average watch time of a view */
+      averageWatchedMs: number;
+      /** @description Average watched part of the video from 0 to 1 */
+      averageShare: number;
+      /** @description Part of the views that reached the end, from 0 to 1 */
+      finishedShare: number;
+    } | null;
+    /** @description Views since the publication; null for a video that was never published */
+    VideoStart: {
+      views: number;
+      /** @description false while the time is still running */
+      isOver: boolean;
+      /** @description Average of the earlier videos at the same age; null without them */
+      usualViews: number | null;
+      /** @description How many earlier videos of the same kind, ordinary or short, are in the average, 10 at most */
+      comparedVideos: number;
+    } | null;
     VideoStats: {
       title: string;
       /** @description Views for all time, the same number as under the video */
       viewCount: number;
       current: components['schemas']['VideoTotals'];
-      /** @description The same number of days before, until the same time of the day */
-      previous: components['schemas']['VideoTotals'];
+      /** @description The same number of days before, until the same time of the day; null for all time */
+      previous: components['schemas']['VideoTotals'] | null;
       /** @description Every day of the period, the oldest first */
       daily: components['schemas']['DayViews'][];
       /** @description Share of the views that reached each position or a later one; null for fewer than 5 viewers besides the author. The player reports its position every 10 seconds, so the points are never closer, except for the end of the video. */
@@ -2246,8 +2336,17 @@ export interface components {
             positionMs: number;
             /** @description From 0 to 1 */
             share: number;
+            /** @description The same for the other videos of the channel, ordinary or short like this one, at the same part of their length; null for fewer than 5 viewers */
+            channelShare: number | null;
           }[]
         | null;
+      firstDay: components['schemas']['VideoStart'];
+      firstWeek: components['schemas']['VideoStart'];
+      /** @description What people typed to find the video, in lower case, up to 20. Only texts of at least 5 different viewers besides the author are here. */
+      searchQueries: {
+        query: string;
+        views: number;
+      }[];
     };
     StudioVideoPage: {
       items: components['schemas']['StudioVideo'][];
@@ -2378,6 +2477,12 @@ export interface components {
   parameters: {
     /** @description Length of the period that ends now, today included */
     StatsDays: 7 | 28 | 90;
+    /** @description The period from the creation of the channel or the video until now, instead of `days` */
+    StatsAllTime: true;
+    /** @description First day of an own period, instead of `days`. Needs `to`; the period has at most 3660 days. */
+    StatsFrom: string;
+    /** @description Last day of an own period, not in the future */
+    StatsTo: string;
     /**
      * @description Name from the IANA time zone database. Days start at midnight there.
      * @example Europe/Kyiv
@@ -3564,6 +3669,12 @@ export interface operations {
       query: {
         /** @description Length of the period that ends now, today included */
         days?: components['parameters']['StatsDays'];
+        /** @description The period from the creation of the channel or the video until now, instead of `days` */
+        allTime?: components['parameters']['StatsAllTime'];
+        /** @description First day of an own period, instead of `days`. Needs `to`; the period has at most 3660 days. */
+        from?: components['parameters']['StatsFrom'];
+        /** @description Last day of an own period, not in the future */
+        to?: components['parameters']['StatsTo'];
         /**
          * @description Name from the IANA time zone database. Days start at midnight there.
          * @example Europe/Kyiv
@@ -3595,6 +3706,12 @@ export interface operations {
       query: {
         /** @description Length of the period that ends now, today included */
         days?: components['parameters']['StatsDays'];
+        /** @description The period from the creation of the channel or the video until now, instead of `days` */
+        allTime?: components['parameters']['StatsAllTime'];
+        /** @description First day of an own period, instead of `days`. Needs `to`; the period has at most 3660 days. */
+        from?: components['parameters']['StatsFrom'];
+        /** @description Last day of an own period, not in the future */
+        to?: components['parameters']['StatsTo'];
         /**
          * @description Name from the IANA time zone database. Days start at midnight there.
          * @example Europe/Kyiv

@@ -16,9 +16,11 @@ import (
 var watchEventLimit = ratelimit.Rule{Name: "watch-event", Max: 120, Window: time.Minute}
 
 type watchEventInput struct {
-	ViewID     uuid.UUID    `json:"viewId"`
-	Kind       history.Kind `json:"kind"`
-	PositionMs *int32       `json:"positionMs"`
+	ViewID      uuid.UUID       `json:"viewId"`
+	Kind        history.Kind    `json:"kind"`
+	PositionMs  *int32          `json:"positionMs"`
+	Source      *history.Source `json:"source"`
+	SearchQuery *string         `json:"searchQuery"`
 }
 
 type historyItemBody struct {
