@@ -11,7 +11,8 @@ dest="$(git rev-parse --show-toplevel)/.tools"
 fetch() { # name, url, sha256
   local name=$1 url=$2 sum=$3 tmp
   tmp=$(mktemp -d)
-  curl -fsSL --retry 3 -o "$tmp/file" "$url"
+  # Without --retry-all-errors curl gives up when a TLS connection breaks.
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 -o "$tmp/file" "$url"
   echo "$sum  $tmp/file" | sha256sum --check --quiet
   if [[ $url == *.tar.gz ]]; then
     tar -xzf "$tmp/file" -C "$tmp" "$name"
