@@ -186,6 +186,7 @@ message 1 "не вдалося зробити копію бази"
 on 'rm /usr/local/sbin/lumen-backup && mv /root/lumen-backup /usr/local/sbin/'
 ok "no update without a copy"
 else
+sign_up_author author # a copy of a database without users is refused
 good "the next version"
 fi
 

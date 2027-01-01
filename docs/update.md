@@ -98,7 +98,7 @@ In GitHub, before the installation:
 2. **Repository → Settings → Rules → Rulesets**, a rule for `main` without exceptions:
    - Restrict deletions, Block force pushes;
    - Require a pull request before merging;
-   - Require status checks to pass: all jobs of CI, and the branch must be up to date.
+   - Require status checks to pass: **CI result** and the jobs of Security ([why only these](ci.md#why-main-may-skip-them)), and the branch must be up to date.
 3. **Settings → Actions → General:** approval for all outside contributors, and "Read repository contents" for the token of workflows.
 4. **Settings → Applications and Developer settings:** delete keys and applications that nobody uses. A token with the right to write is the same as a key of the servers.
 
@@ -127,7 +127,7 @@ In containers on one computer with 10 threads, 1 January 2027. The databases wer
 
 ## How it is checked
 
-`make update-test`, and CI repeats it on every change. Nothing in it touches the real servers:
+`make update-test`, and CI repeats it when the files of the updates, the cluster or the start of the services change, and every night ([docs/ci.md](ci.md)). Nothing in it touches the real servers:
 
 - `infra/update/test/home.sh`: a cluster of its own, a small GitHub with a registry, and the command in a container with systemd. An ordinary update during a conversion, a version that does not start, one that answers with 500, a failed migration, a failed copy, a power cut of the server and the cluster, a red CI, a pause, steps by hand, a rewritten history, a broken `lumen-update`;
 - `infra/update/test/vps.sh`: the same for the gateway, with the real firewall, counter and tunnel settings, and a way back that fails.

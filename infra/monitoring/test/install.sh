@@ -49,4 +49,16 @@ docker exec "$node" sh -c 'mkdir -p /srv/lumen-stream/metrics &&
     "needs_person 0" >/srv/lumen-stream/metrics/update.prom'
 bot
 install
+if [[ ${1:-} == once ]]; then
+  # For 6 minutes after the site was down the alerts about its services say nothing, and before
+  # the first numbers it looks down. So these ten minutes are written by hand: all was well.
+  k -n monitoring port-forward deployment/victoria-metrics 18428:8428 >/dev/null &
+  forward=$!
+  until_ok 20 curl -fs http://127.0.0.1:18428/health
+  for ((t = $(date +%s) - 600; t <= $(date +%s); t += 15)); do
+    printf '%s 1 %s000\n' lumen_web_up "$t" 'lumen_dependency_up{name="postgres"}' "$t" 'lumen_dependency_up{name="redis"}' "$t"
+  done | curl -fsS http://127.0.0.1:18428/api/v1/import/prometheus --data-binary @-
+  curl -fsS -o /dev/null http://127.0.0.1:18428/internal/resetRollupResultCache
+  kill $forward
+fi
 echo "The monitoring works."

@@ -166,6 +166,9 @@ update resume >/dev/null
 docker exec "$server" lumen-update now >"$work/output" 2>&1 &
 replaced() { on 'test -s /var/lib/lumen-update/running && grep -q "after the pause" /opt/lumen-edge/nginx.conf'; }
 until_ok 60 replaced
+# Everything stops at once, as without power. Otherwise systemd dies a moment before the command,
+# which sees an error and has time to begin the way back.
+docker pause "$server" >/dev/null
 docker kill "$server" >/dev/null
 wait || true
 docker start "$server" >/dev/null
