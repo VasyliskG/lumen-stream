@@ -25,6 +25,13 @@ is_installed() { [[ $(installed) == "$1" ]] || fail "$(installed) is installed a
 ok() { echo "OK $* ($(since "$clock") s)" && clock=$(now); }
 
 # start_github NETWORK: main has the files of this folder as they are now
+# Without power everything stops at once, but Docker kills one process after another. So the
+# command goes first: it would see how its own parts die and have time to begin the way back.
+cut_power() { # container...
+  docker exec "$server" pkill -KILL -f 'lumen-update now' || fail "the update has ended before the power cut"
+  docker kill "$@" >/dev/null
+}
+
 start_github() {
   mkdir -p "$data" "$source"
   : >"$data/runs"
@@ -37,9 +44,11 @@ start_github() {
   git -C "$source" config user.email test@example.com
   git -C "$source" config commit.gpgsign false
   git -C "$source" remote add origin "$data/repository.git"
+  scripts/retry.sh docker pull -q debian:13-slim >/dev/null
+  scripts/retry.sh docker pull -q registry:2 >/dev/null
   docker build -q -t lumen-update-test - >/dev/null <<'END'
 FROM debian:13-slim
-RUN apt-get update -q && apt-get install -yq --no-install-recommends systemd systemd-sysv dbus nftables \
+RUN apt-get -o Acquire::Retries=5 update -q && apt-get -o Acquire::Retries=5 install -yq --no-install-recommends systemd systemd-sysv dbus nftables \
   iproute2 curl unattended-upgrades tzdata openssl certbot wireguard-tools openssh-server procps \
   docker.io docker-cli ca-certificates iputils-ping git jq python3-minimal
 RUN useradd -m admin && install -d /home/admin/.ssh && echo key >/home/admin/.ssh/authorized_keys

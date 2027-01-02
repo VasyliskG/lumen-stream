@@ -144,16 +144,21 @@ func (a *testApp) eachPost(t *testing.T, status post.Status, handle func(context
 func (a *testApp) cleanPosts(t *testing.T) {
 	t.Helper()
 	processor := post.NewProcessor(a.pool, a.files, a.logger)
-	for topic, handle := range map[outbox.Topic]func(context.Context, json.RawMessage) error{
-		outbox.PostChecked: processor.HandleChecked, outbox.PostImagesRemoved: processor.HandleImagesRemoved,
+	// Not a map, its order is random: the first step asks for the second.
+	for _, step := range []struct {
+		topic  outbox.Topic
+		handle func(context.Context, json.RawMessage) error
+	}{
+		{outbox.PostChecked, processor.HandleChecked},
+		{outbox.PostImagesRemoved, processor.HandleImagesRemoved},
 	} {
 		var payloads []json.RawMessage
 		if err := a.pool.QueryRow(t.Context(),
-			"SELECT COALESCE(array_agg(payload ORDER BY id), '{}') FROM outbox_events WHERE topic = $1", string(topic)).Scan(&payloads); err != nil {
+			"SELECT COALESCE(array_agg(payload ORDER BY id), '{}') FROM outbox_events WHERE topic = $1", string(step.topic)).Scan(&payloads); err != nil {
 			t.Fatal(err)
 		}
 		for _, payload := range payloads {
-			if err := handle(t.Context(), payload); err != nil {
+			if err := step.handle(t.Context(), payload); err != nil {
 				t.Fatal(err)
 			}
 		}

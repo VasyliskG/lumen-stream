@@ -166,7 +166,7 @@ update resume >/dev/null
 docker exec "$server" lumen-update now >"$work/output" 2>&1 &
 replaced() { on 'test -s /var/lib/lumen-update/running && grep -q "after the pause" /opt/lumen-edge/nginx.conf'; }
 until_ok 60 replaced
-docker kill "$server" >/dev/null
+cut_power "$server"
 wait || true
 docker start "$server" >/dev/null
 start=$(now)

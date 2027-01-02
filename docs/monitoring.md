@@ -140,7 +140,7 @@ With the monitoring the site was not slower. The runs were at different times, a
 
 ## How it is checked
 
-`make monitoring-test` makes a cluster and a VPS in a container with the real `lumen-edge`, and CI repeats it:
+`make monitoring-test` makes a cluster and a VPS in a container with the real `lumen-edge`, and CI repeats it when something of this changes, and every night ([docs/ci.md](ci.md)):
 
 - `install.sh`: install, update, remove; the platform does not change;
 - `access.sh`: everything from "Who reaches what", also from the VPS;

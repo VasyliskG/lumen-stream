@@ -1,495 +1,208 @@
+# What runs and when: docs/ci.md. The checks themselves are in scripts/ci/checks.py.
 name: CI
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "23 1 * * *" # everything, when main has new commits
+  workflow_dispatch: # everything
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The run at night is on main too, and it must not stop the run after a merge.
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend (Go)
+  plan:
+    name: What to check
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # which runs were green, and with which files
+    outputs:
+      checks: ${{ steps.plan.outputs.checks }}
+      tree: ${{ steps.plan.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none # only the names of the files are compared
+      - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plan.py
+
+  check:
+    name: ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.checks != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      # GitHub gives 20 jobs at once to the whole account. With the two of security.yml one pull
+      # request takes 10, so two of them do not wait for each other.
+      max-parallel: 8
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.checks) }}
     services:
+      # A service with an empty image is not started.
       postgres:
-        image: postgres:17-alpine
+        image: ${{ matrix.services && 'postgres:17-alpine' || '' }}
         env:
           POSTGRES_PASSWORD: test
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
       redis:
-        image: redis:7.4-alpine
+        image: ${{ matrix.services && 'redis:7.4-alpine' || '' }}
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
       s3:
-        image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
+        # The same line as in infra/compose.yaml.
+        image: ${{ matrix.services && 'chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef' || '' }}
         env:
           AWS_ACCESS_KEY_ID: lumen
           AWS_SECRET_ACCESS_KEY: lumen-dev-secret
           S3_BUCKET: media
         ports: ["8333:8333"]
     env:
-      TEST_S3_ENDPOINT: http://localhost:8333
-      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
-      TEST_REDIS_URL: redis://localhost:6379/0
+      npm_config_fetch_retries: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - if: matrix.go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Generated queries match the SQL
-        run: ../scripts/install-tools.sh sqlc && ../.tools/sqlc diff
-      - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.16.0
-          working-directory: backend
-      - name: Install FFmpeg
-        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends ffmpeg
-      - name: Test
-        run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
-      - name: Coverage of the core is at least 70 %
-        run: ../tests/scripts/check-coverage.sh backend coverage.out
-      - name: Build
-        run: go build ./...
-
-  moderation:
-    name: Moderation (Go)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: moderation
-    services:
-      postgres:
-        image: postgres:17-alpine
+          go-version-file: ${{ matrix.go }}/go.mod
+          cache: ${{ hashFiles(format('{0}/go.sum', matrix.go)) != '' }}
+          cache-dependency-path: ${{ matrix.go }}/go.sum
+      - if: matrix.go
+        run: scripts/retry.sh go -C "$MODULE" mod download
         env:
-          POSTGRES_PASSWORD: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
-      redis:
-        image: redis:7.4-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
-      s3:
-        image: chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef
-        env:
-          AWS_ACCESS_KEY_ID: lumen
-          AWS_SECRET_ACCESS_KEY: lumen-dev-secret
-        ports: ["8333:8333"]
-    env:
-      TEST_S3_ENDPOINT: http://localhost:8333
-      TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
-      TEST_REDIS_URL: redis://localhost:6379/0
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+          MODULE: ${{ matrix.go }}
+      - if: matrix.node
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          go-version-file: moderation/go.mod
-          cache-dependency-path: moderation/go.sum
-      - name: Generated queries match the SQL
-        run: ../scripts/install-tools.sh sqlc && ../.tools/sqlc diff
-      - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.16.0
-          working-directory: moderation
-      - name: Test
-        run: go test -race -count=1 -coverpkg=./internal/... -coverprofile=coverage.out ./...
-      - name: Coverage of the core is at least 70 %
-        run: ../tests/scripts/check-coverage.sh moderation coverage.out
-      - name: Build
-        run: go build ./...
-      # The real models are too big for CI, "make moderation-model-test" checks them.
-      - name: Vet and test with ONNX Runtime
-        env:
-          CGO_LDFLAGS: -L${{ github.workspace }}/moderation/lib
-          MODERATION_ONNX_RUNTIME: ${{ github.workspace }}/moderation/lib/libonnxruntime.so.1.31.0
-        run: |
-          scripts/fetch-libs.sh lib
-          go vet -tags onnx ./...
-          go test -tags onnx -race -count=1 ./internal/onnx ./internal/toxicity ./internal/nsfw ./internal/speech
-
-  reviews:
-    name: Example client (Go)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: examples/reviews
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: examples/reviews/go.mod
-          cache: false # there are no dependencies
-      - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.16.0
-          working-directory: examples/reviews
-      - name: Test
-        run: go test -race -count=1 ./...
-      - name: Build
-        run: go build ./...
-
-  moderation-experiment:
-    name: Moderation experiment (Go)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: experiments/moderation
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: experiments/moderation/go.mod
-          cache: false # there are no dependencies
-      - name: Lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
-        with:
-          version: v2.16.0
-          working-directory: experiments/moderation
-      # The models are too big for CI, so the experiment itself runs by hand.
-      - name: Test
-        run: go test -race -count=1 ./...
-
-  frontend:
-    name: Frontend (TypeScript)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: frontend/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+          package_json_file: ${{ matrix.node }}/package.json
+      - if: matrix.node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: API types match the contract
-        run: pnpm types && git diff --exit-code src/api
-      - name: Format
-        run: pnpm format:check
-      - name: Lint
-        run: pnpm lint
-      - name: Unused code and dependencies
-        run: pnpm knip
-      - name: Texts in all languages
-        run: pnpm messages
-      - name: Typecheck
-        run: pnpm typecheck
-      - name: Test
-        run: pnpm test
-      - name: Build
-        run: pnpm build
-
-  contracts:
-    name: API contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-      - name: Lint
-        run: npx --yes @stoplight/spectral-cli@6.17.1 lint 'api/*.yaml' --fail-severity warn
-
-  configs:
-    name: Workflows and Dockerfiles
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install actionlint and hadolint
-        run: scripts/install-tools.sh actionlint hadolint
-      - name: Lint workflows
-        run: .tools/actionlint
-      - name: Lint Dockerfiles
-        run: .tools/hadolint backend/Dockerfile moderation/Dockerfile frontend/Dockerfile
-      - name: Lint the command of the gateway
-        run: shellcheck infra/edge/lumen-edge
-      - name: Lint the commands of the home server
-        run: shellcheck infra/k8s/lumen-backup infra/k8s/demo.sh infra/monitoring/lumen-monitor infra/monitoring/base/grafana/prepare.sh
-      - name: Lint the command of the updates
-        run: shellcheck infra/update/lumen-update infra/update/check-manual.sh
-      - name: Steps by hand before an update are described
-        run: infra/update/check-manual.sh
-
-  migrations:
-    name: Migrations (Squawk)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install Squawk
-        run: scripts/install-tools.sh squawk
-      - name: Lint migrations
-        run: scripts/lint-migrations.sh
-
-  stack:
-    name: Docker Compose stack
-    needs: [backend, moderation, frontend]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Start the stack
-        run: docker compose -f infra/compose.yaml up -d --build --wait --wait-timeout 300
-      - name: Only the web server can be opened, containers have no extra rights
-        run: scripts/check-stack.sh
-      - name: Security headers
-        run: |
-          site=http://127.0.0.1:3000
-          headers() { curl -s -o /dev/null -D - "$@" | tr -d '\r'; }
-          for path in / /assets/none /api/v1/me; do
-            page=$(headers "$site$path")
-            grep -q "^Content-Security-Policy: .*script-src 'self';.*frame-ancestors 'none'" <<<"$page"
-            grep -q '^X-Content-Type-Options: nosniff' <<<"$page"
-            grep -q '^Referrer-Policy: same-origin' <<<"$page"
-            if grep -qE "unsafe-|^Strict-Transport-Security" <<<"$page"; then exit 1; fi
-          done
-          for path in /media/x /moderation/00000000-0000-0000-0000-000000000000/x/0; do
-            headers "$site$path" | grep -q '^Content-Security-Policy: sandbox;'
-          done
-          headers -H 'X-Forwarded-Proto: https' "$site/" | grep -q '^Strict-Transport-Security: max-age='
-      - name: Production does not start with the passwords from the repository
-        run: |
-          for service in api worker moderation; do
-            if log=$(docker compose -f infra/compose.yaml run --rm --no-deps -T -e APP_ENV=production "$service" 2>&1); then
-              exit 1
-            fi
-            grep -q 'POSTGRES_PASSWORD.*public one from .env.example' <<<"$log"
-          done
-      - name: A forged address does not get around the limit of sign-in
-        run: |
-          for i in $(seq 11); do
-            status=$(curl -s -o /dev/null -w '%{http_code}' -H "X-Forwarded-For: 9.9.9.$i" -H 'Content-Type: application/json' \
-              http://127.0.0.1:3000/api/v1/auth/login -d '{"email":"nobody@example.com","password":"wrong password"}')
-          done
-          test "$status" = 429
-      - name: API answers through the web proxy
-        run: |
-          body=$(curl -fsS http://127.0.0.1:3000/api/v1/version)
-          grep -q '"name":"lumen-stream"' <<<"$body"
-      - name: Only files of the build are compressed
-        run: |
-          site=http://127.0.0.1:3000
-          compressed() { curl -fsS -o /dev/null -D - -H 'Accept-Encoding: gzip' "$site$1" | grep -qi '^Content-Encoding: gzip'; }
-          compressed /
-          compressed "$(curl -fsS "$site/" | grep -o '/assets/index-[^"]*\.js')"
-          if compressed /api/v1/videos; then exit 1; fi
-      - name: Sign up and sign in through the web proxy
-        run: |
-          auth=http://127.0.0.1:3000/api/v1
-          curl -fsS -c jar -H 'Content-Type: application/json' "$auth/auth/register" \
-            -d '{"email":"ci@example.com","password":"long enough password","displayName":"CI"}'
-          curl -fsS -b jar "$auth/me"
-          docker compose -f infra/compose.yaml exec -T api /api grant-role ci@example.com admin
-          curl -fsS -b jar "$auth/admin/users"
-      - name: Moderation service lets only API keys in
-        run: |
-          api=http://127.0.0.1:8090/v1
-          moderation() { docker compose -f infra/compose.yaml exec -T moderation /moderation "$@"; }
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$api/thresholds")" = 401
-          key=$(moderation create-client platform --scopes check,review,configure,admin)
-          echo "::add-mask::$key"
-          call() { curl -fsS -H "Authorization: Bearer $key" -H 'Content-Type: application/json' "$@"; }
-          call "$api/clients" | jq -e '.[0].name == "platform"'
-          call -X PUT "$api/thresholds" -d '[{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
-          call "$api/thresholds" | jq -e '. == [{"category":"spam","reviewAt":0.5,"rejectAt":0.9}]'
-          call "$api/rules" -d '{"kind":"stop_word","value":"привіт","action":"reject","isEnabled":true}'
-          check() { call -H "Idempotency-Key: $1" "$api/checks" -d "{\"items\":[{\"kind\":\"text\",\"text\":\"$2\"}]}"; }
-          check ci-1 'Добрий день' | jq -e '.verdict == "allow" and .findings == []'
-          check ci-2 'Ну пpивііт!' | jq -e '.verdict == "reject" and .findings[0].category == "stop_word"' # Latin p
-          check ci-1 'Ну привіт!' | jq -e '.verdict == "allow"' # the same key returns the first result
-          image=$(printf '\x89PNG\r\n\x1a\n' | base64)
-          call -H 'Idempotency-Key: ci-3' "$api/checks" -d "{\"items\":[{\"kind\":\"image\",\"data\":\"$image\"}]}" |
-            jq -e '.verdict == "review"'
-          url=$(call "$api/checks?state=awaiting_decision" | jq -er '.items[0].items[0].imageUrl')
-          curl -fsS "$url" | cmp - <(base64 -d <<<"$image")
-      - name: Upload a video through the web proxy and process it
-        run: |
-          site=http://localhost:3000
-          call() { curl -fsS -b jar -H 'Content-Type: application/json' "$@"; }
-          sed -i 's/127\.0\.0\.1/localhost/' jar
-          call "$site/api/v1/channels" -d '{"handle":"ci-channel","title":"CI","description":""}'
-          id=$(call "$site/api/v1/studio/videos" \
-            -d '{"title":"CI","description":"","categoryId":1,"tags":[]}' | jq -er .id)
-          docker compose -f infra/compose.yaml exec -T worker ffmpeg -v error -f lavfi \
-            -i testsrc2=size=640x360:rate=25:duration=10 -f mp4 -movflags +frag_keyframe+empty_moov pipe:1 > file.mp4
-          size=$(stat -c %s file.mp4)
-          url=$(call "$site/api/v1/studio/videos/$id/upload" \
-            -d "{\"contentType\":\"video/mp4\",\"sizeBytes\":$size}" | jq -er .url)
-          curl -fsS -T file.mp4 -H 'Content-Type: video/mp4' "$url"
-          call -X POST "$site/api/v1/studio/videos/$id/upload/complete" | jq -e '.status == "uploaded"'
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$site/media/videos/$id/source")" = 403
-          for _ in $(seq 1 60); do
-            video=$(call "$site/api/v1/studio/videos/$id")
-            [[ $(jq -r .status <<<"$video") =~ ^(uploaded|processing)$ ]] || break
-            sleep 2
-          done
-          jq -e '.status == "moderation" and .durationMs == 10000' <<<"$video"
-          curl -fsS -o /dev/null "$(jq -er .thumbnailUrl <<<"$video")"
-          hls="$site/api/v1/videos/$id/hls"
-          # The smallest quality comes first, the others are added later.
-          for _ in $(seq 1 60); do
-            master=$(call "$hls/master.m3u8")
-            if grep -q '^360.m3u8$' <<<"$master"; then break; fi
-            sleep 2
-          done
-          grep -q '^360.m3u8$' <<<"$master"
-          segment=$(grep -m 1 '^http' <<<"$(call "$hls/360.m3u8")")
-          curl -fsS -o /tmp/segment.m4s "$segment"
-          grep -q moof /tmp/segment.m4s # a fragment of MP4
-          test "$(curl -s -o /dev/null -w '%{http_code}' "$hls/360.m3u8")" = 404 # not published
-      - name: Worker log
-        if: always()
-        run: docker compose -f infra/compose.yaml logs worker
-      - name: PostgreSQL accepts queries
-        run: docker compose -f infra/compose.yaml exec -T postgres psql -U lumen -d lumen -c 'select 1'
-      - name: Migrations apply and roll back
-        run: |
-          psql() { docker compose -f infra/compose.yaml exec -T postgres psql -q -U lumen -v ON_ERROR_STOP=1 "$@"; }
-          for module in backend moderation; do
-            psql -d lumen -c "create database check_$module"
-            for file in "$module"/migrations/*.sql; do
-              sed '/+goose Down/,$d' "$file" | psql -d "check_$module"
-            done
-            for file in $(printf '%s\n' "$module"/migrations/*.sql | sort -r); do
-              sed '1,/+goose Down/d' "$file" | psql -d "check_$module"
-            done
-          done
-      - name: Redis answers
-        run: test "$(docker compose -f infra/compose.yaml exec -T redis redis-cli ping)" = PONG
-      - name: S3 bucket is available
+          cache-dependency-path: ${{ matrix.node }}/pnpm-lock.yaml
+      - if: matrix.tools
+        run: read -ra tools <<<"$TOOLS" && scripts/install-tools.sh "${tools[@]}"
         env:
-          AWS_ACCESS_KEY_ID: lumen
-          AWS_SECRET_ACCESS_KEY: lumen-dev-secret
-          AWS_DEFAULT_REGION: us-east-1
-        run: |
-          for _ in $(seq 1 30); do
-            if docker run --rm --network host -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
-                amazon/aws-cli --endpoint-url http://127.0.0.1:8333 s3 ls s3://media; then
-              exit 0
-            fi
-            sleep 2
-          done
-          exit 1
-      - name: Service logs
-        if: failure()
-        run: docker compose -f infra/compose.yaml logs
-      - name: Stop the stack
-        if: always()
-        run: docker compose -f infra/compose.yaml down -v
-
-  kubernetes:
-    name: Kubernetes
-    needs: [backend, moderation, frontend]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the tools
-        run: scripts/install-tools.sh k3d kubectl kubeconform kube-linter
-      - name: Lint the manifests
-        run: make k8s-lint
-      - name: Start the platform in k3d
-        run: infra/k8s/test/cluster.sh up
-      - name: Only the web server can be opened, pods have no extra rights
-        run: infra/k8s/test/security.sh
-      - name: Sign in, upload two videos at once and watch them
-        run: infra/k8s/test/smoke.sh
-      - name: The databases return from a copy
-        run: infra/k8s/test/backup.sh
-      - name: An update under load loses no request
-        run: infra/k8s/test/update.sh
-      - name: The platform recovers after failures
-        run: infra/k8s/test/failures.sh
+          TOOLS: ${{ matrix.tools }}
+      - if: matrix.lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.16.0
+          working-directory: ${{ matrix.lint }}
+      # Not the default builder: the scripts call "docker build" and expect the image in Docker.
+      - if: matrix.images
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: builder
+        with:
+          use: false
+      - name: Build the images of the platform
+        if: matrix.images
+        id: build
+        continue-on-error: true
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env: &build-env
+          # The full run on main leaves the layers for the others, one job of it is enough. Nobody
+          # else could read what a pull request saves.
+          CACHE_TO: ${{ github.ref == 'refs/heads/main' && matrix.name == 'Docker Compose stack' && 'type=gha,mode=max' || '' }}
+        with: &build
+          source: .
+          builder: ${{ steps.builder.outputs.name }}
+          files: infra/images.hcl
+          load: true
+      - name: Again, if the network has failed
+        if: steps.build.outcome == 'failure'
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env: *build-env
+        with: *build
+      - name: Check
+        env:
+          COMMANDS: ${{ matrix.run }}
+          SKIP_BUILD: ${{ matrix.images && '1' || '' }}
+          TEST_S3_ENDPOINT: http://localhost:8333
+          TEST_DATABASE_URL: postgres://postgres:test@localhost:5432/postgres?sslmode=disable
+          TEST_REDIS_URL: redis://localhost:6379/0
+          CGO_LDFLAGS: ${{ matrix.go == 'moderation' && format('-L{0}/moderation/lib', github.workspace) || '' }}
+          MODERATION_ONNX_RUNTIME: ${{ github.workspace }}/moderation/lib/libonnxruntime.so.1.31.0
+        run: scripts/ci/run.sh
+      - if: matrix.coverage
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.coverage }}
+          path: backend/coverage.out
+          retention-days: 1
       - name: State and logs
-        if: failure()
+        if: failure() && matrix.logs
+        env:
+          COMMANDS: ${{ matrix.logs }}
         run: |
-          infra/k8s/test/cluster.sh kubectl get pods,events
-          for app in api worker moderation web prepare; do
-            infra/k8s/test/cluster.sh kubectl logs -l "app=$app" --prefix --tail=100
-          done
+          while IFS= read -r line; do bash -c "$line" </dev/null || true; done <<<"$COMMANDS"
 
-  monitoring:
-    name: Monitoring
-    needs: [backend, moderation, frontend]
+  # The only job that knows about all others: it is the one to require before a merge.
+  result:
+    name: CI result
+    needs: [plan, check]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - name: Every check has passed
+        env:
+          CHECKS: ${{ needs.plan.outputs.checks }}
+          PLAN: ${{ needs.plan.result }}
+          RESULT: ${{ needs.check.result }}
+        run: |
+          echo "plan: $PLAN, checks: $RESULT"
+          [[ $PLAN == success ]]
+          [[ $RESULT == success || ($RESULT == skipped && $CHECKS == '[]') ]]
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the tools
-        run: scripts/install-tools.sh k3d kubectl kubeconform kube-linter
-      - name: Lint the manifests
-        run: make monitoring-lint
-      - name: Start the platform in k3d
-        run: infra/k8s/test/cluster.sh up
-      - name: One command installs the monitoring, updates it and removes it
-        run: infra/monitoring/test/install.sh
-      - name: Connect a VPS in a container
-        run: infra/monitoring/test/vps.sh up
-      - name: The panels and the numbers are closed, the VPS only adds to the log
-        run: infra/monitoring/test/access.sh
-      - name: One request has the same number in all logs
-        run: infra/monitoring/test/request.sh
-      - name: The logs have nothing private
-        run: infra/monitoring/test/private.sh
-      - name: A failure is on the panel, one message comes and one about the end
-        run: infra/monitoring/test/failures.sh video tunnel worker
-      - name: Every query of the panels returns data
+      - if: contains(needs.plan.outputs.checks, '"coverage"')
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-backend-*
+          path: coverage
+      - name: Coverage of the backend is at least 70 %
+        if: contains(needs.plan.outputs.checks, '"coverage"')
         run: |
-          infra/monitoring/test/fill.sh
-          infra/monitoring/test/panels.sh
-      - name: State and logs
-        if: failure()
-        run: |
-          infra/k8s/test/cluster.sh kubectl get pods,events -A
-          for app in grafana victoria-metrics victoria-logs vlagent log-door mailbox; do
-            infra/k8s/test/cluster.sh kubectl -n monitoring logs -l "app=$app" --all-containers --prefix --tail=60
-          done
-          docker exec lumen-vps journalctl -n 100 --no-pager || true
-
-  update:
-    name: Updates of the servers
-    needs: [backend, moderation, frontend]
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        server: [home, vps]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Install the tools
-        run: scripts/install-tools.sh k3d kubectl
-      - name: Good and bad versions, a power cut, a pause, steps by hand
-        run: infra/update/test/${{ matrix.server }}.sh
-      - name: State and logs
-        if: failure()
-        run: |
-          docker exec lumen-update-${{ matrix.server }} lumen-update status || true
-          docker exec lumen-update-${{ matrix.server }} journalctl -n 200 --no-pager || true
+          ls coverage/coverage-backend-{1,2,3}/coverage.out
+          tests/scripts/check-coverage.sh backend coverage/*/coverage.out
+      # plan.py looks for this name after the merge and asks GitHub which run has left it.
+      - name: Remember the files that have passed
+        if: github.event_name == 'pull_request'
+        run: git rev-parse 'HEAD^{tree}' | tee passed
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: passed-${{ needs.plan.outputs.tree }}
+          path: passed
+          retention-days: 14
 
   images:
     name: Docker images
-    needs: [backend, moderation, frontend, stack]
+    needs: result
+    # Without "cancelled" the skipped checks of a repeated tree would skip this job too.
+    if: ${{ !cancelled() && github.event_name == 'push' && needs.result.result == 'success' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
-      packages: write
+      packages: write # to push the images into GHCR
     strategy:
       matrix:
         include:
@@ -501,18 +214,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Log in to GHCR
-        if: github.event_name == 'push'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build (and push on main)
+      - name: Build and push
+        id: push
+        continue-on-error: true
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
+        with: &push
           context: ${{ matrix.context }}
           target: ${{ matrix.target }}
-          push: ${{ github.event_name == 'push' }}
+          push: true
           build-args: |
             VERSION=${{ github.sha }}
             COMMIT=${{ github.sha }}
@@ -521,62 +235,7 @@ jobs:
             ghcr.io/vasyliskg/lumen-stream-${{ matrix.service }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
-
-  e2e:
-    name: End-to-end tests
-    needs: [backend, moderation, frontend]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: tests/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: tests/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: tests
-      - run: pnpm typecheck
-        working-directory: tests
-      - name: The gateway with a cache, its limits and the installation
-        run: pnpm edge
-        working-directory: tests
-      # The models are too big for CI, "make e2e-models" checks them.
-      - name: From the upload to the recommendation
-        run: make e2e
-      - name: The same through the gateway
-        run: EDGE=1 make e2e
-      - name: Logs of the servers
-        if: failure()
-        run: tests/scripts/stack.sh compose logs api worker moderation web
-
-  pages:
-    name: Accessibility and speed of the pages
-    needs: [backend, moderation, frontend]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: tests/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: tests/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-        working-directory: tests
-      - run: pnpm typecheck
-        working-directory: tests
-      - run: tests/scripts/stack.sh up
-      - name: Every page with axe and the keyboard
-        run: pnpm pages
-        working-directory: tests
-      # The tests above have left a video on the site.
-      - name: Lighthouse
-        run: tests/scripts/lighthouse.sh
-      - name: Logs of the servers
-        if: failure()
-        run: tests/scripts/stack.sh compose logs api worker moderation web
+      - name: Again, if the network has failed
+        if: steps.push.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with: *push

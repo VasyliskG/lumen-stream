@@ -83,7 +83,7 @@ make web       # web client on http://localhost:5173, /api is proxied to the API
 
 Run `make help` for all targets, `make test` and `make lint` before pushing.
 
-`make tools` downloads actionlint, hadolint, Gitleaks, sqlc, Squawk and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks and CodeQL run in CI, and once a week without new commits. `scripts/lint-migrations.sh` checks new migrations with Squawk; the rules are in `.squawk.toml`.
+`make tools` downloads actionlint, hadolint, Gitleaks, sqlc, Squawk and Trivy into `.tools/` (pinned versions, checked by SHA-256). The hooks use them when they are present, and `make audit` looks for secrets and vulnerable dependencies. The same checks and CodeQL run in CI, and once a week without new commits. CI runs what a change touches, and everything at night: [docs/ci.md](docs/ci.md). `scripts/lint-migrations.sh` checks new migrations with Squawk; the rules are in `.squawk.toml`.
 
 Commit subjects follow `DYP-<number>: <summary>`, where the number is the task in the tracker.
 

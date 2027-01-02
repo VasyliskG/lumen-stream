@@ -16,41 +16,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  secrets:
-    name: Secrets (Gitleaks)
+  # One job and not four: GitHub gives 20 at once, and ci.yml needs them more. It runs for every
+  # change, whatever it touches. Every scan starts also after the failure of another one.
+  scans:
+    name: Secrets, vulnerabilities and configs
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: scripts/install-tools.sh gitleaks
-      - name: Scan the whole history
+      - run: scripts/install-tools.sh gitleaks trivy
+      - name: Secrets in the whole history (Gitleaks)
         run: .tools/gitleaks git --redact --no-banner
-
-  go:
-    name: Go vulnerabilities (govulncheck)
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        module: [backend, moderation]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: High and critical issues of dependencies and configs that have a fix (Trivy)
+        if: ${{ !cancelled() }}
+        run: scripts/retry.sh .tools/trivy fs --download-db-only && .tools/trivy fs --ignorefile .trivyignore.yaml --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !cancelled() }}
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
-          cache-dependency-path: ${{ matrix.module }}/go.sum
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-      - working-directory: ${{ matrix.module }}
+          go-version-file: backend/go.mod
+          cache-dependency-path: "*/go.sum"
+      - name: Install govulncheck
+        if: ${{ !cancelled() }}
+        run: scripts/retry.sh go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: Vulnerabilities in the backend (govulncheck)
+        if: ${{ !cancelled() }}
+        working-directory: backend
         run: govulncheck ./...
-
-  dependencies:
-    name: Dependencies and configs (Trivy)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: scripts/install-tools.sh trivy
-      - name: Fail on high and critical issues that have a fix
-        run: .tools/trivy fs --ignorefile .trivyignore.yaml --scanners vuln,misconfig --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .
+      - name: Vulnerabilities in the moderation service (govulncheck)
+        if: ${{ !cancelled() }}
+        working-directory: moderation
+        run: govulncheck ./...
 
   code:
     name: Code (CodeQL, ${{ matrix.language }})
@@ -60,6 +56,7 @@ jobs:
       security-events: write # to save the findings in the Security tab
     strategy:
       fail-fast: false
+      max-parallel: 1 # see above
       matrix:
         include:
           - { language: go, build: autobuild }
