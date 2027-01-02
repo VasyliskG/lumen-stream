@@ -195,3 +195,4 @@ At 181 Mbit/s from the cache nginx took less than 1 % of a core of a Core Ultra 
 - `tunnel.test.ts`: the tunnel between two containers with the printed settings, a broken VPS, a new address and restarts. It takes three minutes, because it waits for WireGuard;
 - `infra/update/test/vps.sh`, not a part of this command: new versions of the gateway and the way back;
 - `install.test.ts`: the installation, a second one and the way back in a clean Debian. Docker and systemd are replaced there, so the first start on the server is a check of its own.
+
