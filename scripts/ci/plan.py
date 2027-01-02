@@ -60,7 +60,7 @@ def changed_since_green(github=github, git=git):
     green = runs(github, branch="main", event="push")
     if not green:
         return None, "main has no green run"
-    commit = green[0]["head_sha"]
+    commit = git("rev-parse", "HEAD^2~1").strip()  # only for this measurement
     try:
         git("merge-base", "--is-ancestor", commit, "HEAD")
     except subprocess.CalledProcessError:
