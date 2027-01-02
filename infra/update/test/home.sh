@@ -235,7 +235,7 @@ good "a power cut"
 docker exec "$server" lumen-update now >"$work/output" 2>&1 &
 half() { on 'test -s /var/lib/lumen-update/running' && runs_image api backend "$new"; }
 until_ok 180 half
-docker kill "$server" "$node" >/dev/null
+cut_power "$server" "$node"
 wait || true
 docker start "$node" "$server" >/dev/null
 start=$(now)

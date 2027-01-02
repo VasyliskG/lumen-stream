@@ -25,6 +25,13 @@ is_installed() { [[ $(installed) == "$1" ]] || fail "$(installed) is installed a
 ok() { echo "OK $* ($(since "$clock") s)" && clock=$(now); }
 
 # start_github NETWORK: main has the files of this folder as they are now
+# Without power everything stops at once, but Docker kills one process after another. So the
+# command goes first: it would see how its own parts die and have time to begin the way back.
+cut_power() { # container...
+  docker exec "$server" pkill -KILL -f 'lumen-update now' || fail "the update has ended before the power cut"
+  docker kill "$@" >/dev/null
+}
+
 start_github() {
   mkdir -p "$data" "$source"
   : >"$data/runs"
