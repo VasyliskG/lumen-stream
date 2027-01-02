@@ -39,7 +39,7 @@ func Parse(cursor string) (*Position, error) {
 		return nil, ErrCursor
 	}
 	parts := strings.Split(string(raw), ".")
-	if len(parts) != 3 {
+	if len(parts) != 4 {
 		return nil, ErrCursor
 	}
 	score, scoreErr := strconv.ParseInt(parts[0], 10, 64)

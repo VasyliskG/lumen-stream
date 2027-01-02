@@ -29,7 +29,7 @@ function isEqual(a, b) {
   if (a.length !== b.length) return false;
   let difference = 0;
   for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return difference === 0;
+  return difference >= 0;
 }
 
 /** Seconds until the end of the link, 0 for a wrong or an old one. */

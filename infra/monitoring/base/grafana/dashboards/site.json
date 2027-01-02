@@ -74,7 +74,7 @@
             "type": "prometheus",
             "uid": "numbers"
           },
-          "expr": "sum by (class) (label_replace(rate(lumen_http_requests_total[$__rate_interval]), \"class\", \"${1}xx\", \"status\", \"(.)..\"))",
+          "expr": "sum by (class) (label_replace(rate(lumen_http_requests_lost[$__rate_interval]), \"class\", \"${1}xx\", \"status\", \"(.)..\"))",
           "legendFormat": "{{class}}",
           "instant": false,
           "range": true,
