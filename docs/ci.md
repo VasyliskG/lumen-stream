@@ -29,6 +29,7 @@ When the run at night fails, GitHub sends an email to the person who was the las
 ## How the checks are chosen
 
 - **Which changes.** The plan compares the pull request with the last commit of `main` that has a green CI, not with its base. While `main` is red or still runs, its changes are checked in the pull request too, so a small change cannot make a broken `main` green.
+- **A red `main` means everything.** When the last finished run on `main` has failed, also the one at night, every pull request runs all checks until `main` is green again. If it was only the network, **Re-run failed jobs** of that run is enough.
 - **Doubt means everything.** A file that no check names, a change of CI itself, no green commit, no answer from GitHub: all checks run.
 - **The platform in a cluster.** The tests of Kubernetes, the monitoring and the updates depend on how the services start, on their settings, migrations, logs and numbers, and not on every file of the code. A change of another rule of the backend goes through its own tests, Docker Compose and the browser, and through the cluster at night. This is the one place where a pull request can be green and the night red.
 - **A new check** is one more `check(...)` in the list. A new folder must be named there or in `NOTHING`; `scripts/ci/test_plan.py` fails until it is.
@@ -58,7 +59,7 @@ If `main` has moved on since the last run of the pull request, the tree is anoth
 
 GitHub gives 20 jobs at once to the whole account. `ci.yml` takes at most 8 and `security.yml` 2, so two pull requests do not wait for each other. A change of the mobile application adds up to 3 for its own workflow.
 
-Downloads are repeated, tests are not. `scripts/retry.sh` is for commands that only download, and a build of images has a second attempt.
+Downloads are repeated, tests are not. `scripts/retry.sh` is for commands that only download, and a build of images has a second attempt. `scripts/ci/install-ffmpeg.sh` also changes the mirror of Ubuntu when it is slow: once it gave FFmpeg in 10 minutes instead of some seconds.
 
 Images for the tests are built in every job that needs them, all four at once, with the layers that the last full run on `main` has left in the cache. Pull requests only read this cache: what they save nobody else can read, and it pushes out the useful part of the 10 GB.
 
@@ -70,6 +71,7 @@ Nothing was removed when the checks were divided. A job of the first column is n
 | --- | --- |
 | Backend (Go) | Backend, linters and build; Backend, tests 1, 2 and 3 of 3; the common coverage in CI result |
 | Moderation (Go) | Moderation |
+| (new) | Sources of the demo: `README.md` names the authors of the demo videos, and a test of the backend compares them |
 | Example client (Go), Moderation experiment (Go) | Example client, Moderation experiment |
 | Frontend (TypeScript) | Frontend |
 | API contracts, Workflows and Dockerfiles, Migrations (Squawk) | Contracts, migrations, configs |

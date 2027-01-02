@@ -14,7 +14,8 @@ from fnmatch import fnmatchcase
 EVERYTHING = [".github/*", "scripts/ci/*", "scripts/install-tools.sh", "scripts/retry.sh", "infra/images.hcl", "Makefile"]
 
 # No check of ci.yml reads these. Secrets and vulnerabilities are looked for in every change by
-# security.yml, and the mobile application has its own workflow.
+# security.yml, and the mobile application has its own workflow. A check that reads one of them
+# names it in full, without "*".
 NOTHING = [
     "*.md",
     "docs/*",
@@ -100,7 +101,7 @@ def backend_tests(part):
         f"Backend, tests {part} of 3",
         BACKEND,
         f"""
-        scripts/retry.sh sudo sh -c 'apt-get update -q && apt-get install -yq --no-install-recommends ffmpeg'
+        scripts/ci/install-ffmpeg.sh
         scripts/ci/backend-tests.sh {part} 3
         """,
         go="backend",
@@ -291,6 +292,13 @@ CHECKS = [
         node="frontend",
     ),
     check(
+        "Sources of the demo",
+        ["README.md", "backend/cmd/demo/*"],
+        # Also one of the tests of the backend, but README.md alone does not start those.
+        "go -C backend test -count=1 -run '^TestSourcesAreCreditedInReadme$' ./cmd/demo",
+        go="backend",
+    ),
+    check(
         "Example client",
         ["examples/reviews/*"],
         "cd examples/reviews && go test -race -count=1 ./...\ncd examples/reviews && go build ./...",
@@ -331,14 +339,18 @@ def matches(path, patterns):
     return any(fnmatchcase(path, pattern) for pattern in patterns)
 
 
+def is_nothing(path):
+    return matches(path, NOTHING) and not any(path in one["paths"] for one in CHECKS)
+
+
 def select(changed):
     """The checks for these files, None means all of them."""
     everything = changed is None or any(
         matches(path, EVERYTHING)
-        or not (matches(path, NOTHING) or any(matches(path, one["paths"]) for one in CHECKS))
+        or not (is_nothing(path) or any(matches(path, one["paths"]) for one in CHECKS))
         for path in changed
     )
-    changed = [path for path in changed or [] if not matches(path, NOTHING)]
+    changed = [path for path in changed or [] if not is_nothing(path)]
     return [
         one
         for one in CHECKS

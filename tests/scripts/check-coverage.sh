@@ -3,8 +3,9 @@
 #
 #   tests/scripts/check-coverage.sh backend|moderation <profile>...
 #
-# Several profiles are parts of one run, they are counted together. They must come from "go test -coverpkg=./internal/...": most rules are
-# tested through the HTTP layer, and by default Go counts only the own package.
+# Several profiles are parts of one run, they are counted together. They must come from
+# "go test -coverpkg=./internal/...": most rules are tested through the HTTP layer, and by
+# default Go counts only the own package.
 set -euo pipefail
 
 module=$1 min=70

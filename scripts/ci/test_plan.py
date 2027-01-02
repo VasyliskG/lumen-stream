@@ -28,10 +28,11 @@ def run(**changes):
 
 
 class GitHub:
-    """The answers of GitHub: one artifact of one run, and the last green runs by event."""
+    """The answers of GitHub: one artifact of one run, the last green runs by event, and the
+    finished runs on main, the newest first."""
 
-    def __init__(self, found=None, expired=False, green=None):
-        self.found, self.expired, self.green = found, expired, green or {}
+    def __init__(self, found=None, expired=False, green=None, finished=()):
+        self.found, self.expired, self.green, self.finished = found, expired, green or {}, finished
 
     def __call__(self, path, **query):
         if path == "actions/artifacts":
@@ -39,6 +40,8 @@ class GitHub:
             return {"artifacts": [artifact] if self.found else []}
         if path == "actions/runs/7":
             return self.found
+        if query["status"] == "completed":
+            return {"workflow_runs": [run(event=event, conclusion=conclusion) for event, conclusion in self.finished]}
         assert query["status"] == "success" and query["branch"] == "main"
         commit = self.green.get(query["event"])
         return {"workflow_runs": [run(head_sha=commit)] if commit else []}
@@ -57,8 +60,11 @@ def git(changed=(), ancestor=True):
 
 class Select(unittest.TestCase):
     def test_documents_start_only_the_short_check(self):
-        for path in ("README.md", "docs/edge.md", "infra/edge/README.md", "docs/diagrams/feed.puml"):
+        for path in ("docs/edge.md", "infra/edge/README.md", "docs/diagrams/feed.puml"):
             self.assertEqual(names(checks.select([path])), ["Contracts, migrations, configs"])
+
+    def test_readme_names_the_sources_of_the_demo(self):
+        self.assertEqual(names(checks.select(["README.md"])), ["Sources of the demo", "Contracts, migrations, configs"])
 
     def test_ci_and_unknown_files_start_everything(self):
         for path in (".github/workflows/security.yml", "scripts/ci/checks.py", "Makefile", "new-folder/file"):
@@ -112,13 +118,26 @@ class Plan(unittest.TestCase):
 
     def test_a_pull_request_runs_its_changes_since_the_green_main(self):
         github = GitHub(green={"push": "green"})
-        selected, _ = plan.plan("pull_request", github, git(["README.md"]))
+        selected, _ = plan.plan("pull_request", github, git(["docs/edge.md"]))
         self.assertEqual(names(selected), ["Contracts, migrations, configs"])
 
     def test_a_pull_request_without_a_green_main_runs_everything(self):
         self.assertEqual(names(plan.plan("pull_request", GitHub(), git(["README.md"]))[0]), ALL)
         github = GitHub(green={"push": "green"})
         self.assertEqual(names(plan.plan("pull_request", github, git(["README.md"], ancestor=False))[0]), ALL)
+
+    def test_a_red_main_makes_pull_requests_run_everything(self):
+        short = ["Contracts, migrations, configs"]
+        cases = {
+            "the night is red": ([("schedule", "failure"), ("push", "success")], ALL),
+            "a red run was repeated": ([("push", "success"), ("schedule", "failure")], short),
+            "a cancelled run says nothing": ([("push", "cancelled"), ("schedule", "timed_out")], ALL),
+            "a branch main of a fork": ([("pull_request", "failure"), ("push", "success")], short),
+        }
+        for name, (finished, expected) in cases.items():
+            with self.subTest(name):
+                github = GitHub(green={"push": "green"}, finished=finished)
+                self.assertEqual(names(plan.plan("pull_request", github, git(["docs/edge.md"]))[0]), expected)
 
     def test_the_night_needs_new_commits(self):
         for event in ("schedule", "workflow_dispatch"):

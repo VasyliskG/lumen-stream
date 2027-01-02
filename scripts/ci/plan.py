@@ -2,7 +2,7 @@
 
 A pull request runs what its changes touch. They are counted from the last commit of main whose
 CI is green and not from the base of the pull request: while main is red or still runs, its
-changes are checked here too. main repeats nothing when a pull request has already passed with
+changes are checked here too, and after a red run of main everything is. main repeats nothing when a pull request has already passed with
 the same files. Everything else, also every doubt and every error, means all checks.
 """
 
@@ -55,6 +55,19 @@ def runs(github=github, **query):
     return github("actions/workflows/ci.yml/runs", status="success", per_page=1, **query)["workflow_runs"]
 
 
+def last_run_is_red(github=github):
+    """Whether the last finished run on main, also the one at night, has found something.
+
+    It may be a check that the next pull request does not need, and then nobody would see it.
+    """
+    query = {"branch": "main", "status": "completed", "per_page": 50}
+    for run in github("actions/workflows/ci.yml/runs", **query)["workflow_runs"]:
+        # A branch of a fork can have the name "main" too.
+        if run["event"] != "pull_request" and run["conclusion"] not in ("cancelled", "skipped"):
+            return run["conclusion"] != "success"
+    return False
+
+
 def changed_since_green(github=github, git=git):
     """The files that differ from the last green commit of main, None when it is not known."""
     green = runs(github, branch="main", event="push")
@@ -75,6 +88,8 @@ def plan(event, github=github, git=git):
         run = passed_in_pull_request(git("rev-parse", "HEAD^{tree}").strip(), github)
         return ([], f"the same files have passed in {run}") if run else (checks.select(None), "no pull request has passed with these files")
     if event == "pull_request":
+        if last_run_is_red(github):
+            return checks.select(None), "the last run on main is red"
         changed, reason = changed_since_green(github, git)
         return checks.select(changed), reason
     if event == "schedule":
